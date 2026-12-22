@@ -479,6 +479,12 @@ static void emit_one_rec(const MirModule *m, uint32_t tid, uint8_t *vis_rec, uin
   }
   if (!has_fn) ms_strbuild_append_text(out, "  deriving Repr, DecidableEq\n\n");
   else ms_strbuild_append_byte(out, '\n');
+  for (uint32_t f = 0; f < td->nfields; f++) {
+    ms_strbuild_printf(out, "abbrev MsRec_%u.set_%u (s : MsRec_%u) (v : ", tid, f, tid);
+    ms_verify_emit_lean_type(m, td->fields[f].ty, out);
+    ms_strbuild_printf(out, ") : MsRec_%u := { s with f_%u := v }\n", tid, f);
+  }
+  if (td->nfields > 0) ms_strbuild_append_byte(out, '\n');
 }
 
 static void emit_one_alt(const MirModule *m, uint32_t aid, uint8_t *vis_rec, uint8_t *vis_alt, uint8_t *vis_iface, MsStrBuild *out) {
@@ -618,11 +624,10 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
         ms_lean_ident(out, mname);
         ms_strbuild_printf(out, "_%u", mid);
         emit_method_params_and_ranges(m, mf, law->mir_ty, out);
-        ms_strbuild_printf(out, " (hInv : ms_fn_%u p_0 = .ok true) :\n    match ms_fn_%u p_0", law->invariant_fn, mid);
+        ms_strbuild_printf(out, " (hInv : ms_fn_%u p_0 = .ok true) :\n    lawOk (ms_fn_%u p_0", law->invariant_fn, mid);
         for (uint32_t p = 1; p < mf->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
-        ms_strbuild_printf(out, " with\n    | .ok (s', _) => ms_fn_%u s' = .ok true\n    | .error msg => msg = \"require() precondition failed\" := by\n",
-                           law->invariant_fn);
-        ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u, bind, Except.bind, pure, Except.pure] at *\n  ms_prove\n\n", law->invariant_fn, mid);
+        ms_strbuild_printf(out, ") (fun s' => ms_fn_%u s' = .ok true) := by\n", law->invariant_fn);
+        ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u] at *\n  ms_prove\n\n", law->invariant_fn, mid);
       }
       if (has_tr) {
         ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u transition %.*s\n", (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
@@ -633,12 +638,11 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
         ms_strbuild_printf(out, "_%u", mid);
         emit_method_params_and_ranges(m, mf, law->mir_ty, out);
         if (has_inv) ms_strbuild_printf(out, " (hInv : ms_fn_%u p_0 = .ok true)", law->invariant_fn);
-        ms_strbuild_printf(out, " :\n    match ms_fn_%u p_0", mid);
+        ms_strbuild_printf(out, " :\n    lawOk (ms_fn_%u p_0", mid);
         for (uint32_t p = 1; p < mf->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
-        ms_strbuild_printf(out, " with\n    | .ok (s', _) => ms_fn_%u p_0 s' = .ok true\n    | .error msg => msg = \"require() precondition failed\" := by\n",
-                           law->transition_fn);
-        if (has_inv) ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u, ms_fn_%u, bind, Except.bind, pure, Except.pure] at *\n  ms_prove\n\n", law->invariant_fn, law->transition_fn, mid);
-        else ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u, bind, Except.bind, pure, Except.pure] at *\n  ms_prove\n\n", law->transition_fn, mid);
+        ms_strbuild_printf(out, ") (fun s' => ms_fn_%u p_0 s' = .ok true) := by\n", law->transition_fn);
+        if (has_inv) ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u, ms_fn_%u] at *\n  ms_prove\n\n", law->invariant_fn, law->transition_fn, mid);
+        else ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u] at *\n  ms_prove\n\n", law->transition_fn, mid);
       }
     }
     if (!has_inv) continue;
@@ -760,6 +764,34 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
           mut_recv_fn[fid] = true;
           mut_recv_ty[fid] = law->mir_ty;
         }
+      }
+    }
+  }
+  for (uint32_t fid = 0; fid < nf; fid++) {
+    if (mut_recv_fn[fid] || is_closure_fn[fid]) continue;
+    const MirFunc *fn = &m->funcs.ptr[fid];
+    if (fn->glue || fn->blocks.len == 0 || fn->nparams == 0 || fn->params[0].ty != MIR_PTR ||
+        fn->params[0].mode != MM_VAR || fn->blocks.ptr[0].params.len == 0) continue;
+    const MirValue p0 = fn->blocks.ptr[0].params.ptr[0].value;
+    uint32_t recv_tid = MIR_NONE;
+    for (size_t bi = 0; recv_tid == MIR_NONE && bi < fn->blocks.len; bi++) {
+      const MirBlockData *blk = &fn->blocks.ptr[bi];
+      for (size_t ii = 0; ii < blk->insts.len; ii++) {
+        const MirInst *in = &blk->insts.ptr[ii];
+        if (in->op == MOP_PtrField && in->imm.tag == MI_FIELD && in->nargs >= 1 && in->args[0] == p0) {
+          recv_tid = in->imm.a;
+          break;
+        }
+      }
+    }
+    if (recv_tid == MIR_NONE || !ms_verify_is_liftable_record(m, recv_tid) ||
+        ms_verify_coll_kind(m, recv_tid) != MS_VC_NONE) continue;
+    for (uint32_t ti = 0; ti < m->types.kinds.len; ti++) {
+      const MirTyData *td = m->types.kinds.ptr[ti];
+      if (td != NULL && td->kind == MK_TYPE && td->id == recv_tid) {
+        mut_recv_fn[fid] = true;
+        mut_recv_ty[fid] = ti;
+        break;
       }
     }
   }

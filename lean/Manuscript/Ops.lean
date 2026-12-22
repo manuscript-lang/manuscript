@@ -252,6 +252,16 @@ def popcnt64 (u : UInt64) : Nat :=
     | n + 1 => go n (acc + if ((u >>> UInt64.ofNat n) &&& 1) == 1 then 1 else 0)
   go 64 0
 
+/-- 64-bit rotate left (count taken modulo 64). -/
+def rotl64 (u amt : UInt64) : UInt64 :=
+  let k := amt.toNat % 64
+  if k == 0 then u else (u <<< UInt64.ofNat k) ||| (u >>> UInt64.ofNat (64 - k))
+
+/-- 64-bit rotate right (count taken modulo 64). -/
+def rotr64 (u amt : UInt64) : UInt64 :=
+  let k := amt.toNat % 64
+  if k == 0 then u else (u >>> UInt64.ofNat k) ||| (u <<< UInt64.ofNat (64 - k))
+
 /-- Exact semantics of `MOP_Bin` on scalar operands. -/
 def evalBinScalar (kind : MirBin) (resTy : MirTyKind) (a b : Val) : Option Val :=
   match a, b with
@@ -295,14 +305,8 @@ def evalBinScalar (kind : MirBin) (resTy : MirTyKind) (a b : Val) : Option Val :
         | .ashr =>
           let s := (uy.toNat % 64)
           resTy.wrap (x / ((2 : Int) ^ s))
-        | .rotl =>
-          let k := uy.toNat % 64
-          let r := if k == 0 then ux else (ux <<< UInt64.ofNat k) ||| (ux >>> UInt64.ofNat (64 - k))
-          MirTyKind.ofU64 resTy r
-        | .rotr =>
-          let k := uy.toNat % 64
-          let r := if k == 0 then ux else (ux >>> UInt64.ofNat k) ||| (ux <<< UInt64.ofNat (64 - k))
-          MirTyKind.ofU64 resTy r
+        | .rotl => MirTyKind.ofU64 resTy (rotl64 ux uy)
+        | .rotr => MirTyKind.ofU64 resTy (rotr64 ux uy)
         | _ => 0
       some (.int resTy res)
     | _, _ => none

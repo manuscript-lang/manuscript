@@ -395,4 +395,107 @@ theorem early_exit_find_idx_spec (xs : List Int) (target : Int) (hLen : (xs.leng
     .ok ((xs.findIdx? (eqTarget target)).map (fun i => (i : Int))) := by
   ms_prove
 
+-- 21. Nested counted loops, arbitrary-start range loops, and inclusive <= loops
+theorem nested_grid_sum_exact (n m : Int) (hn0 : 0 ≤ n) (hnHi : n ≤ 1000)
+    (hm0 : 0 ≤ m) (hmHi : m ≤ 1000) :
+    (do
+      let (_, total) ← runLoop (fun lp_0 : Int × Int => decide (lp_0.1 < n))
+        (fun lp_0 : Int × Int => do
+          let (_, inner) ← runLoop (fun lp_1 : Int × Int => decide (lp_1.1 < m))
+            (fun lp_1 : Int × Int => do
+              let v0 ← chkAdd .int lp_1.2 1
+              let v1 ← chkAdd .int lp_1.1 1
+              return (v1, v0))
+            ((m - 0 + 1).toNat + 1) (0, lp_0.2)
+          let i' ← chkAdd .int lp_0.1 1
+          return (i', inner))
+        ((n - 0 + 1).toNat + 1) (0, 0)
+      return total) = .ok (n * m) := by
+  ms_prove
+
+theorem range_linear_exact (a b : Int) (ha : -100000 ≤ a) (hab : a ≤ b) (hb : b ≤ 100000) :
+    (do
+      let (_, s) ← runLoop (fun p : Int × Int => decide (p.1 < b))
+        (fun p : Int × Int => do
+          let s' ← chkAdd .int p.2 1
+          let i' ← chkAdd .int p.1 1
+          return (i', s'))
+        ((b - a + 1).toNat + 1) (a, 0)
+      return s) = .ok (b - a) := by
+  ms_prove
+
+theorem inclusive_linear_exact (n : Int) (hn0 : 0 ≤ n) (hnHi : n ≤ 100000) :
+    (do
+      let (_, s) ← runLoop (fun p : Int × Int => decide (p.1 ≤ n))
+        (fun p : Int × Int => do
+          let s' ← chkAdd .int p.2 1
+          let i' ← chkAdd .int p.1 1
+          return (i', s'))
+        ((n - 0 + 1).toNat + 1) (0, 0)
+      return s) = .ok (n + 1) := by
+  ms_prove
+
+-- 22. Collection-mutating loops (list copy, list fill, set foldl)
+theorem list_copy_preserves_length (xs : List Int) (hLen : (xs.length : Int) ≤ 1000000) :
+    (do
+      let (_, out) ← runLoop (fun p : Int × List Int => decide (p.1 < (xs.length : Int)))
+        (fun p : Int × List Int => do
+          let idx ← chkBounds p.1 (xs.length : Int)
+          let i' ← chkAdd .int p.1 1
+          return (i', p.2 ++ [xs.getD idx.toNat 0]))
+        (((xs.length : Int) - 0 + 1).toNat + 1) (0, [])
+      return (out.length : Int)) = .ok (xs.length : Int) := by
+  ms_prove
+
+theorem set_collect_bounded_by_list (xs : List Int) (hLen : (xs.length : Int) ≤ 1000000) :
+    (do
+      let (_, st) ← runLoop (fun p : Int × MsSet Int => decide (p.1 < (xs.length : Int)))
+        (fun p : Int × MsSet Int => do
+          let idx ← chkBounds p.1 (xs.length : Int)
+          let i' ← chkAdd .int p.1 1
+          return (i', MsSet.add p.2 (xs.getD idx.toNat 0)))
+        (((xs.length : Int) - 0 + 1).toNat + 1) (0, MsSet.empty)
+      if !(decide (MsSet.length st ≤ (xs.length : Int))) then .error "fail" else return ()) = .ok () := by
+  ms_prove
+
+-- 23. Generic struct-field lens loop + lawOk preservation
+structure MonoCounter where
+  f_0 : Int
+  deriving Repr, DecidableEq
+
+abbrev MonoCounter.set_0 (s : MonoCounter) (v : Int) : MonoCounter := { s with f_0 := v }
+
+theorem mono_counter_add_steps_law (c : MonoCounter) (n : Int)
+    (hc0 : 0 ≤ c.f_0) (hc1 : c.f_0 ≤ 1000000)
+    (hn0 : MirTyKind.inRange .int n) :
+    lawOk
+      (if decide (n ≥ 0) then do
+         let rem ← chkSub .int 1000000 c.f_0
+         if !decide (n ≤ rem) then .error "require() precondition failed" else do
+           let (_, c') ← runLoop (fun p : Int × MonoCounter => decide (p.1 < n))
+             (fun p : Int × MonoCounter => do
+               let v' ← chkAdd .int p.2.f_0 1
+               let i' ← chkAdd .int p.1 1
+               return (i', MonoCounter.set_0 p.2 v'))
+             ((n - 0 + 1).toNat + 1) (0, c)
+           return (c', ())
+       else .error "require() precondition failed")
+      (fun c' => 0 ≤ c'.f_0 ∧ c'.f_0 ≤ 1000000 ∧ c.f_0 ≤ c'.f_0) := by
+  ms_prove
+
+-- 24. RuntimeProofs verification checks (hash table, bit rotations, ring buffer, UTF-8)
+example (raw : UInt64) : RuntimeProofs.tableLiveHash raw ≠ 0 :=
+  RuntimeProofs.tableLiveHash_nonzero raw
+
+example (u amt : UInt64) : rotr64 (rotl64 u amt) amt = u :=
+  RuntimeProofs.rotr64_rotl64_inverse u amt
+
+example (occ : Nat → Bool) (n home : Nat) (hPos : 0 < n) (hHome : home < n)
+    (hFree : ∃ e, e < n ∧ occ e = false) :
+    ∃ pos, RuntimeProofs.linearProbe occ n home n = some pos ∧ pos < n ∧ occ pos = false :=
+  RuntimeProofs.tableProbe_terminates occ n home hPos hHome hFree
+
+example (b : UInt8) : 1 ≤ RuntimeProofs.utf8CharLen b ∧ RuntimeProofs.utf8CharLen b ≤ 4 :=
+  RuntimeProofs.utf8CharLen_bounds b
+
 end VerificationSuite

@@ -254,14 +254,12 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
     .ok (.int .int (Int.ofNat (popcnt64 (MirTyKind.toU64 x)))) mem .proven
   | "msrt_bits_rotate_left" =>
     let x := MirTyKind.toU64 (args[0]?.bind Val.asIntVal? |>.getD 0)
-    let k := (MirTyKind.toU64 (args[1]?.bind Val.asIntVal? |>.getD 0)).toNat % 64
-    let r := if k == 0 then x else (x <<< UInt64.ofNat k) ||| (x >>> UInt64.ofNat (64 - k))
-    .ok (.int .int (MirTyKind.ofU64 .int r)) mem .proven
+    let y := MirTyKind.toU64 (args[1]?.bind Val.asIntVal? |>.getD 0)
+    .ok (.int .int (MirTyKind.ofU64 .int (rotl64 x y))) mem .proven
   | "msrt_bits_rotate_right" =>
     let x := MirTyKind.toU64 (args[0]?.bind Val.asIntVal? |>.getD 0)
-    let k := (MirTyKind.toU64 (args[1]?.bind Val.asIntVal? |>.getD 0)).toNat % 64
-    let r := if k == 0 then x else (x >>> UInt64.ofNat k) ||| (x <<< UInt64.ofNat (64 - k))
-    .ok (.int .int (MirTyKind.ofU64 .int r)) mem .proven
+    let y := MirTyKind.toU64 (args[1]?.bind Val.asIntVal? |>.getD 0)
+    .ok (.int .int (MirTyKind.ofU64 .int (rotr64 x y))) mem .proven
   | "msrt_hash_combine" =>
     let a := MirTyKind.toU64 (args[0]?.bind Val.asIntVal? |>.getD 0)
     let b := MirTyKind.toU64 (args[1]?.bind Val.asIntVal? |>.getD 0)
@@ -270,7 +268,7 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
   | "msrt_bool_to_string" =>
     let b := args[0]?.bind Val.asBool? |>.getD false
     .ok (Val.ofString (if b then "true" else "false")) mem .assumed
-  | "msrt_int_to_string" | "msrt_int_format" =>
+  | "msrt_int_to_string" | "msrt_int_to_string_radix" | "msrt_int_format" =>
     let x := args[0]?.bind Val.asIntVal? |>.getD 0
     .ok (Val.ofString (toString x)) mem .assumed
   | "msrt_uint_to_string" | "msrt_uint_format" =>
@@ -333,43 +331,73 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
   | "msstd_value_text" | "msstd_test_repr" =>
     .ok (.str []) mem .assumed
   | "msrt_bytes_decode_utf8" | "msrt_bytes_decode_utf8_take"
-  | "msrt_string_to_bytes" | "msrt_bytes_from_ptr" | "msrt_string_replace" =>
+  | "msrt_string_to_bytes" | "msrt_bytes_from_ptr" | "msrt_string_replace"
+  | "msrt_string_lower" | "msrt_string_upper" | "msrt_string_repeat" =>
     let bs := match args with | Val.str b :: _ => b | _ => []
     .ok (.str bs) mem .assumed
+  | "msrt_string_split" =>
+    .ok (.addr .null) mem .assumed
+  | "msrt_string_parse_float" =>
+    .ok (.float false 0.0) mem .assumed
+  | "msrt_string_parse_uint" =>
+    .ok (.int .uint64 0) mem .assumed
 
-  -- === Synchronization, tasks, and monotonic clocks ===
-  | "msrt_spin_lock" | "msrt_spin_unlock" | "msrt_spin_free" =>
+  -- === Synchronization, tasks, promises, callbacks, and monotonic clocks ===
+  | "msrt_spin_lock" | "msrt_spin_unlock" | "msrt_spin_free"
+  | "msrt_promise_put" | "msrt_promise_drop" | "msrt_promise_close"
+  | "msrt_c_callback_enter" | "msrt_c_callback_leave" =>
     .ok .void mem .assumed
   | "msrt_task_read_ctl" | "msrt_start_nanos" | "ms_host_hrtime" =>
     .ok (.int .int 0) mem .assumed
-  | "msrt_promise_take" =>
+  | "msrt_promise_take" | "msrt_promise_spawn" =>
     .ok (args[0]?.getD .undef) mem .assumed
 
-  -- === BigInt helpers ===
-  | "msstd_big_wrap" | "msstd_big_bn" =>
+  -- === BigInt / OpenSSL BIGNUM runtime contracts ===
+  | "msstd_big_wrap" | "msstd_big_bn" | "msstd_bn_ctx" | "msstd_big_from_i64"
+  | "msstd_big_from_u64" | "BN_new" | "BN_dup" | "BN_copy" | "BN_bn2dec" | "BN_bn2hex" =>
     .ok (args[0]?.getD (.addr .null)) mem .assumed
   | "msstd_bigint_equal" =>
     .ok (.bool (args[0]? == args[1]?)) mem .assumed
-  | "msstd_bigint_hash" =>
+  | "msstd_bigint_hash" | "msstd_bigint_parse_dec" | "BN_num_bits"
+  | "BN_is_zero" | "BN_is_negative" | "BN_add" | "BN_sub" | "BN_mul" | "BN_div"
+  | "BN_mod" | "BN_cmp" | "BN_ucmp" | "BN_lshift" | "BN_rshift"
+  | "BN_add_word" | "BN_sub_word" | "BN_mul_word" | "BN_div_word" | "BN_mod_word"
+  | "BN_set_word" | "BN_get_word" | "BN_dec2bn" | "BN_hex2bn" =>
     .ok (.int .int 0) mem .assumed
+  | "msstd_bn_must" | "BN_free" | "BN_set_negative" =>
+    .ok .void mem .assumed
 
   -- === Stdout / Stderr / IO non-faulting primitives ===
   | "msrt_io_write_stdout_end" | "msrt_io_write_stderr"
   | "msstd_io_write_bytes_stdout" | "msstd_io_flush_stdout" | "msstd_io_close" =>
     .ok .void { mem with ioLog := mem.ioLog ++ [name] } .assumed
 
-  -- === Additional pure stdlib string, bytes, math, crypto, zlib, regex runtime contracts ===
+  -- === Additional pure stdlib string, bytes, math, crypto, zlib, regex, json, fs, net, serve contracts ===
   | "msrt_float_to_string" | "msrt_list_join_fast" | "msrt_string_replace_take"
-  | "msrt_string_trim_by" =>
+  | "msrt_string_trim_by" | "msstd_sh_read_str" | "msstd_sh_read_bytes"
+  | "msstd_sh_text_at" | "msstd_json_stringify" | "ms_os_env_bytes" | "ms_random_bytes"
+  | "ms_fs_path_resolve" | "ms_regex_group_name" =>
     .ok (.str []) mem .assumed
   | "msrt_bytes_rfind" | "msrt_string_parse_int" | "msrt_string_scalar_at"
-  | "msrt_string_scalar_length" | "ms_zlib_crc32" | "msstd_os_wall_clock" =>
+  | "msrt_string_scalar_length" | "ms_zlib_crc32" | "msstd_os_wall_clock"
+  | "ms_regex_slots" | "ms_regex_exec" | "msstd_sh_add" | "msstd_json_decode"
+  | "msstd_jr_list_op" | "msstd_jr_map_op" | "msstd_fs_stat_raw" | "msstd_fs_path_op"
+  | "msstd_fs_scandir_typed" | "msstd_fs_file_op" | "msstd_net_handle_close"
+  | "ms_serve_rt_conn_get" | "ms_serve_rt_conn_set" | "ms_serve_rt_conn_consume"
+  | "ms_serve_rt_conn_write_ptr" | "ms_serve_rt_conn_end" | "msstd_serve_rt_conn_unread"
+  | "ms_serve_rt_conn_fill" | "ms_h2_finish" | "msstd_curl_transfer_end"
+  | "msstd_sys_platform_bits" =>
     .ok (.int .int 0) mem .assumed
   | "msrt_string_chars" | "ms_zlib_decoder_new" | "ms_zlib_encoder_new"
-  | "ms_zlib_encode" | "ms_zlib_decode" =>
+  | "ms_zlib_encode" | "ms_zlib_decode" | "ms_regex_compile" | "ms_regex_retain"
+  | "ms_regex_scratch_take" | "msstd_jr_shared_alloc" | "msstd_sh_json_hook"
+  | "ms_serve_int_to_ptr" =>
     .ok (.addr .null) mem .assumed
   | "ms_zlib_decoder_free" | "ms_zlib_encoder_free" | "ms_crypto_hasher_update"
-  | "ms_crypto_hasher_finish" | "ms_regex_scratch_put" =>
+  | "ms_crypto_hasher_finish" | "ms_regex_free" | "ms_regex_scratch_put"
+  | "ms_regex_copy_slots" | "msstd_sh_set_str" | "msstd_sh_set_bytes"
+  | "msstd_sh_set_err" | "msstd_json_read_register" | "msstd_json_write_register"
+  | "msstd_jr_run_default" | "msstd_jr_drop_slot" | "ms_net_handle_free" =>
     .ok .void mem .assumed
   | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2"
   | "sinh" | "cosh" | "tanh" | "exp" | "exp2" | "expm1"

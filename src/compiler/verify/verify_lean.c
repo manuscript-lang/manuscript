@@ -4,84 +4,6 @@
 
 #include <string.h>
 
-/* Matches `Manuscript.Runtime.evalExtern` in `lean/Manuscript/Runtime.lean`. */
-MsVerifyTrust ms_verify_extern_trust(MsSpan name) {
-  static const char *const PROVEN_EXTERNS[] = {
-      "msrt_verify_given",        "msrt_verify_require",      "msrt_verify_prove",
-      "msrt_post_fault",          "msrt_post_index",          "msrt_post_div_zero",
-      "msrt_post_div_overflow",   "msrt_post_rem_zero",       "msrt_post_int_overflow",
-      "msrt_post_int_range",      "msrt_fault_posted",        "msrt_shield_enter",
-      "msrt_shield_exit",         "msrt_unwinding",           "msrt_unwinding_pause",
-      "msrt_unwinding_resume",    "msrt_drop_enter",          "msrt_drop_leave",
-      "msrt_drop_defer",          "msrt_ops_add",             "msrt_task_grow",
-      "msrt_bits_wrapping_add",   "msrt_bits_wrapping_subtract", "msrt_bits_wrapping_multiply",
-      "msrt_bits_leading_zeros",  "msrt_bits_trailing_zeros", "msrt_bits_count_ones",
-      "msrt_bits_rotate_left",    "msrt_bits_rotate_right",   "msrt_hash_combine",
-      "msrt_float_to_bits",       "msrt_float32_to_bits",     "msrt_float_from_bits",
-      "msrt_float32_from_bits",
-  };
-  static const char *const ASSUMED_EXTERNS[] = {
-      "msrt_panic",               "msrt_recover",             "msrt_alloc",
-      "msrt_realloc",             "msrt_free",                "msrt_slot_copy",
-      "msrt_slot_copy_grown",     "msrt_slot_drop",           "msrt_slot_eq",
-      "msrt_slot_hash",           "msrt_obj_clone",           "msrt_obj_drop",
-      "msrt_string_length",       "msrt_string_is_empty",     "msrt_string_eq",
-      "msrt_string_compare",      "msrt_string_concat",       "msrt_string_append",
-      "msrt_string_join",         "msrt_string_join_grow",    "msrt_string_starts_with",
-      "msrt_string_ends_with",    "msrt_string_contains",     "msrt_string_clone",
-      "msrt_string_borrow",       "msrt_string_view_bytes",   "msrt_string_to_bytes_take",
-      "msrt_string_free",         "msrt_string_ascii_lower",  "msrt_string_lower_take",
-      "msrt_string_upper_take",   "msrt_string_slice",        "msrt_string_view",
-      "msrt_string_open",         "msrt_string_extend",       "msrt_string_close",
-      "msrt_bytes_borrow",        "msrt_bytes_copy",          "msrt_bytes_concat",
-      "msrt_bytes_concat_grow",   "msrt_bytes_hash",          "msrt_bytes_find_from",
-      "msrt_bytes_index_of_byte", "msrt_bool_to_string",      "msrt_int_to_string",
-      "msrt_int_format",          "msrt_uint_to_string",      "msrt_uint_format",
-      "msrt_shared_new",          "msrt_shared_retain",       "msrt_shared_release",
-      "msrt_shared_free_shell",   "msrt_shared_unique",       "msrt_io_write_stdout_end",
-      "msrt_io_write_stderr",     "memcpy",                   "memmove",
-      "memset",                   "memcmp",                   "ms_alloc",
-      "ms_alloc_zeroed",          "ms_realloc",               "ms_free",
-      "ms_err_take",              "msrt_native_failed",       "msstd_value_text",
-      "msstd_test_repr",          "msrt_bytes_decode_utf8",   "msrt_bytes_decode_utf8_take",
-      "msrt_string_to_bytes",     "msrt_string_replace",      "msrt_bytes_from_ptr",
-      "msrt_spin_lock",           "msrt_spin_unlock",         "msrt_spin_free",
-      "msrt_task_read_ctl",       "msrt_promise_take",        "msrt_start_nanos",
-      "ms_host_hrtime",           "msstd_big_wrap",           "msstd_big_bn",
-      "msstd_bigint_equal",       "msstd_bigint_hash",        "msstd_io_write_bytes_stdout",
-      "msstd_io_flush_stdout",    "msstd_io_close",           "msrt_float_to_string",
-      "msrt_list_join_fast",      "msrt_string_replace_take", "msrt_string_trim_by",
-      "msrt_bytes_rfind",         "msrt_string_parse_int",    "msrt_string_scalar_at",
-      "msrt_string_scalar_length","ms_zlib_crc32",            "msstd_os_wall_clock",
-      "msrt_string_chars",        "ms_zlib_decoder_new",      "ms_zlib_encoder_new",
-      "ms_zlib_encode",           "ms_zlib_decode",           "ms_zlib_decoder_free",
-      "ms_zlib_encoder_free",     "ms_crypto_hasher_update",  "ms_crypto_hasher_finish",
-      "ms_regex_scratch_put",     "sin",                      "cos",
-      "tan",                      "asin",                     "acos",
-      "atan",                     "atan2",                    "sinh",
-      "cosh",                     "tanh",                     "exp",
-      "exp2",                     "expm1",                    "log",
-      "log2",                     "log10",                    "log1p",
-      "pow",                      "sqrt",                     "cbrt",
-      "hypot",                    "floor",                    "ceil",
-      "round",                    "trunc",                    "fabs",
-      "fmod",                     "copysign",                 "ldexp",
-      "frexp",                    "fma",                      "sinf",
-      "cosf",                     "tanf",                     "sqrtf",
-      "floorf",                   "ceilf",                    "roundf",
-      "truncf",                   "fabsf",                    "fmodf",
-      "powf",                     "expf",                     "logf",
-  };
-  if (ms_span_starts_with(name, ms_span_of_text("msrt_verify_given"))) return MS_VT_PROVEN;
-  for (size_t i = 0; i < MS_COUNT_OF(PROVEN_EXTERNS); i++) {
-    if (ms_span_is_text(name, PROVEN_EXTERNS[i])) return MS_VT_PROVEN;
-  }
-  for (size_t i = 0; i < MS_COUNT_OF(ASSUMED_EXTERNS); i++) {
-    if (ms_span_is_text(name, ASSUMED_EXTERNS[i])) return MS_VT_ASSUMED;
-  }
-  return MS_VT_UNVERIFIED;
-}
-
 void ms_lean_ident(MsStrBuild *out, MsSpan raw) {
   if (raw.len == 0) {
     ms_strbuild_append_text(out, "ms_anon");
@@ -789,27 +711,39 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
         info[fi].has_fault_sites = true;
         info[fi].fault_term_count++;
       }
+    }
+    uint8_t *is_hdr = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, fn->blocks.len + 1);
+    for (uint32_t bi = 0; bi < fn->blocks.len; bi++) {
+      const MirBlockData *blk = &fn->blocks.ptr[bi];
       for (uint32_t ti = 0; ti < mir_term_ntargets(&blk->term); ti++) {
         const MirBlock dst = mir_term_target_const(&blk->term, ti)->block;
         if (dst < fn->blocks.len && mir_tree_dominates(&dom, dst, bi)) {
           info[fi].has_loops = true;
+          is_hdr[dst] = 1;
           if (info[fi].loop_header == MIR_NONE) info[fi].loop_header = dst;
         }
       }
     }
-    /* Detect standard counted loop header: header has >= 1 Int block parameter and condBr on Cmp. */
-    if (info[fi].has_loops && info[fi].loop_header < fn->blocks.len) {
-      const MirBlockData *hdr = &fn->blocks.ptr[info[fi].loop_header];
-      if (hdr->term.kind == MT_CONDBR && hdr->params.len >= 1) {
-        for (size_t pi = 0; pi < hdr->params.len; pi++) {
-          const MirTy pty = mir_value_ty(fn, hdr->params.ptr[pi].value);
-          const MirTyKind pk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(pty))->kind;
-          if (pk == MK_INT || pk == MK_UINT64 || pk == MK_INT32 || pk == MK_UINT32) {
-            info[fi].counted_loop = true;
-            break;
+    /* Detect standard counted loop headers: every loop header has >= 1 Int param and condBr. */
+    if (info[fi].has_loops) {
+      bool all_counted = true;
+      for (uint32_t hi = 0; all_counted && hi < fn->blocks.len; hi++) {
+        if (is_hdr[hi] == 0) continue;
+        const MirBlockData *hdr = &fn->blocks.ptr[hi];
+        bool has_int_param = false;
+        if (hdr->term.kind == MT_CONDBR && hdr->params.len >= 1) {
+          for (size_t pi = 0; pi < hdr->params.len; pi++) {
+            const MirTy pty = mir_value_ty(fn, hdr->params.ptr[pi].value);
+            const MirTyKind pk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(pty))->kind;
+            if (pk == MK_INT || pk == MK_UINT64 || pk == MK_INT32 || pk == MK_UINT32) {
+              has_int_param = true;
+              break;
+            }
           }
         }
+        if (!has_int_param) all_counted = false;
       }
+      info[fi].counted_loop = all_counted;
     }
     ms_arena_free(&scratch);
   }

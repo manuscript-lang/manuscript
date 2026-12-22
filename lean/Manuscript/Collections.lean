@@ -34,7 +34,7 @@ def clear {α : Type} (_ : MsSet α) : MsSet α := ⟨[]⟩
 @[simp] theorem contains_empty {α : Type} [BEq α] (k : α) :
     MsSet.contains (MsSet.empty : MsSet α) k = false := rfl
 
-@[simp] theorem length_empty {α : Type} :
+@[simp, grind =] theorem length_empty {α : Type} :
     MsSet.length (MsSet.empty : MsSet α) = 0 := rfl
 
 @[simp] theorem isEmpty_empty {α : Type} :
@@ -124,6 +124,36 @@ grind_pattern length_remove_le => MsSet.length (MsSet.remove s k)
     | cons hd tl =>
       simp only [List.isEmpty_cons, List.length_cons, Bool.false_eq, decide_eq_false_iff_not]
       intro h; cases h
+
+@[simp] theorem contains_foldl_add {α : Type} [BEq α] [LawfulBEq α]
+    (s0 : MsSet α) (xs : List α) (x : α) :
+    MsSet.contains (xs.foldl MsSet.add s0) x = (MsSet.contains s0 x || xs.contains x) := by
+  induction xs generalizing s0 with
+  | nil => simp
+  | cons hd tl ih =>
+    simp only [List.foldl_cons, List.contains_cons, ih, contains_add]
+    cases (x == hd) <;> cases MsSet.contains s0 x <;> cases tl.contains x <;> rfl
+
+theorem length_foldl_add_ge {α : Type} [BEq α] (s0 : MsSet α) (xs : List α) :
+    MsSet.length s0 ≤ MsSet.length (xs.foldl MsSet.add s0) := by
+  induction xs generalizing s0 with
+  | nil => exact Int.le_refl _
+  | cons hd tl ih =>
+    simp only [List.foldl_cons]
+    exact Int.le_trans (length_add_ge s0 hd) (ih (MsSet.add s0 hd))
+
+theorem length_foldl_add_le {α : Type} [BEq α] (s0 : MsSet α) (xs : List α) :
+    MsSet.length (xs.foldl MsSet.add s0) ≤ MsSet.length s0 + (xs.length : Int) := by
+  induction xs generalizing s0 with
+  | nil => simp
+  | cons hd tl ih =>
+    simp only [List.foldl_cons, List.length_cons]
+    have h1 := ih (MsSet.add s0 hd)
+    have h2 := length_add_le s0 hd
+    omega
+
+grind_pattern length_foldl_add_ge => MsSet.length (xs.foldl MsSet.add s0)
+grind_pattern length_foldl_add_le => MsSet.length (xs.foldl MsSet.add s0)
 
 end MsSet
 
@@ -275,6 +305,9 @@ theorem length_add_le {α β : Type} [BEq α] (m : MsMap α β) (k : α) (v : β
 grind_pattern length_nonneg => MsMap.length m
 grind_pattern length_remove_le => MsMap.length (MsMap.remove m k)
 grind_pattern length_add_le => MsMap.length (MsMap.add m k v)
+
+@[simp] theorem length_add_empty {α β : Type} [BEq α] (k : α) (v : β) :
+    MsMap.length (MsMap.add MsMap.empty k v) = 1 := rfl
 
 @[simp] theorem isEmpty_iff_length_zero {α β : Type} (m : MsMap α β) :
     MsMap.isEmpty m = decide (MsMap.length m = 0) := by

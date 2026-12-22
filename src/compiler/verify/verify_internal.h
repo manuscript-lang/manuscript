@@ -101,13 +101,21 @@ typedef struct LitBuf {
   uint32_t len, cap;
 } LitBuf;
 
+typedef struct PathStep {
+  bool is_alt;
+  uint32_t field_idx;
+  uint32_t rec_tid;
+  uint32_t alt_id;
+  uint32_t case_idx;
+} PathStep;
+
 typedef struct SymVal {
   bool valid;
   MirTy ty;
   MsSpan expr;
   bool is_slot;
   uint32_t slot_id;
-  uint32_t *field_path;
+  PathStep *field_path;
   uint32_t path_len;
   bool is_const_bool;
   bool const_bool;
@@ -119,7 +127,7 @@ typedef struct SymVal {
   MsSpan idx_expr;
   bool has_src_slot;
   uint32_t src_slot_id;
-  uint32_t *src_field_path;
+  PathStep *src_field_path;
   uint32_t src_path_len;
   bool has_mul_lhs;
   MirValue mul_lhs;
@@ -135,6 +143,16 @@ typedef struct GivenSym {
   MirTy ty;
 } GivenSym;
 
+typedef struct LoopFrame {
+  uint32_t hdr;
+  uint32_t pre_nslots;
+  bool early_ret;
+  uint32_t *mut_slots;
+  uint32_t nmut_slots;
+  uint8_t *mut_seen;
+  bool mut_seen_any;
+} LoopFrame;
+
 typedef struct LiftCx {
   const MirModule *m;
   const MirFunc *fn;
@@ -146,21 +164,24 @@ typedef struct LiftCx {
   MsArena scratch;
   SymVal *vals;
   MsSpan *slot_exprs;
+  MirTy *slot_tys;
   uint32_t nslots, cap_slots, tmp_counter;
   GivenSym *givens;
   uint32_t ngivens, cap_givens;
   uint8_t *in_stack;
-  uint32_t loop_hdr;
-  bool in_loop_body, loop_early_ret, slot_mutated_in_loop;
+  uint8_t *is_loop_hdr;
+  LoopFrame *loop_stack;
+  uint32_t loop_depth;
   bool is_verify_block, is_mut_method, is_closure, failed;
 } LiftCx;
 
 MsSpan ms_verify_lift_copy_sb(LiftCx *c, MsStrBuild *sb);
 MsSpan ms_verify_lift_val_expr(LiftCx *c, MirValue v);
 void ms_verify_lift_indent(MsStrBuild *out, uint32_t n);
-void ms_verify_lift_emit_field_read(MsSpan base, const uint32_t *path, uint32_t n, MsStrBuild *out);
-void ms_verify_lift_emit_field_update(MsSpan base, const uint32_t *path, uint32_t idx, uint32_t n,
+void ms_verify_lift_emit_field_read(MsSpan base, const PathStep *path, uint32_t n, MsStrBuild *out);
+void ms_verify_lift_emit_field_update(const MirModule *m, MsSpan base, const PathStep *path, uint32_t idx, uint32_t n,
                                       MsSpan nv, MsStrBuild *out);
+bool ms_verify_lift_note_slot_mut(LiftCx *c, uint32_t slot_id, bool is_early_ret_blk);
 bool ms_verify_lift_coll_ext(LiftCx *c, const MirInst *in, MsSpan ename, MsStrBuild *expr, bool *out_set_res);
 bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent, MsStrBuild *out,
                               MsStrBuild *expr, bool *out_set_res);
@@ -184,10 +205,11 @@ bool ms_verify_lift_cap_load(LiftCx *c, const MirInst *in, MsStrBuild *expr, boo
 bool ms_verify_lift_ind_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent, MsStrBuild *out,
                              MsStrBuild *expr, bool *out_set_res);
 
-/* Counted & early-exit loop lifting (`verify_lean_loop.c`). */
+/* Counted, mutating, nested, & early-exit loop lifting (`verify_lean_loop.c`). */
 void ms_verify_lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out);
 void ms_verify_lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *out);
 void ms_verify_lift_cmp(LiftCx *c, const MirInst *in, MsStrBuild *out);
+void ms_verify_collect_loop_headers(const MirFunc *fn, uint8_t *is_loop_hdr);
 void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *entry_edge, uint32_t indent, MsStrBuild *out);
 void ms_verify_lift_loop_backedge(LiftCx *c, const MirTarget *edge, uint32_t indent, MsStrBuild *out);
 
