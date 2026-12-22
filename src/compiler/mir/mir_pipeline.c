@@ -79,7 +79,7 @@ static void lower_str_drops(LowerCx *cx, MirFunc *func) {
     MirInstList out = {0}; bool changed = false;
     for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len; ii++) {
       const MirInst held = func->blocks.ptr[bi].insts.ptr[ii];
-      if (!mir_drop_plain(&held) || mir_value_ty(func, held.args[0]) != MIR_STR) { mir_inst_list_push(&out, held); continue; }
+      if (!mir_drop_plain(&held) || !mir_is_str_like(&cx->layouts, mir_value_ty(func, held.args[0]))) { mir_inst_list_push(&out, held); continue; }
       changed = true; if (slot == MIR_NONE) slot = mir_new_value(func, MIR_PTR);
       MirEmit e = {cx->module, func, &out, held.loc}; const MirValue value = held.args[0];
       (void)me_op2(&e, MOP_Store, slot, value, mir_imm_none(), MIR_NONE);

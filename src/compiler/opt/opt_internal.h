@@ -111,6 +111,7 @@ bool opt_copyelim_func(MirModule *m, MirFunc *f);
 bool opt_copyelim_takes(MirModule *m);
 bool opt_lastuse_func(MirModule *m, MirFunc *f);
 bool opt_simplify_func(MirModule *m, MirFunc *f);
+bool opt_known_alt_drops_func(MirModule *m, MirFunc *f);
 bool opt_closure_spec(MirModule *m);
 bool opt_leafinline(MirModule *m);
 bool opt_strip_depth(MirModule *m);

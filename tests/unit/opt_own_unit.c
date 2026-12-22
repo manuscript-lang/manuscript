@@ -512,6 +512,75 @@ static void test_sm_put_takes_guards(void) {
   mir_module_free(&m);
 }
 
+/* sm_known_alt_drops specializes drops after single-edge alt.tag branches, and skips merged blocks. */
+static void test_known_alt_drops_specializes_and_guards(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t alt_id = mir_add_alt(&m, mir_name(&m, ms_span_of_text("Res")));
+  MirCaseDef *cases = MS_ARENA_NEW_ARRAY(&m.arena, MirCaseDef, 2);
+  MirField *f0 = MS_ARENA_NEW_ARRAY(&m.arena, MirField, 1);
+  f0[0] = (MirField){.name = mir_name(&m, ms_span_of_text("v")), .ty = MIR_INT};
+  MirField *f1 = MS_ARENA_NEW_ARRAY(&m.arena, MirField, 1);
+  f1[0] = (MirField){.name = mir_name(&m, ms_span_of_text("e")), .ty = MIR_STR};
+  cases[0] = (MirCaseDef){.name = mir_name(&m, ms_span_of_text("ok")), .fields = f0, .nfields = 1};
+  cases[1] = (MirCaseDef){.name = mir_name(&m, ms_span_of_text("err")), .fields = f1, .nfields = 1};
+  m.alts.ptr[alt_id].cases = cases;
+  m.alts.ptr[alt_id].ncases = 2;
+  const MirTy res_ty = mir_ty_alt(&m, alt_id);
+  const MirParam params[1] = {{res_ty, MM_MOVE}};
+
+  /* Case 1: drop in single-edge ok/err branches -> specialized to MOP_Release(MI_ALTMASK). */
+  MirBuilder b1;
+  MirValue v1;
+  mir_b_init(&b1, &m, mir_name(&m, ms_span_of_text("alt_drop_split")), params, 1, MIR_INT);
+  mir_b_params(&b1, &v1, 1);
+  const MirValue tag1 = mir_b_alt_tag(&b1, v1);
+  const MirValue is_ok1 = mir_b_icmp(&b1, MCC_EQ, tag1, mir_b_iconst(&b1, 0));
+  const MirBlock ok1 = mir_b_new_block(&b1), err1 = mir_b_new_block(&b1);
+  mir_b_cond(&b1, is_ok1, ok1, err1);
+  mir_b_switch_to(&b1, ok1);
+  const MirValue out1 = mir_b_alt_get(&b1, v1, alt_id, 0, 0, MIR_INT);
+  mir_b_drop(&b1, v1);
+  mir_b_ret(&b1, out1);
+  mir_b_switch_to(&b1, err1);
+  mir_b_drop(&b1, v1);
+  mir_b_ret(&b1, mir_b_iconst(&b1, -1));
+  uint32_t id1 = MIR_NONE;
+  CHECK(mir_b_finish(&b1, &id1));
+  CHECK(verifies(&m));
+
+  /* Case 2: drop in merged join block -> must stay MOP_Drop. */
+  MirBuilder b2;
+  MirValue v2;
+  mir_b_init(&b2, &m, mir_name(&m, ms_span_of_text("alt_drop_join")), params, 1, MIR_INT);
+  mir_b_params(&b2, &v2, 1);
+  const MirValue tag2 = mir_b_alt_tag(&b2, v2);
+  const MirValue is_ok2 = mir_b_icmp(&b2, MCC_EQ, tag2, mir_b_iconst(&b2, 0));
+  const MirBlock ok2 = mir_b_new_block(&b2), err2 = mir_b_new_block(&b2), join2 = mir_b_new_block(&b2);
+  const MirValue jp = mir_b_add_block_param(&b2, join2, MIR_INT, MM_BORROW);
+  mir_b_cond(&b2, is_ok2, ok2, err2);
+  mir_b_switch_to(&b2, ok2);
+  const MirValue okv = mir_b_alt_get(&b2, v2, alt_id, 0, 0, MIR_INT);
+  mir_b_br(&b2, join2, &okv, 1);
+  mir_b_switch_to(&b2, err2);
+  const MirValue ev = mir_b_iconst(&b2, -1);
+  mir_b_br(&b2, join2, &ev, 1);
+  mir_b_switch_to(&b2, join2);
+  mir_b_drop(&b2, v2);
+  mir_b_ret(&b2, jp);
+  uint32_t id2 = MIR_NONE;
+  CHECK(mir_b_finish(&b2, &id2));
+  CHECK(verifies(&m));
+
+  CHECK(opt_known_alt_drops_func(&m, &m.funcs.ptr[id1]));
+  (void)opt_known_alt_drops_func(&m, &m.funcs.ptr[id2]);
+  CHECK(verifies(&m));
+  CHECK(!has_op(&m.funcs.ptr[id1], MOP_Drop));
+  CHECK(has_op(&m.funcs.ptr[id1], MOP_Release));
+  CHECK(has_op(&m.funcs.ptr[id2], MOP_Drop));
+  mir_module_free(&m);
+}
+
 int main(void) {
   test_strfuse_skips_conditional_drop();
   test_strfuse_skips_live_view_alias();
@@ -522,5 +591,6 @@ int main(void) {
   test_alias_stable_tracks_derived_borrow();
   test_take_type_fields_guards();
   test_sm_put_takes_guards();
+  test_known_alt_drops_specializes_and_guards();
   return failures == 0 ? 0 : 1;
 }
