@@ -6,6 +6,10 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, known-variant alt drop specialization and `Optional[String]` inline drop check (on `a5533f7f`)
+
+Release `ms` from `a5533f7f` with and without the change, 4 vCPU Intel Xeon 2.30 GHz Linux VM. `sm_known_alt_drops` in `opt_simplify.c` specializes plain `MOP_Drop` of an alternative value whose active variant is statically known (from `MOP_AltNew` or a dominating single-edge `alt.tag` branch/switch) into `MOP_Release(MI_ALTMASK)`, eliminating drop glue on plain variants and skipping the outer tag switch on owning variants. `lower_str_drops` in `mir_pipeline.c` now guards all `mir_is_str_like` values (including `Optional[String]`, e.g. `Error.kind`) with the inline tag check. Callgrind instructions (`tools/perf-counts.ms`): `guard-resultvar` 17,756,445 to 12,237,168 (-31.1%, fixing #9216), `guard-cleanup` -4.5%, `guard-chains` -4.2%, `guard-maps` -2.7%, `guard-mapinsert` -1.9%, `guard-append-lines` -1.9%, `guard-csvcells` -1.8%, `strings` -1.5%; no regressions across all 23 targets.
+
 ### 2026-12-22, direct `String`/`UInt64` hashing, `@leaf` `msrt_string_eq`, and 16-byte `ProbeResult` (on `a5533f7f`)
 
 Release `ms` from `a5533f7f` with and without the change, 4 vCPU Intel Xeon 2.30 GHz Linux VM. `lower_slot_hash` now calls `@leaf msrt_string_hash` directly for `String` (bypassing `msrt_slot_hash` -> `ms_stack_low` -> `ms_slot_hash`) and mixes `UInt64` inline; `hl_emit_string_cmp` marks `msrt_string_eq` as `leaf = true`; `opt_strfast` marks `string_eq_fast` as `MINL_ALWAYS` and `opt_unwind_sites` runs after `opt_strfast`; and `ProbeResult` is packed from 32 bytes (`sret`) to 16 bytes (register return). Callgrind instructions: `wordfreq` 3,456.7 M to 3,191.9 M (-7.7%, `ms_stack_low`/`msrt_slot_hash`/`ms_slot_hash` eliminated), `jsonsum` 4,500.0 M to 4,362.9 M (-3.0%).
