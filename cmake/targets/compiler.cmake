@@ -81,6 +81,8 @@ ms_executable(stdlib_effects_unit tooling SOURCES stdlib_effects_unit.c LINK ms_
 add_test(NAME stdlib_effects_unit COMMAND stdlib_effects_unit)
 ms_executable(package_effects_unit tooling SOURCES package_effects_unit.c LINK ms_tooling)
 add_test(NAME package_effects_unit COMMAND package_effects_unit)
+ms_executable(guide_search_unit tooling SOURCES guide_search_unit.c LINK ms_tooling)
+add_test(NAME guide_search_unit COMMAND guide_search_unit)
 
 ms_library(ms_lsp lsp
   SOURCES

@@ -18,4 +18,7 @@ bool ms_text_is_subsequence(MsSpan needle, MsSpan haystack);
  * otherwise some value above `limit`. */
 size_t ms_text_edit_distance(MsArena *arena, MsSpan a, MsSpan b, size_t limit);
 
+/* Whether `a` and `b` are simple English inflections of one another (e.g. file/files, entry/entries, sort/sorting). */
+bool ms_text_is_inflection(MsSpan a, MsSpan b);
+
 #endif

@@ -9,6 +9,7 @@
 #include "base/file.h"
 #include "base/message.h"
 #include "base/path.h"
+#include "base/progress.h"
 #include "tooling/checked_input.h"
 #include "compiler/project/project.h"
 #include "tooling/diag_json.h"
@@ -183,8 +184,10 @@ static MsLinkCacheRequest cache_request(const TestInput *in, MsSpan output) {
 bool test_input_open(TestInput *in, int *status) {
   MsArena *arena = in->arena;
   in->checked = (MsCheckedInput){0};
+  ms_progress_begin(in->invocation->json);
   in->load.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON;
   if (!ms_checked_input_load_graph(arena, &in->checked, in->input, MS_INPUT_TESTS, &in->load)) {
+    ms_progress_end();
     *status = fail_compile(in);
     return false;
   }
@@ -192,6 +195,7 @@ bool test_input_open(TestInput *in, int *status) {
   in->cache_hit = ms_pipeline_probe_test_names(&probe, arena, &in->names);
   if (!in->cache_hit) {
     if (!ms_checked_input_finish_check(arena, &in->checked, MS_INPUT_TESTS, &in->load)) {
+      ms_progress_end();
       *status = fail_compile(in);
       return false;
     }
@@ -202,6 +206,7 @@ bool test_input_open(TestInput *in, int *status) {
   if (test_plan_select(arena, &in->names, in->options, in->bench ? "bench" : "test", &in->plan, &error)) {
     return true;
   }
+  ms_progress_end();
   test_print(stderr, ms_message_format(arena, "%S\n", error));
   if (test_capturing()) {
     MsStrBuild entry = ms_strbuild_new();
@@ -227,6 +232,7 @@ bool test_input_build(TestInput *in, int *status) {
   ms_string_release(&directory);
   ms_string_release(&temp);
   if (!made) {
+    ms_progress_end();
     *status = test_fail_early(arena, in->source_root, in->input, in->bench, "execution",
                               ms_span_of_text("cannot create a temporary directory"));
     return false;
@@ -240,6 +246,7 @@ bool test_input_build(TestInput *in, int *status) {
     if (!built && error.len == 0) {
       /* The cached objects are gone: check the bodies and build in full. */
       if (!ms_checked_input_finish_check(arena, &in->checked, MS_INPUT_TESTS, &in->load)) {
+        ms_progress_end();
         *status = fail_compile(in);
         return false;
       }
@@ -257,6 +264,7 @@ bool test_input_build(TestInput *in, int *status) {
                                    .test_names = in->names.ptr, .test_name_count = in->names.len};
     built = ms_pipeline_link(&request, &error);
   }
+  ms_progress_end();
   if (!built) {
     *status = test_fail_early(arena, in->source_root, in->input, in->bench, "build", error);
   }
@@ -264,6 +272,7 @@ bool test_input_build(TestInput *in, int *status) {
 }
 
 void test_input_close(TestInput *in) {
+  ms_progress_end();
   if (in->folder.len > 0) {
     ms_path_remove_tree(in->folder);
   }

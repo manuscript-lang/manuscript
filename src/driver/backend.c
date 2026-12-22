@@ -12,6 +12,7 @@
 #include "base/file.h"
 #include "base/parallel.h"
 #include "base/path.h"
+#include "base/progress.h"
 #include "compiler/emit_cl/cranelift_inproc.h"
 #include "compiler/llvm/llvm_inproc.h"
 #include "compiler/lower/lower.h"
@@ -72,7 +73,10 @@ typedef struct ObjectRound {
   MsStrBuild *diagnostics;
   bool *succeeded;
   uint32_t count;
+  uint32_t cached;
+  bool track_units;
   atomic_uint_fast32_t next;
+  atomic_uint_fast32_t completed;
 } ObjectRound;
 
 static void run_round_worker(void *argument) {
@@ -85,6 +89,10 @@ static void run_round_worker(void *argument) {
     BackendUnit *unit = &round->units[unit_index];
     MsStrBuild *diagnostic = &round->diagnostics[miss_index];
     round->succeeded[miss_index] = round->step(backend->ctx, unit_index, unit, diagnostic);
+    if (round->track_units) {
+      uint32_t done = (uint32_t)atomic_fetch_add_explicit(&round->completed, 1, memory_order_relaxed) + 1;
+      ms_progress_units("Compiling", done, round->count, round->cached);
+    }
   }
 }
 
@@ -94,6 +102,7 @@ static bool run_round(ObjectRound *round, MsStrBuild *why) {
   if (cores < 1) cores = 1;
   uint32_t workers = round->count < cores ? round->count : cores;
   atomic_store(&round->next, 0);
+  atomic_store(&round->completed, 0);
   uv_thread_t *threads = workers > 1 ? ms_alloc((size_t)(workers - 1) * sizeof *threads) : NULL;
   bool *started = workers > 1 ? ms_alloc_zeroed((size_t)(workers - 1) * sizeof *started) : NULL;
   const uv_thread_options_t stack = {.flags = UV_THREAD_HAS_STACK_SIZE, .stack_size = THREAD_STACK_BYTES};
@@ -114,20 +123,25 @@ static bool run_round(ObjectRound *round, MsStrBuild *why) {
 }
 
 static bool emit_missing_units(const ObjectBackend *backend, BackendUnit *units, const uint32_t *misses,
-                               uint32_t miss_count, MsStrBuild *why) {
+                               uint32_t miss_count, uint32_t cached, MsStrBuild *why) {
   ObjectRound round = {
       .backend = backend,
       .units = units,
       .misses = misses,
       .count = miss_count,
+      .cached = cached,
       .diagnostics = ms_alloc((size_t)miss_count * sizeof *round.diagnostics),
       .succeeded = ms_alloc_zeroed((size_t)miss_count * sizeof *round.succeeded),
   };
   for (uint32_t index = 0; index < miss_count; index++) round.diagnostics[index] = ms_strbuild_new();
+  /* Track live unit progress on the primary codegen step (step 1 for LLVM, step 0 for single-step Cranelift). */
+  const size_t progress_step = backend->steps[1] != NULL ? 1 : 0;
   bool ok = true;
   /* Each step finishes for all misses before the next backend step starts. */
   for (size_t step = 0; ok && step < MS_COUNT_OF(backend->steps) && backend->steps[step] != NULL; step++) {
     round.step = backend->steps[step];
+    round.track_units = step == progress_step;
+    if (round.track_units) ms_progress_units("Compiling", 0, miss_count, cached);
     ok = run_round(&round, why);
   }
   for (uint32_t index = 0; index < miss_count; index++) ms_strbuild_free(&round.diagnostics[index]);
@@ -192,7 +206,7 @@ bool ms_objects_make(const ObjectBackend *backend, MsCache *cache, ObjectScratch
     uint32_t unit_index = misses[index];
     ok = scratch_path(scratch, unit_index, count, &units[unit_index].path, why);
   }
-  if (ok && miss_count > 0) ok = emit_missing_units(backend, units, misses, miss_count, why);
+  if (ok && miss_count > 0) ok = emit_missing_units(backend, units, misses, miss_count, count - miss_count, why);
   for (uint32_t index = 0; ok && index < miss_count; index++) {
     uint32_t unit_index = misses[index];
     ok = materialize_object(backend, cache, scratch, &units[unit_index], unit_index, count, why);
@@ -396,12 +410,14 @@ static bool compile(MsCheckProgram *program, uint32_t entry_module, const Backen
                     BackendProgram *kept, MsStrBuild *single_ir, MsStrBuild *why) {
   bool report = ms_build_times_enabled(); int64_t mark = ms_clock_ns();
   MirData data = {0};
+  ms_progress_phase("Lowering");
   bool ok = lower_module(program, entry_module, options->tests, options->bench, module, why);
   ms_build_time_step(report, "  lower", &mark);
   if (!ok) {
     ms_backend_advise_if_internal(why);
   } else {
     MsStrBuild d = ms_strbuild_new();
+    ms_progress_phase("Optimizing");
     ok = ms_backend_passes(module, options, &data, &d);
     ms_build_time_step(report, "  opt", &mark);
     if (ok) {

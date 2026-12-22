@@ -11,6 +11,7 @@
 #include "base/message.h"
 #include "base/path.h"
 #include "base/process.h"
+#include "base/progress.h"
 #include "tooling/diag_json.h"
 #include "tooling/checked_input.h"
 #include "cli/fault_record.h"
@@ -129,15 +130,18 @@ static int execute(const RunContext *context, MsSpan executable, MsSpan director
 
 static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheckedInput *checked) {
   RunContext context = {.arena = arena, .invocation = invocation};
+  ms_progress_begin(invocation->json);
   const MsLoadOptions load = {.imports_only = ms_cache_mode_from_env() == MS_CACHE_ON};
   const bool loaded = ms_checked_input_load_graph(arena, checked, invocation->filename, MS_INPUT_PROGRAM, &load);
   context.source_root = checked->graph.source_root;
   if (!loaded) {
+    ms_progress_end();
     return print_compile_failure(&context, checked);
   }
   const MsString temp = ms_temp_dir();
   MsString directory = ms_string_empty();
   if (!ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text("manuscript-run-"), &directory)) {
+    ms_progress_end();
     return report_error(&context, "execution", ms_span_of_text("cannot create a temporary directory"));
   }
   const MsSpan folder = ms_arena_copy(arena, ms_string_span(&directory));
@@ -150,10 +154,13 @@ static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheck
                                         .static_libc = invocation->static_libc, .cpu = invocation->cpu, .temporary = true};
   int status = 0;
   if (ms_pipeline_try_link_cached(&cache_req, &error)) {
+    ms_progress_end();
     status = execute(&context, executable, folder);
   } else if (error.len > 0) {
+    ms_progress_end();
     status = report_error(&context, "build", error);
   } else if (!ms_checked_input_finish_check(arena, checked, MS_INPUT_PROGRAM, NULL)) {
+    ms_progress_end();
     status = print_compile_failure(&context, checked);
   } else {
     const MsLinkRequest request = {.program = &checked->program, .entry = checked->entry,
@@ -162,8 +169,9 @@ static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheck
                                    .build_type = invocation->build_type, .output = executable,
                                    .link = invocation->link.ptr, .link_count = invocation->link.len,
                                    .static_libc = invocation->static_libc, .cpu = invocation->cpu, .temporary = true};
-    status = ms_pipeline_link(&request, &error) ? execute(&context, executable, folder)
-                                                : report_error(&context, "build", error);
+    const bool linked = ms_pipeline_link(&request, &error);
+    ms_progress_end();
+    status = linked ? execute(&context, executable, folder) : report_error(&context, "build", error);
   }
   ms_path_remove_tree(folder);
   ms_string_release(&directory);
