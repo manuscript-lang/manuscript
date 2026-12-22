@@ -300,11 +300,11 @@ MS_NOINLINE static void post_fault(MsFaultKind kind, MsSpan message, void *owned
   if (unwind->pending.detail != NULL) {
     add_note(unwind->pending.detail, message);
     ms_free(owned);
-    ms_fault_deliver();
+    ms_cancel_deliver();
     return;
   }
   unwind->pending = build_report(unwind, kind, message, owned, (uintptr_t)__builtin_frame_address(0));
-  ms_fault_deliver();
+  ms_cancel_deliver();
 }
 
 void ms_fault_post(MsFaultKind kind, MsSpan message) { post_fault(kind, message, NULL); }
