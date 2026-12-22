@@ -427,6 +427,7 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   default: break;
   }
   const MsTy *args = ms_ty_args(types, ty); const size_t count = ms_ty_arg_count(types, ty);
+  if (ms_ty_is(types, ty, MS_BUILTIN_Ref)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Shared)) return count > 0 && data_walk(program, args[0], path, visiting, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_Bytes)) return false;
   if (ms_ty_is(types, ty, MS_BUILTIN_Map) && count > 0 && ms_ty_is(types, args[0], MS_BUILTIN_String)) return count > 1 && data_walk(program, args[1], path, visiting, reason, part);
@@ -437,6 +438,7 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   if (!ms_check_closeable(program, ty) && has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
   if (ms_check_def_opaque(program, def)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   if (ms_check_closeable(program, ty)) return blocked(MS_DATA_RESOURCE, ty, reason, part);
+  if (ms_check_look_record(program, ty)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   for (size_t i = 0; i < visiting->len; i++) if (visiting->ptr[i] == ty) return false;
   ms_ty_list_push(visiting, ty);
   bool found = false;

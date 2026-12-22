@@ -107,6 +107,8 @@ static bool matches_declaration(const MsCheckProgram *program, MsName name, cons
   }
   const bool want_ref = want->func.result != NULL && want->func.result->is_ref, own_ref = own->func.result != NULL && own->func.result->is_ref;
   if (want_ref && !own_ref) { say(why, name, program, " must return a `&` result, as the interface does"); return false; }
+  if (!want_ref && own_ref) { say(why, name, program, " must return an owned result, as the interface does"); return false; }
+  if (own->holding && !want->holding) { say(why, name, program, " must not be `fn hold`"); return false; }
   if (!same_parameter_names(own, want)) { say(why, name, program, " must name its parameters like the interface"); return false; }
   if (own->mutating && !want->mutating) { say(why, name, program, " must not be `fn var`"); return false; }
   return true;
@@ -129,7 +131,9 @@ static bool bounds_match(MsCheckProgram *program, MsTy receiver, MsTy contract, 
 static bool operation_type_matches(const MsTyTable *types, MsTy actual, MsTy wanted) {
   if (actual == wanted) return true;
   if (ms_ty_kind(types, actual) != MS_TY_FUNCTION || ms_ty_kind(types, wanted) != MS_TY_FUNCTION ||
-      ms_ty_param_count(types, actual) != ms_ty_param_count(types, wanted) || ms_ty_result(types, actual) != ms_ty_result(types, wanted)) {
+      ms_ty_param_count(types, actual) != ms_ty_param_count(types, wanted) ||
+      ms_ty_result(types, actual) != ms_ty_result(types, wanted) ||
+      ms_ty_result_ref(types, actual) != ms_ty_result_ref(types, wanted)) {
     return false;
   }
   const MsTyParam *a = ms_ty_params(types, actual), *w = ms_ty_params(types, wanted);

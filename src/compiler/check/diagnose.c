@@ -117,6 +117,13 @@ static bool reads_where_var_expected(const MsTyTable *t, MsTy actual, MsTy expec
   return differs;
 }
 static bool assignable(const Body *body, MsTy actual, MsTy expected);
+static bool assignable_open(const Body *body, MsTy actual, MsTy expected);
+
+static bool assignable_open_part(const Body *body, MsTy actual, MsTy expected) {
+  if (actual == expected) return true;
+  const MsTyTable *t = &body->program->types;
+  return (ms_ty_row(t, actual)->open || ms_ty_row(t, expected)->open) && assignable_open(body, actual, expected);
+}
 
 static bool assignable_open(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *t = &body->program->types;
@@ -126,16 +133,19 @@ static bool assignable_open(const Body *body, MsTy actual, MsTy expected) {
   if (l->kind != r->kind || l->id != r->id || l->arg_count != r->arg_count) return false;
   if (l->kind == MS_TY_FUNCTION) {
     if (l->param_count != r->param_count || l->result_ref != r->result_ref) return false;
-    if (!assignable(body, l->result, r->result)) return false;
+    if (!assignable_open_part(body, l->result, r->result)) return false;
     const MsTyParam *a = ms_ty_params(t, actual), *e = ms_ty_params(t, expected);
+    const uint8_t vm = MS_PARAM_VAR | MS_PARAM_MOVE;
     for (size_t i = 0; i < l->param_count; i++) {
-      if (!assignable(body, a[i].ty, e[i].ty)) return false;
+      const bool borrows = (a[i].flags & vm) == (e[i].flags & vm) || (a[i].flags & vm) == 0;
+      const bool holds_ok = (a[i].flags & MS_PARAM_HOLD) == 0 || (e[i].flags & MS_PARAM_HOLD) != 0;
+      if (!borrows || !holds_ok || !assignable_open_part(body, a[i].ty, e[i].ty)) return false;
     }
     return true;
   }
   const MsTy *la = ms_ty_args(t, actual), *ra = ms_ty_args(t, expected);
   for (size_t i = 0; i < l->arg_count; i++) {
-    if (!assignable(body, la[i], ra[i])) return false;
+    if (!assignable_open_part(body, la[i], ra[i])) return false;
   }
   return l->arg_count > 0;
 }

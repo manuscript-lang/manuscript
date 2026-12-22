@@ -51,8 +51,11 @@ static void mark_escaping_func(MsCheckProgram *prog, HirProgram *hir, const HirF
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind != HS_ASSIGN) continue;
       if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
-        for (uint32_t i = 0; i < s.rvalue.nargs; i++) {
-          if (s.rvalue.args[i].place < np) esc[fn->places.ptr[s.rvalue.args[i].place].root] = 1;
+        const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b};
+        const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
+        const uint32_t nops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? 2u : s.rvalue.nargs;
+        for (uint32_t i = 0; i < nops; i++) {
+          if (ops[i].place < np) esc[fn->places.ptr[ops[i].place].root] = 1;
         }
       } else if (s.dst < np && fn->places.ptr[s.dst].proj_len > 0 && s.rvalue.a.place < np) {
         esc[fn->places.ptr[s.rvalue.a.place].root] = 1;
@@ -201,9 +204,12 @@ static void hir_compute_result_borrows(MsCheckProgram *prog, HirProgram *hir) {
                  s.rvalue.kind == HRV_PROBE) && s.rvalue.a.place < np) {
               m = orig[fn->places.ptr[s.rvalue.a.place].root];
             } else if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
-              for (uint32_t k = 0; k < s.rvalue.nargs; k++) {
-                if (s.rvalue.args[k].place < np && ms_check_look_record(prog, fn->places.ptr[s.rvalue.args[k].place].ty)) {
-                  m |= orig[fn->places.ptr[s.rvalue.args[k].place].root];
+              const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b};
+              const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
+              const uint32_t nops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? 2u : s.rvalue.nargs;
+              for (uint32_t k = 0; k < nops; k++) {
+                if (ops[k].place < np && ms_check_look_record(prog, fn->places.ptr[ops[k].place].ty)) {
+                  m |= orig[fn->places.ptr[ops[k].place].root];
                 }
               }
             }

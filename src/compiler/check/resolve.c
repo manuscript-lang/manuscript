@@ -291,8 +291,26 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *al
     MsTyList args = {0};
     for (uint32_t i = 0; i < type->args.len; i++) ms_ty_list_push(&args, resolver_argument(resolver, type->args.ptr[i], false));
     MsTy res = MS_TY_NONE;
-    if (args.len == alias->var_count) res = ms_ty_subst(&program->types, alias->ty, program->symbol_vars.ptr + alias->var_at, args.ptr, args.len);
-    else if (resolver->report) {
+    if (args.len == alias->var_count) {
+      const MsTy *vars = program->symbol_vars.ptr + alias->var_at;
+      res = ms_ty_subst(&program->types, alias->ty, vars, args.ptr, args.len);
+      if (resolver->report && args.len != 0) {
+        if (program->stage == MS_STAGE_DECLARATIONS) {
+          ms_pending_bound_list_push(&program->pending_bounds, (MsPendingBound){resolver->module, type->pos, res});
+        } else {
+          for (size_t i = 0; i < args.len; i++) {
+            MsString why = ms_string_empty();
+            MsCode code = MS_CHECK_TYPE;
+            if (args.ptr[i] != MS_TY_NONE && !ms_ty_is_invalid(&program->types, args.ptr[i]) &&
+                !ms_check_bounds_hold_with(program, vars[i], args.ptr[i], vars, args.ptr, args.len,
+                                           "use a type that implements it", &why, &code)) {
+              ms_check_report(program, resolver->module, type->pos, code, why);
+            }
+          }
+          report_unsatisfied(program, resolver->module, type->pos, res);
+        }
+      }
+    } else if (resolver->report) {
       MsStrBuild msg = ms_strbuild_new();
       ms_check_appendf(program, &msg, "alias %N takes %u type arguments, found %zu; write ", type->name, alias->var_count, args.len);
       append_sketch(&msg, text, alias->var_count);

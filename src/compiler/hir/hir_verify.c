@@ -403,6 +403,36 @@ void hir_park_place(HirFunc *fn, HirPlaceId pid, HirParkedCloseList *parked, Hir
   hir_parked_close_list_push(parked, (HirParkedClose){.owner = p.root, .place = old_pid, .flag = fid});
 }
 
+void hir_emit_parked_drops(HirFunc *fn, const HirParkedCloseList *parked) {
+  if (parked == NULL || parked->len == 0) return;
+  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+    HirBlockData *bb = &fn->blocks.ptr[bi];
+    bool has_dead = false;
+    for (size_t si = 0; si < bb->stmts.len && !has_dead; si++) {
+      if (bb->stmts.ptr[si].kind != HS_STORAGE_DEAD) continue;
+      for (size_t pk = 0; pk < parked->len; pk++) {
+        if (parked->ptr[pk].owner == bb->stmts.ptr[si].local) { has_dead = true; break; }
+      }
+    }
+    if (!has_dead) continue;
+    HirStmtList out = {0};
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind == HS_STORAGE_DEAD) {
+        for (size_t pk = parked->len; pk > 0; pk--) {
+          const HirParkedClose pc = parked->ptr[pk - 1];
+          if (pc.owner != s.local) continue;
+          hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = pc.place, .local = pc.flag});
+          hir_stmt_list_push(&out, (HirStmt){.kind = HS_SET_FLAG, .ast = s.ast, .pos = s.pos, .local = pc.flag, .flag_val = false});
+        }
+      }
+      hir_stmt_list_push(&out, s);
+    }
+    hir_stmt_list_free(&bb->stmts);
+    bb->stmts = out;
+  }
+}
+
 static void emit_drop_place(HirFunc *fn, HirPlaceId pid, const uint8_t *st, HirLocal *flags, uint32_t nplaces,
                             HirStmtList *out, MsPos pos, MsNode ast, HirOwnStats *stats) {
   const HirLocal fid =

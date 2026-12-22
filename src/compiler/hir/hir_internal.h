@@ -22,6 +22,7 @@ bool hir_ty_needs_drop(const MsCheckProgram *prog, MsTy ty);
 bool hir_ty_has_own_cleanup(const MsCheckProgram *prog, MsTy ty);
 HirLocal hir_ensure_drop_flag(HirFunc *fn, HirLocal *flags, HirPlaceId pid, HirOwnStats *stats);
 void hir_park_place(HirFunc *fn, HirPlaceId pid, HirParkedCloseList *parked, HirStmtList *out, MsPos pos, MsNode ast);
+void hir_emit_parked_drops(HirFunc *fn, const HirParkedCloseList *parked);
 void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId pid, const uint8_t *st,
                             HirLocal *flags, uint32_t nplaces, HirParkedCloseList *parked, HirStmtList *out,
                             MsPos pos, MsNode ast, HirOwnStats *stats);

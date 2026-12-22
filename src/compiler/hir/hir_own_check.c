@@ -439,9 +439,10 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             changed |= merge_origin(prog, &st, fn, dr, sr, false, NULL);
           }
         } else if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
-          for (uint32_t k = 0; k < s.rvalue.nargs; k++) {
-            if (s.rvalue.args[k].place >= np) continue;
-            const HirLocal sr = fn->places.ptr[s.rvalue.args[k].place].root;
+          const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b}, *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
+          for (uint32_t k = 0, nops = ops == mops ? 2u : s.rvalue.nargs; k < nops; k++) {
+            if (ops[k].place >= np) continue;
+            const HirLocal sr = fn->places.ptr[ops[k].place].root;
             if (os_has(&st, sr, OS_CARRIES) && is_look_or_ref(prog, dty)) changed |= merge_origin(prog, &st, fn, dr, sr, false, NULL);
           }
         } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
@@ -654,12 +655,13 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
 
       if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
         const bool is_look_list = is_look_or_ref(prog, dp.ty);
-        for (uint32_t k = 0; k < s.rvalue.nargs; k++) {
-          if (!is_look_list) check_move_of_borrowed(prog, fn, &st, s.rvalue.args[k], s.pos, reported_move);
-          if (s.rvalue.args[k].place < np) {
-            const HirPlace ap = fn->places.ptr[s.rvalue.args[k].place];
+        const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b}, *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
+        for (uint32_t k = 0, nops = ops == mops ? 2u : s.rvalue.nargs; k < nops; k++) {
+          if (!is_look_list) check_move_of_borrowed(prog, fn, &st, ops[k], s.pos, reported_move);
+          if (ops[k].place < np) {
+            const HirPlace ap = fn->places.ptr[ops[k].place];
             const HirLocal sr = ap.root;
-            if (!is_look_list && s.rvalue.args[k].mode != HIR_MOVE && ms_check_holds_resource(prog, ap.ty) && !reported_move[sr]) {
+            if (!is_look_list && ops[k].mode != HIR_MOVE && ms_check_holds_resource(prog, ap.ty) && !reported_move[sr]) {
               reported_move[sr] = true;
               own_reportf(prog, fn->module, s.pos, "resource `%N` is moved here but used again later; move it only at its last use", local_display_name(fn, sr));
             }
@@ -929,8 +931,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           }
           const MsTy bty = os_has(&st, br, OS_BORROWED) ? ms_ty_unref(&prog->types, fn->locals.ptr[br].ty) : MS_TY_NONE;
           const uint32_t op0 = os_has(&st, br, OS_BORROWED) && st.orig_params[br] != 0 ? (uint32_t)__builtin_ctzll(st.orig_params[br]) : UINT32_MAX;
-          const bool err_bor = br < fn->nparams ||
-              (op0 < fn->nparams && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[op0].ty), MS_BUILTIN_Result)) ||
+          const bool err_bor = br < fn->nparams || op0 < fn->nparams ||
               (ms_ty_arg_count(&prog->types, bty) > 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, ms_ty_args(&prog->types, bty)[0]), MS_BUILTIN_Error));
           if (os_has(&st, br, OS_BORROWED) && !reported_move[br] && err_bor && ms_ty_is(&prog->types, bty, MS_BUILTIN_Result)) {
             reported_move[br] = true;

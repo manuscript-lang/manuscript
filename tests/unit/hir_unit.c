@@ -377,5 +377,43 @@ int main(void) {
     ms_arena_free(&arena);
   }
 
+  /* Frontend soundness regressions: generic invariance/modes, Data on look-records, interface &T return,
+   * map literal Hashable & ownership checks, generic alias bounds, and borrowed Result field `?`. */
+  {
+    static const char *const BAD_CASES[] = {
+        "fn bad_list[T](xs List[T]) List[T?] { return xs }\n",
+        "fn bad_fn_mode[T](x &T, mutate fn(var &T) Void) Void {\n\treadonly fn(&T) Void := mutate\n\treadonly(x)\n}\n",
+        "fn bad_fn_var[T](cb fn(T) Void) Void {\n\topt_cb fn(T?) Void := cb\n\topt_cb(null)\n}\n",
+        "import Data from \"@std/core.ms\"\ntype View { s &String }\nfn require_data[T Data](x T) Void { return }\nfn main() Void {\n\ts := \"hello\"\n\tv := View(s: s)\n\trequire_data(v)\n}\n",
+        "interface Getter { fn get() String }\ntype Box { s String }\nfn hold Box.get() &String { return self.s }\nfn take(g Getter) String { return g.get() }\nfn main() Void {\n\tb := Box(s: \"hi\")\n\tvoid take(b)\n}\n",
+        "fn main() Void {\n\tm := {1.5: \"a\"}\n\tvoid m.length()\n}\n",
+        "type HashMap[K Hashable, V] = Map[K, V]\nfn f(m &HashMap[Float, Int]) Void { return }\n",
+        "fn steal(s &String) Map[String, String] { return {\"k\": s} }\n",
+        "fn escape_fn(f fn() Int) Map[String, fn() Int] { return {\"k\": f} }\n",
+        "type Box { res Int! }\nfn f(b &Box) Int! {\n\tv := b.res?\n\treturn ok(v)\n}\n",
+    };
+    for (size_t ci = 0; ci < sizeof(BAD_CASES) / sizeof(BAD_CASES[0]); ci++) {
+      MsArena arena = ms_arena_new();
+      MsNames names = {0};
+      ms_names_init(&names);
+      const MsSpan file = test_overlay_path(&arena, "frontend_soundness_case.ms");
+      CHECK(file.len != 0);
+      const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(BAD_CASES[ci])};
+      const MsOverlay overlay = {.files = &entry, .count = 1};
+      const MsLoadOptions load_opts = {.overlay = &overlay};
+      MsGraph graph = {0};
+      ms_project_load(&arena, &names, file, &load_opts, &graph);
+      CHECK(graph.diagnostic_count == 0);
+      MsCheckProgram prog = {0};
+      const MsCheckOptions chk_opts = {0};
+      ms_check_graph_with(&prog, &names, &graph, &chk_opts);
+      if (prog.diagnostics.len == 0) ms_hir_check(&prog);
+      CHECK(prog.diagnostics.len > 0);
+      ms_check_program_free(&prog);
+      ms_names_free(&names);
+      ms_arena_free(&arena);
+    }
+  }
+
   return failures == 0 ? 0 : 1;
 }
