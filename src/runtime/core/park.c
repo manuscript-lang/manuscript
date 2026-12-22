@@ -668,10 +668,10 @@ void ms_token_free_all(MsSched *sched) {
   ms_index_list_free(&sched->free_tokens);
 }
 
-MsSpin *msrt_spin_new(void) { return ms_alloc_zeroed(sizeof(MsSpin)); }
-void msrt_spin_lock(MsSpin *s) { ms_spin_lock(s); }
-void msrt_spin_unlock(MsSpin *s) { ms_spin_unlock(s); }
-void msrt_spin_free(MsSpin *s) { ms_free(s); }
+MsSysMutex *msrt_mutex_new(void) { return ms_sys_mutex_new(); }
+void msrt_mutex_lock(MsSysMutex *m) { ms_sys_mutex_lock(m); }
+void msrt_mutex_unlock(MsSysMutex *m) { ms_sys_mutex_unlock(m); }
+void msrt_mutex_free(MsSysMutex *m) { ms_sys_mutex_free(m); }
 
 void msrt_cancel_deliver(void) { ms_cancel_deliver(); }
 

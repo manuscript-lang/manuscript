@@ -1,19 +1,17 @@
 // ms: allow_effect ffi
 
-// Monomorphized multi-writer single-reader in-memory pipe over core spinlock + remote
+// Monomorphized multi-writer single-reader in-memory pipe over OS mutex + remote
 // wake tokens. Values live inline in `Deque[T]` with no type-erased `MsTypeDesc` calls.
 
 import (
-	Ptr from "@std/c.ms",
 	Deque from "@std/collections/deque.ms",
 	panic from "@std/core.ms",
 
 	ms_token_free, ms_token_new, ms_token_park, ms_token_post_remote,
-	msrt_cancel_deliver, msrt_cancel_point, msrt_spin_free, msrt_spin_lock,
-	msrt_spin_new, msrt_spin_unlock from "@std/internal/abi/runtime.ms",
-	MsSpin from "@std/internal/abi/types.ms",
+	msrt_cancel_deliver, msrt_cancel_point from "@std/internal/abi/runtime.ms",
 	timed_out from "@std/internal/runtime/errors.ms",
-	mem_replace, ptr_alloc, ptr_free, ptr_ref from "@std/internal/runtime/mem.ms",
+	mem_replace, ptr_ref from "@std/internal/runtime/mem.ms",
+	Locked, locked_new from "@std/internal/runtime/sync.ms",
 )
 
 TOKEN_REMOTE UInt32 := 1
@@ -29,11 +27,10 @@ type PipeCell[T] {
 	flushes List[UInt64] = []
 }
 
-// Handle carrying the spinlock pointer alongside the cell pointer so the lock outlives
-// the cell during final release.
+// Handle carrying the OS-backed mutex and heap cell so the mutex outlives the cell
+// during final release.
 export type PipeHandle[T] {
-	lock Ptr[MsSpin]
-	cell Ptr[PipeCell[T]]
+	state Locked[PipeCell[T]]
 }
 
 fn wake_all(tokens &List[UInt64]) Void {
@@ -65,36 +62,32 @@ fn remove_token(var tokens &List[UInt64], target UInt64) Void {
 }
 
 export fn pipe_new[T](capacity UInt) PipeHandle[T] {
-	lock := msrt_spin_new()
-	cell := ptr_alloc(
-		PipeCell[T](refs: 1, writers: 0, reader_open: true, capacity: capacity)
+	return PipeHandle[T](
+		state: locked_new(
+			PipeCell[T](
+				refs: 1, writers: 0, reader_open: true, capacity: capacity
+			)
+		)
 	)
-	return PipeHandle[T](lock: lock, cell: cell)
 }
 
 export fn pipe_add_reader[T](h &PipeHandle[T]) Void {
-	msrt_spin_lock(h.lock)
-
-	var s = ptr_ref[PipeCell[T]](h.cell)
-	s.refs += 1
-	msrt_spin_unlock(h.lock)
+	h.state.with(fn(var s &PipeCell[T]) Void { s.refs += 1 })
 }
 
 export fn pipe_add_writer[T](h &PipeHandle[T]) Void {
-	msrt_spin_lock(h.lock)
-
-	var s = ptr_ref[PipeCell[T]](h.cell)
-	s.refs += 1
-	s.writers += 1
-	msrt_spin_unlock(h.lock)
+	h.state.with(
+		fn(var s &PipeCell[T]) Void {
+			s.refs += 1
+			s.writers += 1
+		}
+	)
 }
 
 // Releases one handle, optionally closing the reader or one writer. Queued values and
-// wake posts happen outside the spinlock so user destructors never nest under it.
+// wake posts happen outside the mutex so user destructors never nest under it.
 export fn pipe_release[T](h &PipeHandle[T], close_reader, close_writer Bool) Void {
-	msrt_spin_lock(h.lock)
-
-	var s = ptr_ref[PipeCell[T]](h.cell)
+	var s = ptr_ref[PipeCell[T]](h.state.acquire())
 	var dropped = Deque[T]()
 	var flushes List[UInt64] = []
 	var rtok UInt64 = 0
@@ -114,37 +107,27 @@ export fn pipe_release[T](h &PipeHandle[T], close_reader, close_writer Bool) Voi
 	s.refs -= 1
 
 	rem := s.refs
-	msrt_spin_unlock(h.lock)
+	h.state.unlock()
 	if rtok != 0 { ms_token_post_remote(rtok) }
 	wake_all(flushes)
 	void dropped
-
-	if rem == 0 {
-		ptr_free[PipeCell[T]](h.cell)
-		msrt_spin_free(h.lock)
-	}
+	if rem == 0 { h.state.free() }
 }
 
 export fn pipe_flush[T](h &PipeHandle[T]) Void! {
-	msrt_spin_lock(h.lock)
-
-	var s = ptr_ref[PipeCell[T]](h.cell)
+	var s = ptr_ref[PipeCell[T]](h.state.acquire())
 
 	if not s.reader_open or s.queue.length() <= s.capacity {
-		msrt_spin_unlock(h.lock)
+		h.state.unlock()
 		return ok()
 	}
 
 	tok := ms_token_new(TOKEN_REMOTE)
 	s.flushes.append(tok)
-	msrt_spin_unlock(h.lock)
+	h.state.unlock()
 
 	res := ms_token_park(tok, -1)
-	msrt_spin_lock(h.lock)
-
-	var after = ptr_ref[PipeCell[T]](h.cell)
-	remove_token(after.flushes, tok)
-	msrt_spin_unlock(h.lock)
+	h.state.with(fn(var after &PipeCell[T]) Void { remove_token(after.flushes, tok) })
 	ms_token_free(tok)
 	if res == 0 { return ok() }
 
@@ -152,12 +135,10 @@ export fn pipe_flush[T](h &PipeHandle[T]) Void! {
 }
 
 export fn pipe_write[T](h &PipeHandle[T], value T) Void! {
-	msrt_spin_lock(h.lock)
-
-	var s = ptr_ref[PipeCell[T]](h.cell)
+	var s = ptr_ref[PipeCell[T]](h.state.acquire())
 
 	if not s.reader_open {
-		msrt_spin_unlock(h.lock)
+		h.state.unlock()
 		return error(Error("the reader is gone", kind: "EBADF"))
 	}
 
@@ -165,7 +146,7 @@ export fn pipe_write[T](h &PipeHandle[T], value T) Void! {
 
 	rtok := take_reader_token[T](s)
 	full := s.queue.length() > s.capacity
-	msrt_spin_unlock(h.lock)
+	h.state.unlock()
 	if rtok != 0 { ms_token_post_remote(rtok) }
 	if full { return pipe_flush[T](h) }
 
@@ -174,11 +155,10 @@ export fn pipe_write[T](h &PipeHandle[T], value T) Void! {
 
 fn pipe_park_reader[T](h &PipeHandle[T], tok UInt64) Void! {
 	res := ms_token_park(tok, -1)
-	msrt_spin_lock(h.lock)
-
-	var after = ptr_ref[PipeCell[T]](h.cell)
-	if after.reader_token == tok { after.reader_token = 0 }
-	msrt_spin_unlock(h.lock)
+	h.state.with(
+		fn(var after &PipeCell[T]) Void {
+			if after.reader_token == tok { after.reader_token = 0 } }
+	)
 	ms_token_free(tok)
 	if res != 0 { return error(wait_error(res, "read cancelled")) }
 }
@@ -187,9 +167,7 @@ export fn pipe_next[T](h &PipeHandle[T]) T?! {
 	msrt_cancel_point()
 
 	while true {
-		msrt_spin_lock(h.lock)
-
-		var s = ptr_ref[PipeCell[T]](h.cell)
+		var s = ptr_ref[PipeCell[T]](h.state.acquire())
 
 		if not s.queue.is_empty() {
 			item := s.queue.pop_front()
@@ -197,23 +175,23 @@ export fn pipe_next[T](h &PipeHandle[T]) T?! {
 			if s.queue.length() <= s.capacity and not s.flushes.is_empty() {
 				wake = s.flushes.drain(0, s.flushes.length())
 			}
-			msrt_spin_unlock(h.lock)
+			h.state.unlock()
 			wake_all(wake)
 			return ok(item)
 		}
 
 		if not s.reader_open or s.writers == 0 {
-			msrt_spin_unlock(h.lock)
+			h.state.unlock()
 			return ok(null)
 		}
 
 		if s.reader_token != 0 {
-			msrt_spin_unlock(h.lock)
+			h.state.unlock()
 			panic("a read is already waiting")
 		} else {
 			tok := ms_token_new(TOKEN_REMOTE)
 			s.reader_token = tok
-			msrt_spin_unlock(h.lock)
+			h.state.unlock()
 			pipe_park_reader[T](h, tok)?
 		}
 	}

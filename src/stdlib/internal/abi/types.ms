@@ -137,4 +137,4 @@ export extern type HttpWorker
 
 export extern type ServeConn
 
-export extern type MsSpin
+export extern type MsMutex

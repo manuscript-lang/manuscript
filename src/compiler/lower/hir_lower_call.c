@@ -615,7 +615,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       continue;
     }
     const HirOperand op = hl_call_arg_op(t, call, i);
-    const bool is_var = (call->args[i].flags & MS_PARAM_VAR) != 0 || (i == 0 && mutating_recv);
+    const bool is_var =
+        cf->params[i].ty == MIR_PTR && ((call->args[i].flags & MS_PARAM_VAR) != 0 || (i == 0 && mutating_recv));
     if (is_var) {
       MirValue bs = MIR_NONE;
       MirTy bt = MIR_VOID;
