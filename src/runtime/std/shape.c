@@ -369,6 +369,12 @@ void msstd_jr_list_op(int32_t op, void *slot, const void *t, int64_t elem_idx, i
     ms_list_reserve(&list, el->size, (size_t)count);
     memcpy(slot, &list, sizeof list);
     *elem_sz_out = (int64_t)el->size;
+  } else if (op == 2) {
+    MsList list;
+    memcpy(&list, slot, sizeof list);
+    ms_list_reserve(&list, el->size, (size_t)count);
+    memcpy(slot, &list, sizeof list);
+    *elem_sz_out = (int64_t)list.cap;
   } else
     ms_list_drop_desc(slot, el);
 }

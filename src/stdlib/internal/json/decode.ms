@@ -17,6 +17,7 @@ import (
 	JSON_DEPTH_CEILING, STRING_MAX_LENGTH, jr_zero, sh_cptr_field, sh_i64,
 	sh_members_base, sh_opt_ptr_field, sh_ptr_field, sh_root, sh_shapes_base, sh_u32,
 	sh_u32_raw from "@std/internal/json/shape.ms",
+	try_stream_decode from "@std/internal/json/stream.ms",
 	member_offset from "@std/internal/json/write.ms",
 	I64_MAX from "@std/internal/runtime/errors.ms",
 	ptr_byte_add, ptr_init from "@std/internal/runtime/mem.ms",
@@ -764,20 +765,23 @@ fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn cb_decode(req ConstPtr[Void]) UInt8 {
-	table := sh_cptr_field(req, READ_TABLE)
 	text := msstd_sh_read_str(sh_cptr_field(req, READ_TEXT))
+	lim := check_limits(text.length(), req)
+	if lim.status != MS_STATUS_OK { return to_u8(lim.status) }
+	if try_stream_decode(req, text, lim.max_depth, lim.max_values) { return 0 }
+
 	res := parse_request(req, text)
 	if res.status != MS_STATUS_OK { return to_u8(res.status) }
 
+	table := sh_cptr_field(req, READ_TABLE)
 	var dc = Dec(
 		table: table, shapes: sh_shapes_base(table), members: sh_members_base(table),
 		strict: sh_i64(req, READ_IGNORE_UNKNOWN) == 0
 	)
 	root := sh_root(table)
-	root_sp := load_shape(dc, root)
 	out := sh_ptr_field(req, READ_OUT)
-	jr_zero(out, root_sp.size)
-	if decode_with(dc, root, res.value, out, 0) { return to_u8(MS_STATUS_OK) }
+	jr_zero(out, load_shape(dc, root).size)
+	if decode_with(dc, root, res.value, out, 0) { return 0 }
 
 	err := sh_opt_ptr_field(req, READ_ERR)
 	if err != null {

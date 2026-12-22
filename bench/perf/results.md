@@ -6,6 +6,14 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, direct streaming typed JSON decoder (`stream.ms`) (on `a1026e7c`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`) and Callgrind `Ir`. Added `src/stdlib/internal/json/stream.ms` so `parse[T](text)` decodes directly from UTF-8 bytes into the target shape slot for scalars (`Bool`, `Int*`, `UInt*`, `Float*`, `String`), `Optional[T]`, `List[T]` (with in-place `msstd_jr_list_op` reserve), and `Record`s (zero-alloc C-string key matching with an O(1) in-order field hint and 64-bit seen mask), cleanly dropping partial state and falling back to `parse_request` + `decode_with` on any error, limit hit, mismatch, or unsupported shape:
+
+| program | ms before | ms after | rust | c | node | go | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| jsonsum | 801 | 274 (0.61x Rust, 0.75x C) | 451 | 367 | 481 | 1390 | 3,550.1 M | 1,504.4 M (-57.6%) |
+
 ### 2026-12-22, inline `ptr_byte_add`, single-probe JSON object insert, and cached shape/name lookups (on `53b4904c`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`) and Callgrind `Ir`. Added internal `ptr_byte_add` intrinsic in `@std/internal/runtime/mem.ms` (lowered to `MOP_PtrAdd`, replacing `msstd_sh_add` FFI calls across `shape.ms`, `write.ms`, and `decode.ms`), switched `doc.ms:put_value` to a `ParseState.keys` stack + single-probe `Map.add_default` (eliminating per-member `key.clone()` and double hash probes), cached `shapes`/`members` base pointers and decoded field names in `Dec`, and replaced `check_unknown_fields`'s O(N*M) scan with an O(1) matched-field count:
