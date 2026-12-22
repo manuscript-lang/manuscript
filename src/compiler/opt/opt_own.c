@@ -456,7 +456,7 @@ static bool cpe_take_type_fields(MsArena *arena, MirModule *m, MirFunc *f, const
       for (uint32_t g = 0; g < ngets; g++) {
         const uint32_t gi = gets[g]; const MirInst *get = &b->insts.ptr[gi]; const MirValue p = get->res; uint32_t ci = 0;
         if (p == MIR_NONE || uses[p] != 1 || !nd[p] || !cpe_first_after(b, p, gi, MOP_Clone, &ci) || ci >= di || get->imm.tag != MI_FIELD) continue;
-        if (get->imm.b >= td->nfields || td->fields[get->imm.b].borrowed || mir_ty_data(m, f->values.ptr[p])->kind == MK_ARRAY) continue;
+        if (get->imm.b >= td->nfields || get->imm.b >= 32u || td->fields[get->imm.b].borrowed || mir_ty_data(m, f->values.ptr[p])->kind == MK_ARRAY) continue;
         uint32_t same = 0;
         for (uint32_t h = 0; h < ngets; h++) same += b->insts.ptr[gets[h]].imm.tag == MI_FIELD && b->insts.ptr[gets[h]].imm.b == get->imm.b;
         if (same == 1) taken[n++] = (CpeTaken){gi, ci, get->imm.b};
