@@ -705,8 +705,17 @@ bool fmt_wrap_import(Fmt *f, const MsToken *parts, size_t nparts, MsSpan flat, M
   const size_t from = path - 1;
   if (from == 0 || !ms_span_is_text(fmt_token_text(source, &parts[from]), "from") || from + 1 >= nparts) return false;
   SpanList names = {0};
-  for (size_t i = 1; i < from; i++)
-    if (parts[i].kind == MS_T_Name) span_list_push(&names, fmt_token_text(source, &parts[i]));
+  for (size_t i = 1; i < from; i++) {
+    if (parts[i].kind != MS_T_Name) continue;
+    if (i + 2 < from && parts[i + 1].kind == MS_T_Name &&
+        ms_span_is_text(fmt_token_text(source, &parts[i + 1]), "as") && parts[i + 2].kind == MS_T_Name) {
+      span_list_push(&names, ms_message_format(f->arena, "%S as %S", fmt_token_text(source, &parts[i]),
+                                               fmt_token_text(source, &parts[i + 2])));
+      i += 2;
+    } else {
+      span_list_push(&names, fmt_token_text(source, &parts[i]));
+    }
+  }
   *out = render_wrapped_import(f, parts[0].pos.column - 1, names.ptr, names.len, fmt_token_text(source, &parts[from + 1]));
   span_list_free(&names);
   return true;

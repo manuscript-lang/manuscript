@@ -274,12 +274,12 @@ static MsToken *lay_layout_tokens(Layout *l, const MsToken *tokens, size_t ntoke
   __builtin_memset(last, 0, (l->nlines + 2) * sizeof *last);
   for (size_t i = 0; i < ntokens; i++)
     if (!FMT_HAS(tokens[i].kind, MS_TF_LAYOUT) && tokens[i].pos.line <= l->nlines)
-      last[tokens[i].pos.line] = tokens[i].pos.column - 1 + (tokens[i].hi - tokens[i].lo);
+      last[tokens[i].pos.line] = tokens[i].hi;
   TokenList comments = {0};
   size_t offset = 0;
   for (size_t index = 0; index < l->nlines; index++) {
     const MsSpan line = l->lines[index];
-    const size_t tail = last[index + 1];
+    const size_t tail = last[index + 1] > offset ? last[index + 1] - offset : 0;
     if (tail <= line.len) {
       const size_t at = fmt_find_text(fmt_slice(line, tail, line.len), "//");
       if (at != FMT_NONE) {
