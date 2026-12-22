@@ -496,6 +496,7 @@ static bool call_runtime(ClCx *cx, const MirInst *inst) {
   }
   if (!direct || option) args[count++] = area = clx_result_area(cx);
   if (def->indirect) cl_call_indirect(f, clx_extern_signature(cx, def), clx_get(cx, inst->args[0], 0), args, count, ret);
+  else if (clx_extern_aliased(cx->mod, inst->imm.a)) cl_call_indirect(f, clx_extern_signature(cx, def), cl_func_addr(f, clx_extern_func(cx->mod, inst->imm.a)), args, count, ret);
   else cl_call(f, clx_extern_func(cx->mod, inst->imm.a), args, count, ret);
   ms_free(args);
   if (option) { if (inst->res != MIR_NONE) { clx_set(cx, inst->res, 0, cl_icmp(f, CL_NE, ret[0], cl_iconst(f, CL_I8, 0))); clx_load_leaf(cx, result.ptr[1], inst->res, 1, area, 0); } return true; }
@@ -565,7 +566,7 @@ static bool clx_c_call(ClCx *cx, const MirInst *inst, bool *done) {
     if (type != MIR_PTR && leaves.len == 1) v = plain_arg(cx, plain_kind(def, arg, leaves.ptr[0]), leaves.ptr[0], v);
     args[count++] = v;
   }
-  if (def->variadic) { cl_sig cs; c_signature(cx, def, &sig, &cs); cl_call_indirect(f, cs, cl_func_addr(f, clx_extern_func(cx->mod, inst->imm.a)), args, count, ret); }
+  if (def->variadic || clx_extern_aliased(cx->mod, inst->imm.a)) { cl_sig cs; c_signature(cx, def, &sig, &cs); cl_call_indirect(f, cs, cl_func_addr(f, clx_extern_func(cx->mod, inst->imm.a)), args, count, ret); }
   else cl_call(f, clx_extern_func(cx->mod, inst->imm.a), args, count, ret);
   ms_free(args);
   if (sig.ret.pass == MIR_CPASS_PARTS) for (uint32_t k = 0; k < sig.ret.nparts; k++) cl_store(f, CL_NOTRAP, ret[k], area, (int32_t)sig.ret.parts[k].offset);

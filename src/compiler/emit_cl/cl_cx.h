@@ -113,6 +113,7 @@ bool clx_lower_function(ClCx *cx);
 /* ---- module, static data, records, lists (cl_module.c) ---- */
 cl_val clx_alloc(ClCx *cx, uint32_t bytes);
 cl_func clx_extern_func(ClModule *mod, uint32_t external);
+bool clx_extern_aliased(ClModule *mod, uint32_t external);
 cl_sig clx_extern_signature(ClCx *cx, const MirExtern *def);
 cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool has_result);
 cl_func clx_post_func(ClModule *mod, ClPost post);

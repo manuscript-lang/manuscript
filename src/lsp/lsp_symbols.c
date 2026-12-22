@@ -474,7 +474,7 @@ static void scan(MsSpan source, SemanticList *tokens) {
                                                  .end = t->end.offset});
     }
     /* The strict lexer drops comments, as the oracle's does: only the forgiving scan below colours them. */
-    qsort(tokens->ptr, tokens->len, sizeof(SemanticToken), compare_start);
+    if (tokens->len > 1) qsort(tokens->ptr, tokens->len, sizeof(SemanticToken), compare_start);
   } else {
     /* The text does not lex: fall back to the forgiving scanner. */
     LspTokenList scanned = {0};

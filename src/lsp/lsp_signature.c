@@ -285,8 +285,15 @@ static bool finish_label(MsStrBuild *label, MsStrBuild *parameters, MsSpan list,
   size_t group_size = 0;
   size_t start = 1;
   int depth = 0;
+  uint8_t quote = 0;
   for (size_t i = 1; i < list.len && emitted < count; i++) {
     const uint8_t c = list.ptr[i];
+    if (quote != 0) {
+      if (c == '\\' && i + 1 < list.len) i++;
+      else if (c == quote) quote = 0;
+      continue;
+    }
+    if (c == '"' || c == '\'') { quote = c; continue; }
     depth += (c == '(' || c == '[') - (c == ')' || c == ']');
     if (!(depth < 0 || (c == ',' && depth == 0))) continue;
     bool bare = !positional;
@@ -294,17 +301,20 @@ static bool finish_label(MsStrBuild *label, MsStrBuild *parameters, MsSpan list,
       if (list.ptr[k] == ' ') bare = false;
     }
     group_size++;
+    size_t next = i + 1;
+    while (next < list.len && list.ptr[next] == ' ') next++;
     if (!bare || depth < 0) {
+      const size_t seg_len = i > group_start ? i - group_start : 0;
       for (size_t n = 0; n < group_size && emitted < count; n++, emitted++) {
         if (emitted > 0) ms_strbuild_append_byte(parameters, ',');
         ms_strbuild_append_text(parameters, "{\"label\":");
-        lsp_json_string(parameters, ms_span_of(list.ptr + group_start, i - group_start));
+        lsp_json_string(parameters, ms_span_of(list.ptr + group_start, seg_len));
         ms_strbuild_append_byte(parameters, '}');
       }
       group_size = 0;
-      group_start = i + 2;
+      group_start = next;
     }
-    start = i + 2;
+    start = next;
     if (depth < 0) break;
   }
   return true;

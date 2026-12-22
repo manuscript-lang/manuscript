@@ -8,14 +8,19 @@
 #include "lsp/lsp_internal.h"
 
 typedef struct LspInput LspInput;
+typedef struct LspReader LspReader;
 
 /* A queue with no reader yet. */
 LspInput *lsp_input_create(void);
 
 /* Starts a thread that reads frames from `file` into the queue, each tagged with `source`. With `track`, a
  * `$/cancelRequest` is taken out of the stream and request ids are remembered; without it every frame is queued as is.
- * Reading ends with one end-of-input or failure frame. False when the thread cannot start. */
+ * Reading ends with one end-of-input or failure frame. NULL when the thread cannot start. */
+LspReader *lsp_input_attach_handle(LspInput *input, FILE *file, int source, bool track);
 bool lsp_input_attach(LspInput *input, FILE *file, int source, bool track);
+
+/* Waits for a reader thread started by `lsp_input_attach_handle` to exit and frees it. */
+void lsp_input_join(LspReader *reader);
 
 /* The queue of the session's own standard input. NULL when the thread cannot start. */
 LspInput *lsp_input_start(FILE *file);

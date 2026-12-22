@@ -408,6 +408,7 @@ static void path_items(Completer *c, const LspDoc *doc, MsSpan prefix) {
       ms_strbuild_free(&joined);
     }
   }
+  ms_manifest_free(&manifest);
   ms_arena_free(&arena);
 }
 
@@ -462,8 +463,15 @@ bool lsp_import_items(Completer *c, const LspDoc *doc, const LspDocList *docs) {
   LspTokenList tokens = {0};
   lsp_scan_tokens(ms_span_of(c->source.ptr + start, c->offset - start), &tokens);
   size_t quote = SIZE_MAX;
-  for (size_t i = 0; i < tokens.len && quote == SIZE_MAX; i++) {
-    if (tokens.ptr[i].kind == LSP_TOKEN_STRING) quote = start + tokens.ptr[i].start;
+  if (tokens.len > 0) {
+    const LspEditorToken *last = &tokens.ptr[tokens.len - 1];
+    if (last->kind == LSP_TOKEN_STRING && start + last->end == c->offset) {
+      const MsSpan text = ms_span_of(c->source.ptr + start + last->start, last->end - last->start);
+      size_t bs = 0;
+      while (bs + 2 <= text.len && text.ptr[text.len - 2 - bs] == '\\') bs++;
+      const bool closed = text.len >= 2 && text.ptr[0] == '"' && text.ptr[text.len - 1] == '"' && (bs % 2) == 0;
+      if (!closed) quote = start + last->start;
+    }
   }
   lsp_token_list_free(&tokens);
   if (quote != SIZE_MAX) {
@@ -471,7 +479,7 @@ bool lsp_import_items(Completer *c, const LspDoc *doc, const LspDocList *docs) {
     c->end = c->offset;
     while (c->end < c->source.len && c->source.ptr[c->end] != '"' && c->source.ptr[c->end] != '\n') c->end++;
     path_items(c, doc, ms_span_of(c->source.ptr + c->start, c->offset - c->start));
-    qsort(c->items.ptr, c->items.len, sizeof(Item), lsp_completion_compare_item);
+    if (c->items.len > 1) qsort(c->items.ptr, c->items.len, sizeof(Item), lsp_completion_compare_item);
     return true;
   }
   MsSpanList imported = {0};
@@ -495,6 +503,7 @@ bool lsp_import_items(Completer *c, const LspDoc *doc, const LspDocList *docs) {
         MsSpan target;
         resolved = project_names(&arena, doc, &manifest) && name_target(&manifest, ms_span_of(path.ptr, cut), &target);
         if (resolved) ms_path_join(target, cut < path.len ? ms_span_of(path.ptr + cut + 1, path.len - cut - 1) : (MsSpan){0}, &joined);
+        ms_manifest_free(&manifest);
       }
       ms_path_clean(&file, ms_strbuild_span(&joined));
       MsBytes bytes = {0};
