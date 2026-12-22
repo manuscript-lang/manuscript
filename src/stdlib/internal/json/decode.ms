@@ -439,7 +439,7 @@ fn decode_optional(
 	slot Ptr[Void],
 	depth Int
 ) Bool {
-	if val.is_null() { return true }
+	if val.is_null() { return jshape.jr_write_none(sp.flags, slot) }
 	if (sp.flags & jshape.SH_FLAG_HEAP_PAYLOAD) != 0 {
 		return decode_heap_optional(dc, sp, val, slot, depth)
 	}
@@ -477,8 +477,8 @@ fn decode_absent_field(var dc &Dec, fl &Fields, i, f_shape, name_off UInt) Int {
 		return 1
 	}
 
-	fs_kind := load_shape(dc, f_shape).kind
-	if fs_kind == jshape.SH_OPTIONAL or fs_kind == jshape.SH_VOID { return 1 }
+	fs := load_shape(dc, f_shape)
+	if jshape.jr_absent_ok(fs.kind, fs.flags, slot) { return 1 }
 
 	void fail_at(dc, f"missing field \"{dc.names.get(name_off) or ""}\"")
 	return 0
@@ -676,7 +676,7 @@ fn decode_with(var dc &Dec, idx UInt, val &JsonValue, slot Ptr[Void], depth Int)
 	sp := load_shape(dc, idx)
 	if depth >= jshape.MAX_DECODE_DEPTH { return misfit(dc, sp, val) }
 
-	if (sp.flags & jshape.SH_FLAG_JSON_TREE) != 0 {
+	if jshape.sh_is_json_tree(sp.kind, sp.flags) {
 		dst Ptr[JsonValue] := slot
 		ptr_init[JsonValue](dst, val.clone())
 		return true
