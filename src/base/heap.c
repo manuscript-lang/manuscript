@@ -510,7 +510,13 @@ static Heap *heap_create(void) {
     h = (Heap *)(void *)chunk;
   }
   unlock(&pool_lock);
-  memset(h, 0, sizeof *h);
+  memset(h->queue, 0, sizeof h->queue);
+  memset(h->full, 0, sizeof h->full);
+  h->owned = NULL;
+  h->avail[0] = h->avail[1] = NULL;
+  h->purged_ms = 0;
+  h->pool_next = NULL;
+  atomic_store_explicit(&h->remote_mask, 0, memory_order_relaxed);
   for (size_t k = 0; k < CLASSES; k++) h->cur[k] = &empty_page;
   tls_set(h);
   register_exit(h);

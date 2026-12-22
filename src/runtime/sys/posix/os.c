@@ -354,6 +354,7 @@ const char *ms_sys_fs_watch_ready_prefix(void) {
 int ms_sys_fs_redirect_null(int which) {
   const int null = open("/dev/null", O_RDWR | O_CLOEXEC);
   if (null < 0) return uv_translate_sys_error(errno);
+  if (null == which) return fcntl(which, F_SETFD, 0) < 0 ? uv_translate_sys_error(errno) : 0;
   const int code = dup2(null, which) < 0 ? uv_translate_sys_error(errno) : 0;
   (void)close(null);
   return code;
