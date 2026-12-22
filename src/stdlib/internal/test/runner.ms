@@ -151,12 +151,17 @@ type FixtureScope[F] {
 }
 
 fn move FixtureScope[F].close() Void! {
+	var first Void! = ok()
+
 	if self.in_test {
 		self.in_test = false
-		self.suite.after_each(self.state)?
+		first = self.suite.after_each(self.state)
 	}
 
-	return self.suite.after_all(self.state)
+	all := self.suite.after_all(self.state)
+	if first.is_error() { return first }
+
+	return all
 }
 
 // The hooks and tests of one file that shares a fixture; lowering builds it from the
