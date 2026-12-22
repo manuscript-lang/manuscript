@@ -452,7 +452,7 @@ static void sysv(const CStruct *s, MirCArg *arg, CRegs *regs, bool result) {
   for (size_t at = 0; at < s->leaves.len; at++) {
     const uint32_t sz = mir_leaf_size(s->leaves.ptr[at]);
     if (sz > 1 && (s->offsets[at] % sz) != 0) {
-      if (result) arg->pass = MIR_CPASS_SRET;
+      if (result) { arg->pass = MIR_CPASS_SRET; c_take(regs, 1, 0); }
       else to_memory(s, arg);
       return;
     }

@@ -231,7 +231,10 @@ static uint32_t clone_type(const GlCx *cx) {
   MirBuilder b; MirValue value; gl_begin(&b, module, cx->name, &cx->param, 1, cx->ty, &value);
   if (def->clone_fn1 != 0) return gl_ret(&b, mir_b_call1(&b, def->clone_fn1 - 1, value));
   MirValue *fields = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, def->nfields);
-  for (uint32_t i = 0; i < def->nfields; i++) { const MirTy fty = def->fields[i].ty; fields[i] = mir_b_clone(&b, mir_b_type_get(&b, value, id, i, fty), fty); }
+  for (uint32_t i = 0; i < def->nfields; i++) {
+    const MirTy fty = def->fields[i].ty; const MirValue got = mir_b_type_get(&b, value, id, i, fty);
+    fields[i] = def->fields[i].borrowed ? got : mir_b_clone(&b, got, fty);
+  }
   return gl_ret(&b, mir_b_emit(&b, MOP_TypeNew, fields, def->nfields, mir_imm_type(id), cx->ty));
 }
 
@@ -271,7 +274,8 @@ static uint32_t clone_alt(const GlCx *cx) {
     for (uint32_t f = 0; f < nfields; f++) {
       const MirTy fty = def->cases[i].fields[f].ty; const MirValue value = mir_b_alt_get(&b, src, alt, i, f, fty);
       const bool is_tail = any_chain && tails[i].some && tails[i].field == f;
-      tail_value = is_tail ? value : tail_value; fields[f] = is_tail ? value : mir_b_clone(&b, value, fty);
+      const bool borrowed_f = mir_owns(def->borrowed, i) || def->cases[i].fields[f].borrowed;
+      tail_value = is_tail ? value : tail_value; fields[f] = (is_tail || borrowed_f) ? value : mir_b_clone(&b, value, fty);
     }
     const MirValue built = gl_alt_new(&b, alt, i, fields, nfields, cx->ty);
     if (!any_chain) { mir_b_ret(&b, built); continue; }
@@ -487,7 +491,8 @@ bool mir_glue(MirModule *module, MirGlue *glue) {
   }
   for (uint32_t ty = 0; ty < demand.clones.nbits; ty++) {
     if (!mir_bits_test(&demand.clones, ty) || !eligible(module, &layouts, ty) || !missing(glue, MG_CLONE, ty, 0) || back_end_copies(module, ty)) continue;
-    const bool rec = mirgl_recurses(module, ty); uint32_t id = mirgl_make_clone(module, glue, &layouts, ty, rec);
+    const bool rec = mir_ty_data(module, ty)->kind != MK_ARRAY && mirgl_recurses(module, ty);
+    uint32_t id = mirgl_make_clone(module, glue, &layouts, ty, rec);
     mirgl_record(glue, MG_CLONE, ty, 0, rec ? mirgl_wrap_deep_clone(module, glue, ty, id) : id); made = true;
   }
   for (uint32_t ty = 0; ty < demand.slots.nbits; ty++) {
