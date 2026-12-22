@@ -116,28 +116,34 @@ export fn hex_encoded(input ReadStream[Bytes]) ReadStream[String] {
 
 // Decodes hexadecimal text in pairs, so a chunk boundary never splits a byte.
 type HexDecoding {
-	tail String
+	tail Bytes
 }
 
 fn var HexDecoding.step(value String, var out &List[Bytes]) Void! {
-	text := self.tail.concat(value)
-	whole := text.length() - text.length() % 2
-	self.tail = text.slice(whole, text.length())
+	raw := self.tail.concat(value.view_bytes())
+	whole := raw.length() - raw.length() % 2
+	self.tail = raw.slice(whole, raw.length())?
 	if whole == 0 { return ok() }
 
-	out.append(hex_decode(text.slice(0, whole))?)
+	chunk := raw.slice(0, whole)?.decode_utf8()
+	if chunk == null { return error(invalid_data()) }
+
+	out.append(hex_decode(chunk)?)
 }
 
 fn var HexDecoding.finish(var out &List[Bytes]) Void! {
 	last := self.tail
-	self.tail = ""
-	if last == "" { return ok() }
+	self.tail = Bytes()
+	if last.is_empty() { return ok() }
 
-	out.append(hex_decode(last)?)
+	chunk := last.decode_utf8()
+	if chunk == null { return error(invalid_data()) }
+
+	out.append(hex_decode(chunk)?)
 }
 
 // Decodes hexadecimal text chunks into bytes. Malformed text, or text that ends inside
 // a pair, fails the read with `EBADMSG`. Closing the result closes `input`.
 export fn hex_decoded(input ReadStream[String]) ReadStream[Bytes] {
-	return through[String, Bytes](input, HexDecoding(tail: ""))
+	return through[String, Bytes](input, HexDecoding(tail: Bytes()))
 }

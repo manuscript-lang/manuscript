@@ -131,6 +131,10 @@ fn flow_leaf(var p &Parser, var flow &Flow, c Int, key, pair Bool) YamlValue! {
 	return ok(scalar_value(plain_kind(text), text))
 }
 
+fn refund_property(var p &Parser, props &FlowProps) Void {
+	if not props.is_key { p.ctx.values -= 1 }
+}
+
 // Reads one tag, anchor or `?` marker before a flow node and reports whether to look
 // for more.
 fn flow_property(
@@ -139,7 +143,7 @@ fn flow_property(
 	if cur(flow) == 33 {
 		tag := tag_token(flow, p.ctx.tag_handles)?
 		props.as_string = props.as_string or string_tag(tag)
-		p.ctx.values -= 1
+		refund_property(p, props)
 		return ok(true)
 	}
 
@@ -158,7 +162,7 @@ fn flow_property(
 	advance(flow)
 
 	anchor := anchor_name(flow)?
-	p.ctx.values -= 1
+	refund_property(p, props)
 	props.written.append(anchor)
 	return ok(true)
 }
