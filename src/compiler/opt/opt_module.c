@@ -201,7 +201,7 @@ static void leaf_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, c
 }
 
 static bool leaf_fits(const MirFunc *f, bool allow_calls) {
-  if (f->blocks.len == 0 || f->linkage == ML_IMPORT || f->inline_hint == MINL_NEVER || f->kind == MFK_CLOSURE || f->keeps_scoped) return false;
+  if (f->blocks.len == 0 || f->linkage == ML_IMPORT || f->inline_hint == MINL_NEVER || f->kind == MFK_CLOSURE || f->keeps_scoped || f->ret_view) return false;
   size_t count = 1;
   for (size_t b = 0; b < f->blocks.len; b++) {
     const MirBlockData *blk = &f->blocks.ptr[b];

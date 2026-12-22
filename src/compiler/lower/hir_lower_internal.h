@@ -209,7 +209,8 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
                              MirTy dst_ty, const MirValue *prev_args, MirValue *err_out, MirTy *err_ty_out);
 MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MirFunc *cf, uint32_t param_idx,
                                          MirTy dst_ty, MirValue err_res, MirTy err_rty, const MirValue *args,
-                                         const MirValue *dbslots, const MirTy *dbtys, uint32_t dnbox);
+                                         const MirValue *dbslots, const MirTy *dbtys, uint32_t dnbox,
+                                         const MirValue *conv_drops, uint32_t nconv_drops);
 MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
                             uint32_t fallback);
