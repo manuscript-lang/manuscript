@@ -133,9 +133,11 @@ fn Map[T, U].all(predicate fn(&T, &U) Bool) Bool {
 fn var Map[T, U].add_default(key T, value U) Void {
 	h := table_live_hash(key.hash())
 	res := map_probe(self.table, key, h)
-	if res.found != null { return }
+	if res.found { return }
 
-	self.table.insert_entry(h, MapSlot(hash: h, key: key, value: value), res.insert_at)
+	self.table.insert_entry(
+		h, MapSlot(hash: h, key: key, value: value), res.insert_at()
+	)
 }
 
 // Inserts `create(key)` only when the key is absent, calling `create` once. An
@@ -143,10 +145,12 @@ fn var Map[T, U].add_default(key T, value U) Void {
 fn var Map[T, U].add_default_from(key T, create fn(&T) U) Void {
 	h := table_live_hash(key.hash())
 	res := map_probe(self.table, key, h)
-	if res.found != null { return }
+	if res.found { return }
 
 	value := create(key)
-	self.table.insert_entry(h, MapSlot(hash: h, key: key, value: value), res.insert_at)
+	self.table.insert_entry(
+		h, MapSlot(hash: h, key: key, value: value), res.insert_at()
+	)
 }
 
 // Removes every entry in place.
@@ -209,15 +213,16 @@ fn Map[T, U].length() UInt {
 fn var Map[T, U].add(key T, value U) Void {
 	h := table_live_hash(key.hash())
 	res := map_probe(self.table, key, h)
-	found := res.found
 
-	if found != null {
-		var slot = self.table.slot_mut(found)
+	if res.found {
+		var slot = self.table.slot_mut(res.pos)
 		slot.value = value
 		return
 	}
 
-	self.table.insert_entry(h, MapSlot(hash: h, key: key, value: value), res.insert_at)
+	self.table.insert_entry(
+		h, MapSlot(hash: h, key: key, value: value), res.insert_at()
+	)
 }
 
 // Removes an equal key in place; the remaining entries keep their insertion order.
@@ -358,10 +363,9 @@ fn var Map[T Hashable, U Clonable].merge(other &Map[T, U]) Void {
 
 	for slot in other.table {
 		res := map_probe(self.table, slot.key, slot.hash)
-		found := res.found
 
-		if found != null {
-			var dst = self.table.slot_mut(found)
+		if res.found {
+			var dst = self.table.slot_mut(res.pos)
 			dst.value = slot.value.clone()
 		} else {
 			self.table.insert_entry(
@@ -370,7 +374,7 @@ fn var Map[T Hashable, U Clonable].merge(other &Map[T, U]) Void {
 					hash: slot.hash, key: buf_clone_val[T](slot.key),
 					value: slot.value.clone()
 				),
-				res.insert_at,
+				res.insert_at(),
 			)
 		}
 	}
@@ -383,18 +387,17 @@ fn var Map[T Hashable, U Clonable].merge(other &Map[T, U]) Void {
 fn var Map[T Hashable & Clonable, U].update(key &T, initial U, change fn(&U) U) Void {
 	h := table_live_hash(key.hash())
 	res := map_probe(self.table, key, h)
-	found := res.found
 
-	if found != null {
-		next := change(self.table.slot_view(found).value)
-		var slot = self.table.slot_mut(found)
+	if res.found {
+		next := change(self.table.slot_view(res.pos).value)
+		var slot = self.table.slot_mut(res.pos)
 		slot.value = next
 		return
 	}
 
 	next := change(initial)
 	self.table.insert_entry(
-		h, MapSlot(hash: h, key: key.clone(), value: next), res.insert_at
+		h, MapSlot(hash: h, key: key.clone(), value: next), res.insert_at()
 	)
 }
 

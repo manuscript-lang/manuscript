@@ -513,7 +513,7 @@ static uint32_t sf_build_for(MirModule *m, uint32_t ext, SfKind kind) {
   };
   MirBuilder b;
   sf_init(&b, m, names[kind], ps, e->nparams, e->ret);
-  if (kind == SF_COMPARE) b.func.inline_hint = MINL_ALWAYS;
+  if (kind == SF_COMPARE || kind == SF_EQ) b.func.inline_hint = MINL_ALWAYS;
   switch (kind) {
   case SF_EQ: sf_eq(&b, ext); break;
   case SF_COMPARE: sf_compare(&b, ext); break;

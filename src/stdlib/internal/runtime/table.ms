@@ -73,9 +73,17 @@ fn usub_wrap(a, b UInt) UInt {
 	return msrt_bits_wrapping_subtract(a.to_int_wrapping(), b.to_int_wrapping()).to_uint64_wrapping()
 }
 
-// Result of probing a hash table for a key.
+// Result of probing a hash table for a key (16 bytes, returned in registers).
 export type ProbeResult {
-	found, insert_at UInt?
+	pos UInt = 0
+	found, has_insert Bool = false
+}
+
+// Returns the bucket position for insertion, or `null` when the table is empty or the
+// key was found.
+fn ProbeResult.insert_at() UInt? {
+	if self.has_insert { return self.pos }
+	return null
 }
 
 // Finds the live slot matching `key` and live-tagged `hash`, or `null` when absent.
@@ -116,7 +124,7 @@ export fn table_probe[E, K](
 	eq fn(&E, UInt64, &K) Bool
 ) ProbeResult {
 	idx_ptr := t.index
-	if idx_ptr == null { return ProbeResult(found: null, insert_at: null) }
+	if idx_ptr == null { return ProbeResult() }
 
 	mask := t.mask
 	nbuckets := uadd_wrap(mask, 1)
@@ -127,7 +135,7 @@ export fn table_probe[E, K](
 	while true {
 		word := buf_view_at[UInt64](idx_ptr, nbuckets, pos)
 		if word == 0 {
-			return ProbeResult(found: null, insert_at: first_removed or pos)
+			return ProbeResult(pos: first_removed or pos, has_insert: true)
 		}
 
 		if word == TABLE_INDEX_REMOVED {
@@ -135,7 +143,7 @@ export fn table_probe[E, K](
 		} else if (word & TABLE_TAG_MASK) == tag {
 			slot_num := usub_wrap(word & TABLE_SLOT_MASK, 1)
 			if eq(t.slot_view(slot_num), hash, key) {
-				return ProbeResult(found: slot_num, insert_at: null)
+				return ProbeResult(pos: slot_num, found: true)
 			}
 		}
 

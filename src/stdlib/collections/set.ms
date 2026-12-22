@@ -167,7 +167,7 @@ fn Set[T].union(other &Set[T]) Set[T] {
 
 	for slot in other.table {
 		res := set_probe(out.table, slot.key, slot.hash)
-		if res.found == null { append_slot(out, slot, res.insert_at) }
+		if not res.found { append_slot(out, slot, res.insert_at()) }
 	}
 
 	return out
@@ -255,9 +255,9 @@ fn Set[T].length() UInt {
 fn var Set[T].add(value T) Void {
 	h := table_live_hash(value.hash())
 	res := set_probe(self.table, value, h)
-	if res.found != null { return }
+	if res.found { return }
 
-	self.table.insert_entry(h, SetSlot(hash: h, key: value), res.insert_at)
+	self.table.insert_entry(h, SetSlot(hash: h, key: value), res.insert_at())
 }
 
 // Removes an equal value in place; an absent value changes nothing.
@@ -266,10 +266,9 @@ fn var Set[T].remove(value &T) Void {
 
 	h := table_live_hash(value.hash())
 	res := set_probe(self.table, value, h)
-	found := res.found
-	if found == null { return }
+	if not res.found { return }
 
-	self.table.remove_slot(h, found)
+	self.table.remove_slot(h, res.pos)
 }
 
 // Keeps only the values for which `keep` is true, in place, like `List.retain`. The

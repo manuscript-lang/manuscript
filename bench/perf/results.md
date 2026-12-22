@@ -6,6 +6,10 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, direct `String`/`UInt64` hashing, `@leaf` `msrt_string_eq`, and 16-byte `ProbeResult` (on `a5533f7f`)
+
+Release `ms` from `a5533f7f` with and without the change, 4 vCPU Intel Xeon 2.30 GHz Linux VM. `lower_slot_hash` now calls `@leaf msrt_string_hash` directly for `String` (bypassing `msrt_slot_hash` -> `ms_stack_low` -> `ms_slot_hash`) and mixes `UInt64` inline; `hl_emit_string_cmp` marks `msrt_string_eq` as `leaf = true`; `opt_strfast` marks `string_eq_fast` as `MINL_ALWAYS` and `opt_unwind_sites` runs after `opt_strfast`; and `ProbeResult` is packed from 32 bytes (`sret`) to 16 bytes (register return). Callgrind instructions: `wordfreq` 3,456.7 M to 3,191.9 M (-7.7%, `ms_stack_low`/`msrt_slot_hash`/`ms_slot_hash` eliminated), `jsonsum` 4,500.0 M to 4,362.9 M (-3.0%).
+
 ### 2026-11-29, pure string queries are `@leaf` (on `817d2a9a`)
 
 `contains`, `index_of`, `starts_with`, `count`, `length` and the other read-only string queries can neither fault nor park, but were not marked `@leaf`, so every call (and every inline fast path whose slow call they are) kept an `unwinding` test and its cold exit. Eleven header flags. Callgrind, release `ms` with and without: treegrep -1.6%, grep -0.7%, report -0.3%, the other 20 programs within 0.2%; `.text` shrinks in 7 programs (up to 448 bytes).
