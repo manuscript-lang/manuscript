@@ -147,6 +147,24 @@ static inline MS_ALWAYS_INLINE void cell_clear_flags(MsPromiseCell *c, uint16_t 
   (void)cell_update_flags(c, gen, 0, mask, memory_order_acq_rel);
 }
 
+static inline MS_ALWAYS_INLINE bool cell_claim_deferred(MsPromiseCell *c, uint32_t gen, uint16_t add_flags,
+                                                        uint16_t clear_extra) {
+  uint64_t cur = cell_meta(c);
+  for (;;) {
+    if (meta_gen(cur) != gen || meta_state(cur) != STATE_PENDING || (meta_flags(cur) & FLAG_DEFERRED) == 0)
+      return false;
+    const uint16_t next_flags = (uint16_t)((meta_flags(cur) | add_flags) & ~(FLAG_DEFERRED | clear_extra));
+    const uint64_t next = meta_pack(gen, STATE_PENDING, next_flags);
+    if (atomic_compare_exchange_weak_explicit(&c->meta, &cur, next, memory_order_acq_rel, memory_order_acquire))
+      return true;
+  }
+}
+
+static inline int64_t promise_deadline_after(int64_t ns) {
+  const int64_t at = ms_sched_deadline_after(ns > 0 ? ns : 0);
+  return at >= NO_TIME ? NO_TIME - 1 : at;
+}
+
 static inline MS_ALWAYS_INLINE uint32_t promise_owner_of(MsPromise id) {
   return (uint32_t)((uint64_t)id >> ISOLATE_SHIFT);
 }

@@ -17,6 +17,7 @@
 #include <stdatomic.h>
 
 #include "abi/layout.h"
+#include "base/desc.h"
 #include "base/list.h"
 #include "base/safe.h"
 #include "runtime/core/task.h"
@@ -130,6 +131,24 @@ typedef struct MsTaskExtra {
   MsSegmentList segments; /* slot bases in order; kept until the task ends, so a loop at a boundary allocates nothing */
 } MsTaskExtra;
 
+typedef struct MsParkedDrop {
+  void (*run)(uint8_t *block);
+  uint8_t *block;
+} MsParkedDrop;
+
+typedef struct MsObjDropState {
+  uint32_t depth;
+  MsObj *pending;
+} MsObjDropState;
+
+typedef struct MsDropQueueState {
+  uint32_t depth;
+  bool draining;
+  MsParkedDrop *pending;
+  size_t count;
+  size_t capacity;
+} MsDropQueueState;
+
 /* The record of one task. `unwind` is first: generated code reaches its header through the region cell. */
 typedef struct MsTask {
   MsUnwind unwind;
@@ -163,6 +182,8 @@ typedef struct MsTask {
   uint8_t flags;
   bool wait_remote; /* the park on its own wait word is ended by another thread's event */
   uintptr_t teb[MS_CTX_TEB_WORDS]; /* the TEB stack words while switched out (zeros off Windows) */
+  MsObjDropState obj_drops;
+  MsDropQueueState drop_queue;
 } MsTask;
 
 typedef struct MsTaskSlot {

@@ -313,12 +313,81 @@ static void test_queue_race(void) {
   ms_queue_release(RACE_ISOLATE, NULL);
 }
 
+/* ms_isolate_unregister must wait for any in-flight wake callback before returning. */
+static atomic_bool unreg_wake_entered;
+static atomic_bool unreg_wake_release;
+static atomic_bool unreg_wake_exited;
+static atomic_bool unreg_done;
+static atomic_uint unreg_slot;
+
+static void blocking_wake(void *argument) {
+  (void)argument;
+  atomic_store(&unreg_wake_entered, true);
+  while (!atomic_load(&unreg_wake_release)) ms_sys_yield();
+  atomic_store(&unreg_wake_exited, true);
+}
+
+static void unreg_owner(void *unused) {
+  (void)unused;
+  const uint32_t idx = ms_isolate_register(blocking_wake, NULL);
+  CHECK(idx != MS_NO_ISOLATE);
+  CHECK(ms_isolate_idle_enter());
+  atomic_store(&unreg_slot, idx + 1);
+  while (!atomic_load(&unreg_wake_entered)) ms_sys_yield();
+  ms_isolate_unregister(idx, NULL);
+  CHECK(atomic_load(&unreg_wake_exited));
+  atomic_store(&unreg_done, true);
+}
+
+static void unreg_poster(void *unused) {
+  (void)unused;
+  while (atomic_load(&unreg_slot) == 0) ms_sys_yield();
+  const uint32_t idx = atomic_load(&unreg_slot) - 1;
+  MsMail *const mail = ms_mail_alloc();
+  mail->kind = MS_MAIL_TOKEN;
+  if (!ms_isolate_post(idx, mail)) ms_mail_free(mail);
+}
+
+static void test_isolate_unregister_waits_for_wake(void) {
+  MsSysThread *const owner = ms_sys_thread_spawn(0, unreg_owner, NULL);
+  MsSysThread *const poster = ms_sys_thread_spawn(0, unreg_poster, NULL);
+  CHECK(owner != NULL && poster != NULL);
+  while (!atomic_load(&unreg_wake_entered)) ms_sys_yield();
+  for (int i = 0; i < 64; i++) ms_sys_yield();
+  CHECK(!atomic_load(&unreg_done));
+  atomic_store(&unreg_wake_release, true);
+  ms_sys_thread_join(poster);
+  ms_sys_thread_join(owner);
+  CHECK(atomic_load(&unreg_done));
+}
+
+static void test_stack_low_underflow(void) {
+  MsTask *const task = ms_task_running();
+  const uintptr_t saved = task->unwind.hdr.limit;
+  /* A limit above the current frame address must report low stack instead of underflowing unsigned subtraction. */
+  task->unwind.hdr.limit = (uintptr_t)__builtin_frame_address(0) + 4096;
+  CHECK(ms_stack_low());
+  task->unwind.hdr.limit = saved;
+}
+
+static void test_deadline_and_stop_remote(void) {
+  const int64_t sat = ms_sched_deadline_after(INT64_MAX);
+  CHECK(sat == INT64_MAX);
+  ms_sched_set_stop_target();
+  ms_sched_stop_remote(2);
+  ms_sched_clear_stop_target();
+  ms_sched_teardown();
+}
+
 int main(void) {
   test_timers();
   test_queue();
   test_queue_due();
   test_queue_race();
   test_wake_skips_looker();
+  test_isolate_unregister_waits_for_wake();
+  test_stack_low_underflow();
+  test_deadline_and_stop_remote();
   test_frames();
   test_frames_set();
   test_record();

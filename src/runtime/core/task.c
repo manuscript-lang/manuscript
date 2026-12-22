@@ -4,6 +4,7 @@
 #include "base/alloc.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/isolate.h"
+#include "runtime/sys/spin.h"
 #include "runtime/sys/sys.h"
 
 enum {
@@ -69,30 +70,44 @@ void ms_sched_publish(MsSched *sched, MsTask *task) {
   if (stop != 0) tsk_raise_cancel(&task->unwind.hdr, stop);
 }
 
-void ms_sched_set_stop_target(void) { atomic_store(&tsk_stop_target, ms_sched()); }
+static _Atomic uint32_t tsk_stop_readers;
+
+static void tsk_wait_stop_readers(void) {
+  unsigned spins = 0;
+  while (atomic_load_explicit(&tsk_stop_readers, memory_order_seq_cst) != 0)
+    if (++spins >= MS_SPIN_BUSY_LOOPS) ms_sys_yield();
+}
+
+void ms_sched_set_stop_target(void) { atomic_store_explicit(&tsk_stop_target, ms_sched(), memory_order_release); }
 
 void ms_sched_clear_stop_target(void) {
   MsSched *const sched = ms_sched_if_any();
-  if (sched != NULL) atomic_store(&sched->published_hdr, NULL);
-  atomic_store(&tsk_stop_target, NULL);
+  if (sched != NULL) atomic_store_explicit(&sched->published_hdr, NULL, memory_order_seq_cst);
+  atomic_store_explicit(&tsk_stop_target, NULL, memory_order_seq_cst);
+  tsk_wait_stop_readers();
 }
 
 void ms_sched_stop_remote(uint8_t signal) {
-  MsSched *const sched = atomic_load(&tsk_stop_target);
-  if (sched == NULL) return;
-  atomic_store(&sched->stop_request, signal);
-  MsTaskHdr *const running = atomic_load(&sched->published_hdr);
-  if (running != NULL) tsk_raise_cancel(running, signal);
-  MsMail *const mail = ms_mail_alloc();
-  mail->kind = MS_MAIL_STOP;
-  mail->from = MS_NO_ISOLATE;
-  mail->a = signal;
-  if (!ms_isolate_post(sched->isolate, mail)) ms_mail_free(mail);
+  atomic_fetch_add_explicit(&tsk_stop_readers, 1, memory_order_acq_rel);
+  atomic_thread_fence(memory_order_seq_cst);
+  MsSched *const sched = atomic_load_explicit(&tsk_stop_target, memory_order_acquire);
+  if (sched != NULL) {
+    atomic_store_explicit(&sched->stop_request, signal, memory_order_release);
+    MsTaskHdr *const running = atomic_load_explicit(&sched->published_hdr, memory_order_acquire);
+    if (running != NULL) tsk_raise_cancel(running, signal);
+    MsMail *const mail = ms_mail_alloc();
+    mail->kind = MS_MAIL_STOP;
+    mail->from = MS_NO_ISOLATE;
+    mail->a = signal;
+    if (!ms_isolate_post(sched->isolate, mail)) ms_mail_free(mail);
+  }
+  atomic_fetch_sub_explicit(&tsk_stop_readers, 1, memory_order_release);
 }
 
 void ms_sched_stop(uint8_t signal) { atomic_store_explicit(&ms_sched()->stop_request, signal, memory_order_relaxed); }
 
 void ms_task_destroy(MsSched *sched, MsTask *task) {
+  if (atomic_load_explicit(&tsk_stop_readers, memory_order_seq_cst) != 0) tsk_wait_stop_readers();
   if (task->stack != NULL) ms_stacks_release(&sched->stacks, task->stack, task->stack_length);
   if (task->extra != NULL) {
     for (size_t i = 0; i < task->extra->segments.len; i++)
@@ -100,6 +115,7 @@ void ms_task_destroy(MsSched *sched, MsTask *task) {
     ms_segment_list_free(&task->extra->segments);
     ms_free(task->extra);
   }
+  ms_free(task->drop_queue.pending);
   ms_fault_text_free(&task->message);
   ms_free(task);
 }
@@ -109,7 +125,9 @@ void ms_task_recycle(MsSched *sched, MsTask *task) {
     ms_task_destroy(sched, task);
     return;
   }
+  if (atomic_load_explicit(&tsk_stop_readers, memory_order_seq_cst) != 0) tsk_wait_stop_readers();
   if (task->stack != NULL) ms_stacks_release(&sched->stacks, task->stack, task->stack_length);
+  ms_free(task->drop_queue.pending);
   ms_fault_text_free(&task->message);
   *task = (MsTask){0};
   task->argument = sched->spare_tasks;
@@ -130,6 +148,7 @@ void ms_task_spares_free(MsSched *sched) {
 void ms_sched_teardown(void) {
   MsSched *const sched = ms_thread_sched;
   if (sched == NULL) return;
+  if (atomic_load_explicit(&tsk_stop_target, memory_order_acquire) == sched) ms_sched_clear_stop_target();
   if (ms_isolate_self() != MS_NO_ISOLATE) ms_isolate_unregister(ms_isolate_self(), promise_discard_mail);
   ms_promises_teardown();
   for (size_t i = 0; i < sched->slots.len; i++)

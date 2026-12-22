@@ -18,6 +18,7 @@ typedef struct IsoSlot {
   alignas(MS_CACHE_LINE) _Atomic uint32_t state;
   _Atomic uint32_t load;
   _Atomic uint32_t nudged;
+  _Atomic uint32_t wake_refs;
   _Atomic(MsMail *) mail;
   MsWakeFn wake;
   void *wake_argument;
@@ -90,6 +91,7 @@ uint32_t ms_isolate_register(MsWakeFn wake, void *argument) {
     atomic_fetch_and(&iso_looking, ~(UINT64_C(1) << i));
     atomic_store(&iso_slots[i].load, 0);
     atomic_store(&iso_slots[i].nudged, 0);
+    atomic_store(&iso_slots[i].wake_refs, 0);
     atomic_store(&iso_slots[i].mail, NULL); /* opens the list a stopped holder closed */
     /* Publish bound before ISO_SLOT_LIVE so readers iterating up to ms_isolate_bound() see every live slot. */
     uint32_t bound = atomic_load_explicit(&iso_max_isolate, memory_order_relaxed);
@@ -104,10 +106,20 @@ uint32_t ms_isolate_register(MsWakeFn wake, void *argument) {
   return MS_NO_ISOLATE;
 }
 
+static void iso_wake_slot(IsoSlot *slot) {
+  atomic_fetch_add_explicit(&slot->wake_refs, 1, memory_order_acq_rel);
+  atomic_thread_fence(memory_order_seq_cst);
+  if (atomic_load_explicit(&slot->state, memory_order_acquire) == ISO_SLOT_LIVE && slot->wake != NULL)
+    slot->wake(slot->wake_argument);
+  atomic_fetch_sub_explicit(&slot->wake_refs, 1, memory_order_release);
+}
+
 void ms_isolate_unregister(uint32_t index, void (*discard)(MsMail *mail)) {
   if (index >= MS_MAX_ISOLATES) return;
-  atomic_store(&iso_slots[index].state, ISO_SLOT_STARTING);
-  MsMail *mail = atomic_exchange(&iso_slots[index].mail, ISO_MAIL_CLOSED);
+  IsoSlot *const slot = &iso_slots[index];
+  atomic_store_explicit(&slot->state, ISO_SLOT_STARTING, memory_order_seq_cst);
+  atomic_fetch_and(&iso_asleep, ~(UINT64_C(1) << index));
+  MsMail *mail = atomic_exchange(&slot->mail, ISO_MAIL_CLOSED);
   if (mail == ISO_MAIL_CLOSED) mail = NULL;
   while (mail != NULL) {
     MsMail *const next = mail->next;
@@ -119,12 +131,17 @@ void ms_isolate_unregister(uint32_t index, void (*discard)(MsMail *mail)) {
     ms_free(mail);
     mail = next;
   }
+  unsigned spins = 0;
+  while (atomic_load_explicit(&slot->wake_refs, memory_order_seq_cst) != 0)
+    if (++spins >= MS_SPIN_BUSY_LOOPS) ms_sys_yield();
+  slot->wake = NULL;
+  slot->wake_argument = NULL;
   atomic_fetch_sub(&iso_live_count, 1);
   if (iso_self_index == index) {
     iso_self_index = MS_NO_ISOLATE;
     mail_cache_drain();
   }
-  atomic_store(&iso_slots[index].state, ISO_SLOT_FREE);
+  atomic_store_explicit(&slot->state, ISO_SLOT_FREE, memory_order_release);
 }
 
 uint32_t ms_isolate_self(void) { return iso_self_index; }
@@ -163,7 +180,7 @@ bool ms_isolate_post(uint32_t target, MsMail *mail) {
       !atomic_compare_exchange_weak_explicit(&slot->mail, &head, mail, memory_order_release, memory_order_relaxed));
   /* Pair with iso_asleep so either sender wakes sleeper or sleeper observes mail. */
   atomic_thread_fence(memory_order_seq_cst);
-  if ((atomic_load(&iso_asleep) >> target & 1) != 0 && slot->wake != NULL) slot->wake(slot->wake_argument);
+  if ((atomic_load(&iso_asleep) >> target & 1) != 0) iso_wake_slot(slot);
   return true;
 }
 
@@ -222,11 +239,11 @@ static bool iso_wake_lowest(uint64_t candidates) {
   for (uint64_t left = candidates; left != 0; left &= left - 1) {
     const uint32_t i = (uint32_t)__builtin_ctzll(left);
     IsoSlot *const slot = &iso_slots[i];
-    if (atomic_load(&slot->state) != ISO_SLOT_LIVE || slot->wake == NULL) continue;
+    if (atomic_load_explicit(&slot->state, memory_order_acquire) != ISO_SLOT_LIVE) continue;
     const uint64_t bit = UINT64_C(1) << i;
     if ((atomic_fetch_and(&iso_asleep, ~bit) & bit) != 0) {
       atomic_store(&slot->nudged, 1);
-      slot->wake(slot->wake_argument);
+      iso_wake_slot(slot);
       return true;
     }
   }
