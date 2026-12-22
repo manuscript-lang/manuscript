@@ -393,6 +393,9 @@ int main(void) {
         "import Shared, shared from \"@std/shared.ms\"\nfn main() Bool {\n\ta := shared(fn(x Int) Int => x)\n\tb := shared(fn(x Int) Int => x)\n\treturn a == b\n}\n",
         "fn main(x Int) Int {\n\treturn match x {\n\t\t16 => 1\n\t\t0x10 => 2\n\t\t_ => 3\n\t}\n}\n",
         "fn main() Int {\n\tf := fn(a Int = 1, b Int) Int => a + b\n\treturn f(b: 2)\n}\n",
+        "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\nfn f(xs &List[Res]) Void {\n\talias := xs\n\tfor r in alias { void r.id }\n}\n",
+        "fn bad_ref[T Comparable](hold y &T, x &T) &T { return x }\n",
+        "type HashList[T Hashable] = List[T]\nfn f(xs HashList[Float]) Void { return }\n",
     };
     for (size_t ci = 0; ci < sizeof(BAD_CASES) / sizeof(BAD_CASES[0]); ci++) {
       MsArena arena = ms_arena_new();

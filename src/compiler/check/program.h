@@ -57,7 +57,14 @@ MS_LIST_DEFINE(MsLocalRecordList, ms_local_record_list, MsLocalRecord)
 typedef struct MsTypeRefRecord { uint32_t module; MsNode node; MsTy ty; uint32_t offset; MsName name; MsSymbolId alias; } MsTypeRefRecord;
 MS_LIST_DEFINE(MsTypeRefRecordList, ms_type_ref_record_list, MsTypeRefRecord)
 
-typedef struct MsPendingBound { uint32_t module; MsPos pos; MsTy ty; } MsPendingBound;
+typedef struct MsPendingBound {
+  uint32_t module;
+  MsPos pos;
+  MsTy ty;
+  MsSymbolId alias;
+  const MsTy *args;
+  size_t arg_count;
+} MsPendingBound;
 MS_LIST_DEFINE(MsPendingBoundList, ms_pending_bound_list, MsPendingBound)
 
 typedef struct MsPendingDefault { uint32_t module; MsPos pos; MsTy variable, owner; } MsPendingDefault;

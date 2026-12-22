@@ -791,6 +791,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             own_reportf(prog, fn->module, s.pos, "escaping method value cannot borrow `%N`; move `%N` at its last use or wrap in a closure", local_display_name(fn, sr), local_display_name(fn, sr));
           }
         }
+      } else if (s.rvalue.kind == HRV_ITER_INIT && s.rvalue.a.mode == HIR_MOVE && s.rvalue.a.place < np) {
+        check_move_of_borrowed(prog, fn, &st, s.rvalue.a, s.pos, reported_move);
       }
       if (dp.proj_len > 0) {
         if (os_has(&st, dr, OS_BORROWED) && os_has(&st, dr, OS_ORIG_IMM)) {
@@ -968,9 +970,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           if (st.orig_local[rr] != HIR_NO_LOCAL || os_has(&st, rr, OS_ORIG_TEMP)) {
             own_reportf(prog, fn->module, t.pos, "returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter");
           } else if (os_has(&st, rr, OS_CARRIES) && (st.orig_params[rr] & ~hold_mask) != 0 &&
-                     ((hir_ty_needs_drop(prog, urty) &&
-                       (ms_ty_kind(&prog->types, urty) != MS_TY_VARIABLE || ms_ty_variable(&prog->types, urty)->bounds.len == 0)) ||
-                      is_look_or_ref(prog, urty))) {
+                     (hir_ty_needs_drop(prog, urty) || is_look_or_ref(prog, urty))) {
             own_reportf(prog, fn->module, t.pos, "returned value borrows from a parameter not marked `hold`; mark the source parameter `hold` or return `.clone()`");
           } else if (has_ref_result && !ret_wrapped && os_has(&st, rr, OS_ORIG_IMM) && hold_mask != 0) {
             bool has_var_hold = false;
