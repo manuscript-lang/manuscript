@@ -21,6 +21,8 @@
 #include "base/sha256.h"
 #include "base/strbuild.h"
 #include "base/string.h"
+#include "compiler/project/manifest.h"
+#include "compiler/syntax/parse.h"
 #include "tooling/checked_input.h"
 #include "tooling/effects_reach.h"
 #include "tooling/inspect.h"
@@ -647,6 +649,48 @@ static void test_inspect_constant_effects(MsSpan root) {
   ms_arena_free(&arena);
 }
 
+static void test_toml_and_imports_only_regressions(MsSpan root) {
+  MsArena arena = ms_arena_new();
+  const MsSpan dir = join_path(&arena, root, "toml_reg");
+  write_file(&arena, dir, "oob/ms.toml", "[project]\nname = x\"\\");
+  const MsSpan oob_man = join_path(&arena, dir, "oob/ms.toml");
+  MsManifest bad = {0};
+  MsProjectError err = {0};
+  check(!ms_manifest_read(&arena, oob_man, &bad, &err), "unquoted value with trailing backslash fails cleanly");
+  ms_manifest_free(&bad);
+
+  write_file(&arena, dir, "a/ms.toml", "[project]\nname = \"a\"\nsource = \"src\"\n");
+  write_file(&arena, dir, "a/src/lib.ms", "export fn hi() Void { void }\n");
+  write_file(&arena, dir, "b/ms.toml", "[project]\nname = \"b\"\nsource = \"src\"\n");
+  write_file(&arena, dir, "b/src/lib.ms", "export fn hi() Void { void }\n");
+  write_file(&arena, dir, "alias/src/main.ms", "fn main() Void { void }\n");
+  write_file(&arena, dir, "alias/ms.toml",
+             "[project]\nname = \"app\"\nsource = \"src\"\n\n[dependencies]\n\"@a\" = {}\n\"@b\" = { path = \"../b\" }\n\"@a\".path = \"../a\"\n");
+  const MsSpan alias_man = join_path(&arena, dir, "alias/ms.toml");
+  MsManifest ok_man = {0};
+  MsProjectError ok_err = {0};
+  check(ms_manifest_read(&arena, alias_man, &ok_man, &ok_err), "dotted key on initially empty table parses");
+  check(ok_man.path_dependencies.len == 2, "both @a and @b path dependencies are kept");
+  bool saw_a = false, saw_b = false;
+  for (size_t i = 0; i < ok_man.path_dependencies.len; i++) {
+    if (ms_span_is_text(ok_man.path_dependencies.ptr[i].name, "@a"))
+      saw_a = ms_span_ends_with_text(ok_man.path_dependencies.ptr[i].target, "/a");
+    if (ms_span_is_text(ok_man.path_dependencies.ptr[i].name, "@b"))
+      saw_b = ms_span_ends_with_text(ok_man.path_dependencies.ptr[i].target, "/b");
+  }
+  check(saw_a && saw_b, "empty-table dotted key keeps @a distinct from @b");
+  ms_manifest_free(&ok_man);
+
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsModule parsed = {0};
+  const MsSpan star_src = ms_span_of_text("import* as bar from \"./bar.ms\"\nfn main() Void { bar.hi() }\n");
+  check(ms_parse_imports_only(&arena, &names, star_src, &parsed) && parsed.nimports == 1,
+        "ms_parse_imports_only recognizes import* without whitespace");
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   MsArena arena = ms_arena_new();
   MsString tmp_base = ms_temp_dir();
@@ -672,6 +716,7 @@ int main(void) {
   test_standalone_manifest_effects_cap(root);
   test_structural_and_generic_hooks(root);
   test_inspect_constant_effects(root);
+  test_toml_and_imports_only_regressions(root);
 
   (void)uv_os_unsetenv("MS_PACKAGE_CACHE");
   ms_path_remove_tree(root);

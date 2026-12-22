@@ -191,12 +191,14 @@ static bool wire_push(Wiring *w, MsPackage pkg) {
   const bool wired = wire(w, pkg.manifest, pkg.id);
   w->chain.len--;
   if (wired) package_list_push(&w->loaded, pkg);
+  else ms_manifest_free(pkg.manifest);
   return wired;
 }
 
 static MsManifest *read_package_manifest(Wiring *w, MsSpan id, MsSpan manifest_path) {
   MsManifest *pkg = MS_ARENA_NEW(w->arena, MsManifest); MsProjectError cause = {0};
   if (!ms_manifest_read(w->arena, manifest_path, pkg, &cause)) {
+    ms_manifest_free(pkg);
     (void)ms_project_failf(w->arena, w->error, "package %S: %S", id, ms_project_error_text(w->arena, &cause));
     return NULL;
   }
@@ -228,13 +230,15 @@ static bool load_copy(Wiring *w, MsSpan id, const MsLockEntry *entry) {
   ms_sha256_hex(man_text, digest);
   if (!package_verify_file(w->arena, &pkg, ms_span_of_text("ms.toml"), digest, w->error)) return false;
   if ((pkg.manifest = read_package_manifest(w, id, man_path)) == NULL) return false;
-  if (pkg.manifest->entry.len != 0) return ms_project_failf(w->arena, w->error, "package %S declares entry; a package holds source only", id);
-  if (pkg.manifest->embeds.len != 0) return ms_project_failf(w->arena, w->error, "package %S declares [embed]; a package holds source only", id);
-  if (pkg.manifest->has_link) return ms_project_failf(w->arena, w->error, "package %S declares [link]; a package holds source only", id);
-  if (ms_project_split_byte(entry->spec, '#', &url, &ref) && !ms_package_check_version(w->arena, url, ref, pkg.manifest, &msg))
-    return ms_project_error_message(w->error, msg);
-  if (pkg.manifest->path_dependencies.len != 0 || pkg.manifest->is_workspace)
-    return ms_project_import_failf(w->arena, w->error, "package %S uses a path dependency or [workspace]; a fetched package depends on urls only", id);
+  bool valid = true;
+  if (pkg.manifest->entry.len != 0) valid = ms_project_failf(w->arena, w->error, "package %S declares entry; a package holds source only", id);
+  else if (pkg.manifest->embeds.len != 0) valid = ms_project_failf(w->arena, w->error, "package %S declares [embed]; a package holds source only", id);
+  else if (pkg.manifest->has_link) valid = ms_project_failf(w->arena, w->error, "package %S declares [link]; a package holds source only", id);
+  else if (ms_project_split_byte(entry->spec, '#', &url, &ref) && !ms_package_check_version(w->arena, url, ref, pkg.manifest, &msg))
+    valid = ms_project_error_message(w->error, msg);
+  else if (pkg.manifest->path_dependencies.len != 0 || pkg.manifest->is_workspace)
+    valid = ms_project_import_failf(w->arena, w->error, "package %S uses a path dependency or [workspace]; a fetched package depends on urls only", id);
+  if (!valid) { ms_manifest_free(pkg.manifest); return false; }
   return wire_push(w, pkg);
 }
 
@@ -319,6 +323,9 @@ static bool package_attach(MsArena *arena, MsManifest *project, MsProjectError *
   if (project->dependencies.len == 0 && project->path_dependencies.len == 0) return true;
   Wiring w = {.arena = arena, .error = error};
   const bool ok = attach_in(&w, project);
+  if (!ok) {
+    for (size_t i = 0; i < w.loaded.len; i++) ms_manifest_free(w.loaded.ptr[i].manifest);
+  }
   package_list_free(&w.loaded); ms_span_list_free(&w.chain); ms_lock_list_free(&w.lock); ms_workspace_free(&w.workspace);
   return ok;
 }
