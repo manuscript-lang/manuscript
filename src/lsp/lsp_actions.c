@@ -107,11 +107,11 @@ static LspRange fix_range(const Actions *actions, const MsDiag *diag) {
 }
 
 /* The checker's machine-applicable fixes, the edits `ms check --fix` applies. */
-static void checker_fixes(Actions *actions, LspAnalysis *analysis) {
+static void checker_fixes(Actions *actions, LspAnalysis *analysis, MsArena *scratch) {
   for (size_t i = 0; i < analysis->checked.findings.len; i++) {
     const Finding *finding = &analysis->checked.findings.ptr[i];
     if (finding->lint_code != NULL || !finding->diag.has_fix) continue;
-    const MsSpan file = lsp_absolute_file(analysis->arena, analysis->checked.graph.source_root, finding->file);
+    const MsSpan file = lsp_absolute_file(scratch, analysis->checked.graph.source_root, finding->file);
     if (!ms_span_equal(file, ms_string_span(&actions->doc->path))) continue;
     const MsDiag *diag = &finding->diag;
     const MsSpan code = ms_span_of_text(finding_code(finding, (char[MS_CODE_TEXT]){0}));
@@ -176,16 +176,16 @@ static void lexical_fixes(Actions *actions, MsArena *arena) {
   ms_lint_finding_list_free(&lint);
 }
 
-static void unused_imports(Actions *actions, LspAnalysis *analysis) {
+static void unused_imports(Actions *actions, LspAnalysis *analysis, MsArena *scratch) {
   MsLintFindingList lint = {0};
-  ms_lint_modules(analysis->arena, &analysis->checked.program, &analysis->checked.graph.lint, &lint);
+  ms_lint_modules(scratch, &analysis->checked.program, &analysis->checked.graph.lint, &lint);
   for (size_t i = 0; i < lint.len; i++) {
     const MsLintFinding *item = &lint.ptr[i];
     const MsSpan code = ms_span_of_text(item->code);
     const bool unused = ms_span_is_text(code, "MSL102");
     const bool effect = ms_span_is_text(code, "MSL116");
     if (!item->has_fix || (!unused && !effect)) continue;
-    const MsSpan file = lsp_absolute_file(analysis->arena, analysis->checked.graph.source_root, item->file);
+    const MsSpan file = lsp_absolute_file(scratch, analysis->checked.graph.source_root, item->file);
     if (!ms_span_equal(file, ms_string_span(&actions->doc->path))) continue;
     const LspPosition at = lsp_position(actions->source, item->pos.offset);
     if (!eligible(actions, (LspRange){at, at})) continue;
@@ -194,8 +194,8 @@ static void unused_imports(Actions *actions, LspAnalysis *analysis) {
       const MsSpan directive = ms_span_trim(item->replacement);
       size_t dummy = 0;
       const bool header = ms_span_find(item->message, ms_span_of_text("in the file header"), &dummy);
-      title = header ? ms_message_format(analysis->arena, "Add `%S` to file header", directive)
-                     : ms_message_format(analysis->arena, "Add `%S`", directive);
+      title = header ? ms_message_format(scratch, "Add `%S` to file header", directive)
+                     : ms_message_format(scratch, "Add `%S`", directive);
     }
     MsStrBuild edits = ms_strbuild_new(), diagnostic = ms_strbuild_new();
     append_edit(&edits, (LspRange){lsp_position(actions->source, item->fix_pos.offset), lsp_position(actions->source, item->fix_end.offset)},
@@ -479,11 +479,11 @@ static void project_imports(Actions *actions, MsArena *arena, MsSpan name, bool 
 }
 
 /* A quick fix per way to import an unresolved name: a project file that exports it, then the standard library. */
-static void add_imports(Actions *actions, LspAnalysis *analysis, const MsModule *module) {
+static void add_imports(Actions *actions, LspAnalysis *analysis, MsArena *scratch, const MsModule *module) {
   for (size_t i = 0; i < analysis->checked.findings.len; i++) {
     const Finding *finding = &analysis->checked.findings.ptr[i];
     if (finding->lint_code != NULL) continue;
-    const MsSpan file = lsp_absolute_file(analysis->arena, analysis->checked.graph.source_root, finding->file);
+    const MsSpan file = lsp_absolute_file(scratch, analysis->checked.graph.source_root, finding->file);
     MsSpan name;
     bool types_only;
     if (!ms_span_equal(file, ms_string_span(&actions->doc->path)) || !unresolved_name(finding->diag.message, &name, &types_only)) continue;
@@ -491,7 +491,7 @@ static void add_imports(Actions *actions, LspAnalysis *analysis, const MsModule 
     const LspRange shown = {lsp_position(actions->source, start), lsp_position(actions->source, start + name.len)};
     if (!eligible(actions, shown)) continue;
     MsSpanList statements = {0};
-    project_imports(actions, analysis->arena, name, types_only, &statements);
+    project_imports(actions, scratch, name, types_only, &statements);
     /* The checker's own fix names the standard module that exports it. */
     if (finding->diag.has_fix && ms_span_starts_with_text(finding->diag.replacement, "import ")) {
       MsSpan statement = ms_span_trim(finding->diag.replacement);
@@ -524,16 +524,18 @@ void lsp_code_actions(const LspDocList *docs, const LspDoc *doc, LspRange reques
   format_action(&actions);
   LspAnalysis analysis;
   lsp_analyze(docs, doc, &analysis);
-  checker_fixes(&actions, &analysis);
+  MsArena scratch = ms_arena_new();
+  checker_fixes(&actions, &analysis, &scratch);
   const MsModule *tree = NULL;
   const MsCheckProgram *program = &analysis.checked.program;
   for (uint32_t m = 0; analysis.resolved && m < program->user_modules; m++) {
     if (ms_span_equal(analysis.paths[m], ms_string_span(&doc->path))) tree = program->modules.ptr[m].tree;
   }
-  if (tree != NULL) add_imports(&actions, &analysis, tree);
-  lexical_fixes(&actions, analysis.arena);
-  if (analysis.resolved) unused_imports(&actions, &analysis);
+  if (tree != NULL) add_imports(&actions, &analysis, &scratch, tree);
+  lexical_fixes(&actions, &scratch);
+  if (analysis.resolved) unused_imports(&actions, &analysis, &scratch);
   if (tree != NULL) organize_imports(&actions, tree);
+  ms_arena_free(&scratch);
   lsp_analysis_release(&analysis);
   ms_strbuild_append_byte(out, ']');
 }

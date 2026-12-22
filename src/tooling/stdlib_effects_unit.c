@@ -800,6 +800,83 @@ static void test_manifest_effect_validation(void) {
   ms_arena_free(&arena);
 }
 
+static void test_iface_default_unit_enum_and_nested_eq(void) {
+  MsArena arena = ms_arena_new();
+  MsString tmp = ms_temp_dir();
+
+  /* 1. Interface default method body effects propagate to callers. */
+  MsStrBuild p1 = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_iface_default.ms"), &p1);
+  const char *s1 = "interface Speaker {\n"
+                   "\tfn tag() Int\n"
+                   "\tfn speak() Int {\n\t\tprint(\"side effect\")\n\t\treturn self.tag()\n\t}\n"
+                   "}\n"
+                   "type S {\n\tx Int\n}\n"
+                   "fn S.tag() Int => return self.x\n"
+                   "// ms: allow_effect none\n"
+                   "fn pure_caller(s &S) Int {\n\treturn s.speak()\n}\n"
+                   "fn main() Int {\n\treturn pure_caller(S(x: 1))\n}\n";
+  const MsOverlayFile e1 = {.path = ms_strbuild_span(&p1), .text = ms_span_of_text(s1)};
+  const MsOverlay o1 = {.files = &e1, .count = 1};
+  MsCheckedInput c1 = {0};
+  CHECK(ms_checked_input_load_with(&arena, &c1, e1.path, MS_INPUT_ANALYSIS, &(MsLoadOptions){.overlay = &o1}));
+  CHECK(c1.findings.len == 0 && c1.checked);
+  if (c1.checked) {
+    const MsReach r = ms_check_effects(&c1.program, &arena);
+    CHECK(r.violation_count == 2); /* Speaker.speak and pure_caller */
+  }
+  ms_checked_input_free(&c1);
+  ms_strbuild_free(&p1);
+
+  /* 2. Constructing a unit enum variant must not falsely inherit sibling variant cleanup effects. */
+  MsStrBuild p2 = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_unit_enum.ms"), &p2);
+  const char *s2 = "type Res {\n\tid Int\n}\n"
+                   "// ms: allow_effect std.console.write\n"
+                   "fn Res.close() Void {\n\tprint(\"closing\")\n}\n"
+                   "enum Event {\n\tEmpty\n\tHeld(r Res)\n}\n"
+                   "// ms: allow_effect none\n"
+                   "fn make_empty() Event {\n\treturn Event.Empty\n}\n"
+                   "fn main() Int {\n\t_ := make_empty()\n\treturn 0\n}\n";
+  const MsOverlayFile e2 = {.path = ms_strbuild_span(&p2), .text = ms_span_of_text(s2)};
+  const MsOverlay o2 = {.files = &e2, .count = 1};
+  MsCheckedInput c2 = {0};
+  CHECK(ms_checked_input_load_with(&arena, &c2, e2.path, MS_INPUT_ANALYSIS, &(MsLoadOptions){.overlay = &o2}));
+  CHECK(c2.findings.len == 0 && c2.checked);
+  if (c2.checked) {
+    const MsReach r = ms_check_effects(&c2.program, &arena);
+    CHECK(r.violation_count == 0);
+  }
+  ms_checked_input_free(&c2);
+  ms_strbuild_free(&p2);
+
+  /* 3. Structural == on a composite wrapper must propagate nested field equals() effects. */
+  MsStrBuild p3 = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("stdlib_effects_unit_nested_eq.ms"), &p3);
+  const char *s3 = "type Key {\n\tv Int\n}\n"
+                   "// ms: allow_effect std.console.write\n"
+                   "fn Key.equals(other &Key) Bool {\n\tprint(\"cmp\")\n\treturn self.v == other.v\n}\n"
+                   "type Wrap {\n\tk Key\n}\n"
+                   "// ms: allow_effect none\n"
+                   "fn same(a &Wrap, b &Wrap) Bool {\n\treturn a == b\n}\n"
+                   "fn main() Int {\n\t_ := same(Wrap(k: Key(v: 1)), Wrap(k: Key(v: 1)))\n\treturn 0\n}\n";
+  const MsOverlayFile e3 = {.path = ms_strbuild_span(&p3), .text = ms_span_of_text(s3)};
+  const MsOverlay o3 = {.files = &e3, .count = 1};
+  MsCheckedInput c3 = {0};
+  CHECK(ms_checked_input_load_with(&arena, &c3, e3.path, MS_INPUT_ANALYSIS, &(MsLoadOptions){.overlay = &o3}));
+  CHECK(c3.findings.len == 0 && c3.checked);
+  if (c3.checked) {
+    const MsReach r = ms_check_effects(&c3.program, &arena);
+    CHECK(r.violation_count == 1);
+    if (r.violation_count == 1) CHECK(ms_span_is_text(r.violations[0].effect, "std.console.write"));
+  }
+  ms_checked_input_free(&c3);
+  ms_strbuild_free(&p3);
+
+  ms_string_release(&tmp);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_stdlib_effects();
   test_descriptor_implicit_close_requires_ffi();
@@ -813,5 +890,6 @@ int main(void) {
   test_effective_permits_intersection();
   test_guide_surfaces_method_effects();
   test_overlay_noncanonical_path();
+  test_iface_default_unit_enum_and_nested_eq();
   return failures == 0 ? 0 : 1;
 }
