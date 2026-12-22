@@ -6,13 +6,26 @@ void body_resolve_type_args(Body *body, MsTypeRef *const *refs, uint32_t count, 
   for (uint32_t i = 0; i < count; i++) ms_ty_list_push(out, resolver_type(&body->resolver, refs[i]));
 }
 
+static void body_check_type_bounds(Body *body, MsPos pos, const MsTy *vars, const MsTy *args, size_t count) {
+  if (body->quiet) return;
+  for (size_t i = 0; i < count; i++) {
+    MsString why = ms_string_empty(); MsCode code = MS_CHECK_TYPE;
+    if (args[i] != MS_TY_NONE && !ms_ty_is_invalid(&body->program->types, args[i]) &&
+        !ms_check_bounds_hold_with(body->program, vars[i], args[i], vars, args, count, "use a type that implements it", &why, &code))
+      ms_check_report(body->program, body->module, pos, code, why);
+  }
+}
+
 bool body_resolve_head_args(Body *body, const MsExpr *applied, const MsSymbol *symbol, MsTyList *out) {
   body_resolve_type_args(body, applied->u.apply.types.ptr, applied->u.apply.types.len, out);
   const MsDef *def = body_def(body, symbol->ty);
   const size_t arity = def != NULL ? def->variables.len : 0;
-  if (out->len <= arity) return true;
-  if (!body->quiet) body_reportf(body, applied->pos, arity == 1 ? MS_CHECK_TYPE : MS_CODE(3000, 20), "%N takes %zu type %s, found %zu; remove the extra ones", applied->u.apply.left->u.sym, arity, arity == 1 ? "argument" : "arguments", out->len);
-  return false;
+  if (out->len > arity) {
+    if (!body->quiet) body_reportf(body, applied->pos, arity == 1 ? MS_CHECK_TYPE : MS_CODE(3000, 20), "%N takes %zu type %s, found %zu; remove the extra ones", applied->u.apply.left->u.sym, arity, arity == 1 ? "argument" : "arguments", out->len);
+    return false;
+  }
+  if (def != NULL && out->len == arity) body_check_type_bounds(body, applied->pos, def->variables.ptr, out->ptr, arity);
+  return true;
 }
 
 const MsSymbol *body_find_symbol(const Body *body, MsName name) {
@@ -112,12 +125,13 @@ MsRef body_symbol_ref(const Body *body, const MsSymbol *sym) {
   return (MsRef){.kind = kind, .decl = {sym->module, sym->decl != NULL ? sym->decl->id : 0}};
 }
 
-static MsTy generic_as_value(Body *body, const MsSymbol *sym, MsTy expected) {
+static MsTy generic_as_value(Body *body, const MsExpr *expr, const MsSymbol *sym, MsTy expected) {
   MsTyTable *t = &body->program->types;
   if (sym->kind != MS_SYMBOL_FN || sym->var_count == 0 || sym->var_count > 16 || expected == MS_TY_NONE || ms_ty_row(t, expected)->id != ms_ty_row(t, sym->ty)->id) return sym->ty;
   const MsTy *vars = body->program->symbol_vars.ptr + sym->var_at; MsTy bound[16] = {0};
   if (!ms_check_unify(t, sym->ty, expected, vars, sym->var_count, bound)) return sym->ty;
   for (uint32_t i = 0; i < sym->var_count; i++) if (bound[i] == MS_TY_NONE) return sym->ty;
+  body_check_type_bounds(body, expr->pos, vars, bound, sym->var_count);
   return ms_ty_subst(t, sym->ty, vars, bound, sym->var_count);
 }
 
@@ -140,7 +154,7 @@ static MsTy symbol_expr(Body *body, const MsExpr *expr, MsName name, const MsSym
   }
   if (ref.kind == MS_REF_CONSTANT) return body_constant_type(body, sym);
   if (body_is_c_function(body, sym) && !body->quiet) body_report_c_value(body, expr->pos, ms_check_span(body->program, name));
-  const MsTy value = generic_as_value(body, sym, expected); uint32_t home = 0;
+  const MsTy value = generic_as_value(body, expr, sym, expected); uint32_t home = 0;
   const MsParams *declared = sym->kind == MS_SYMBOL_FN ? body_function_params(body, expr, value, &home) : NULL;
   bool changes = false, defaults = false;
   for (uint32_t at = 0; declared != NULL && at < declared->len; at++) { changes |= declared->ptr[at]->is_mutable; defaults |= declared->ptr[at]->def != NULL; }
@@ -164,7 +178,10 @@ static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
     return MS_TY_NONE;
   }
   const MsSpan text = ms_check_span(body->program, name);
-  if (ms_builtin_primitive(text) != MS_BUILTIN_NONE) { if (!body->quiet) body_reportf(body, expr->pos, MS_CHECK_TYPE, "%S is a type name, not a value; write a value of the type instead", text); return MS_TY_NONE; }
+  if (ms_builtin_primitive(text) != MS_BUILTIN_NONE || (body->resolver.self != MS_TY_NONE && ms_span_is_text(text, "Self"))) {
+    if (!body->quiet) body_reportf(body, expr->pos, MS_CHECK_TYPE, "%S is a type name, not a value; write a value of the type instead", text);
+    return MS_TY_NONE;
+  }
   if (ms_span_is_text(text, "__LINE__")) return body_primitive(body, MS_BUILTIN_Int);
   if (ms_span_is_text(text, "__FILE__")) return body_primitive(body, MS_BUILTIN_String);
   if (ms_span_is_text(text, "fixture") && !body->quiet) {
@@ -364,6 +381,7 @@ static bool explicit_function_value(Body *body, const MsExpr *expr, MsTy *ty) {
   else return false;
   if (sym == NULL || sym->kind != MS_SYMBOL_FN || sym->var_count != expr->u.apply.types.len || sym->ty == MS_TY_NONE) return false;
   MsTyList args = {0}; body_resolve_type_args(body, expr->u.apply.types.ptr, expr->u.apply.types.len, &args);
+  body_check_type_bounds(body, expr->pos, body->program->symbol_vars.ptr + sym->var_at, args.ptr, args.len);
   if (body_is_c_function(body, sym) && !body->quiet) body_report_c_value(body, expr->pos, ms_check_span(body->program, sym->name));
   const MsRef ref = body_symbol_ref(body, sym);
   body_set_ref(body, expr->u.apply.left->id, ref); body_set_ref(body, expr->id, ref);
@@ -392,7 +410,11 @@ static bool explicit_method_value(Body *body, const MsExpr *expr, MsTy *ty) {
     const MsTy fixed = ms_ty_subst(&body->program->types, rec->default_ty, names.ptr, values.ptr, names.len);
     ms_ty_list_push(&args, fixed); ms_ty_list_push(&names, e->variables.ptr[e->shared + at]); ms_ty_list_push(&values, fixed);
   }
-  if (ok) { body_set_ref(body, expr->id, *ms_facts_ref(body->facts, member->id)); *ty = ms_ty_subst(&body->program->types, method, e->variables.ptr + e->shared, args.ptr, args.len); }
+  if (ok) {
+    body_check_type_bounds(body, expr->pos, names.ptr, values.ptr, names.len);
+    body_set_ref(body, expr->id, *ms_facts_ref(body->facts, member->id));
+    *ty = ms_ty_subst(&body->program->types, method, e->variables.ptr + e->shared, args.ptr, args.len);
+  }
   ms_ty_list_free(&names); ms_ty_list_free(&values); ms_ty_list_free(&args); ms_method_match_list_free(&found);
   return ok;
 }
@@ -466,12 +488,12 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     if (ty == MS_TY_NONE && shaped && i < ms_ty_param_count(t, expected)) ty = ms_ty_params(t, expected)[i].ty;
     if (p->ty == NULL && ty != MS_TY_NONE && shaped && body_has_foreign_variable(body, ty)) ty = MS_TY_NONE;
     if (ty == MS_TY_NONE && p->ty == NULL && !miscounted && !body->quiet) body_reportf(body, p->pos, MS_CODE(3080, 1), "cannot infer callback parameter %N; provide a type or a known function context: a closure bound to a variable has none, so write the parameter types and result, as in `fn(n Int) Int => n * 2`", p->name);
+    if (p->def != NULL) (void)(ty == MS_TY_NONE ? body_expr(body, p->def, ty) : body_expect(body, p->def, ty, (Context){.name = p->name}));
     MsLocal *local = body_declare(body, p->name, ty, MS_REF_PARAM, p->is_mutable, p->id, p->pos); local->id = i;
     body_set_type(body, p->id, ty); body_set_ref(body, p->id, body_local_ref(body, local));
     const uint8_t ctx_modes = shaped && i < ms_ty_param_count(t, expected) ? (uint8_t)(ms_ty_params(t, expected)[i].flags & (MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD)) : 0;
     const uint8_t written = (uint8_t)((p->is_mutable ? MS_PARAM_VAR : 0) | (p->moving ? MS_PARAM_MOVE : 0) | (p->holding ? MS_PARAM_HOLD : 0));
     ms_ty_param_list_push(&params, (MsTyParam){.name = p->name, .ty = ty, .flags = (uint8_t)(ms_ty_param_flags(t, (uint8_t)(written | ctx_modes), ty) | (p->def != NULL ? MS_PARAM_LIFTED : 0))});
-    if (p->def != NULL) (void)body_expr(body, p->def, ty);
   }
   MsTy result = expr->u.lambda.result != NULL ? resolver_type(&body->resolver, expr->u.lambda.result) : MS_TY_NONE;
   if (result == MS_TY_NONE && shaped && !body_has_foreign_variable(body, ms_ty_result(t, expected))) result = ms_ty_result(t, expected);

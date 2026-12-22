@@ -368,8 +368,7 @@ fn next_pow2(n UInt) UInt {
 fn resize_slots[E](var t &Table[E], capacity UInt) Void {
 	sz := buf_elem_size[E]()
 	bytes UInt := if sz == 0 { 1 } else { capacity * sz }
-	old Ptr[UInt8]? := t.slots
-	fresh Ptr[E]? := msrt_realloc(old, bytes)
+	fresh Ptr[E]? := msrt_realloc(t.slots, bytes)
 	t.slots = fresh
 	t.cap = capacity
 }

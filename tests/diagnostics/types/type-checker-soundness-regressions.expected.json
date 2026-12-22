@@ -1,0 +1,115 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "Self cannot be constructed directly here; construct a concrete type or enum case instead",
+        "position": {
+          "file": "type-checker-soundness-regressions.ms",
+          "line": 17,
+          "column": 12,
+          "offset": 174
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected List[Int], found List[T] (in the return value)",
+        "position": {
+          "file": "type-checker-soundness-regressions.ms",
+          "line": 25,
+          "column": 12,
+          "offset": 285
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "match requires an alternative, contract view, Int, String or Bool, found List[T]; match on a type with cases, or use if/else",
+        "position": {
+          "file": "type-checker-soundness-regressions.ms",
+          "line": 29,
+          "column": 12,
+          "offset": 334
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Int, found fn() Int (in the initializer of 'x')",
+        "position": {
+          "file": "type-checker-soundness-regressions.ms",
+          "line": 35,
+          "column": 14,
+          "offset": 394
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "Rock does not satisfy Named; give Rock the methods Named declares, or use a type that implements it",
+        "position": {
+          "file": "type-checker-soundness-regressions.ms",
+          "line": 38,
+          "column": 10,
+          "offset": 425
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "Rock does not satisfy Named; give Rock the methods Named declares, or use a type that implements it",
+        "position": {
+          "file": "type-checker-soundness-regressions.ms",
+          "line": 39,
+          "column": 26,
+          "offset": 459
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Int, found String",
+        "position": {
+          "file": "type-checker-soundness-regressions.ms",
+          "line": 41,
+          "column": 9,
+          "offset": 483
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Int, found String (in the initializer of 'n')",
+        "position": {
+          "file": "type-checker-soundness-regressions.ms",
+          "line": 45,
+          "column": 23,
+          "offset": 530
+        }
+      },
+      {
+        "code": "MS2001",
+        "phase": "resolution",
+        "message": "unknown binding n",
+        "position": {
+          "file": "type-checker-soundness-regressions.ms",
+          "line": 49,
+          "column": 25,
+          "offset": 581
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/type-checker-soundness-regressions.ms:17:12: type: Self cannot be constructed directly here; construct a concrete type or enum case instead\n    |\n 17 |     return Self(1)\n    |            ^\n<DIR>/type-checker-soundness-regressions.ms:25:12: type: expected List[Int], found List[T] (in the return value)\n    |\n 25 |     return xs\n    |            ^\n<DIR>/type-checker-soundness-regressions.ms:29:12: type: match requires an alternative, contract view, Int, String or Bool, found List[T]; match on a type with cases, or use if/else\n    |\n 29 |     return match xs {\n    |            ^\n<DIR>/type-checker-soundness-regressions.ms:35:14: type: expected Int, found fn() Int (in the initializer of 'x')\n    |\n 35 |     x Int := fn() Int {\n    |              ^\n<DIR>/type-checker-soundness-regressions.ms:38:10: type: Rock does not satisfy Named; give Rock the methods Named declares, or use a type that implements it\n    |\n 38 |     f := greet[Rock]\n    |          ^\n<DIR>/type-checker-soundness-regressions.ms:39:26: type: Rock does not satisfy Named; give Rock the methods Named declares, or use a type that implements it\n    |\n 39 |     g fn(Rock) String := greet\n    |                          ^\n<DIR>/type-checker-soundness-regressions.ms:41:9: type: expected Int, found String\n    |\n 41 |         \"hello\" => 10\n    |         ^\n<DIR>/type-checker-soundness-regressions.ms:45:23: type: expected Int, found String (in the initializer of 'n')\n    |\n 45 |     fn helper(n Int = \"hello\") Int {\n    |                       ^\n<DIR>/type-checker-soundness-regressions.ms:49:25: resolution: unknown binding n\n    |\n 49 |     fn self_ref(n Int = n) Int {\n    |                         ^\n9 errors; fix them and re-run\n"
+    }
+  }
+}

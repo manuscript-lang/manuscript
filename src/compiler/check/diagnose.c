@@ -93,6 +93,8 @@ static bool interface_assignable(const Body *body, MsTy actual, MsTy expected) {
 }
 static bool void_pointer_assignable(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *t = &body->program->types;
+  const MsTy a_opt = ms_ty_unwrap_nullable(t, actual), e_opt = ms_ty_unwrap_nullable(t, expected);
+  if (a_opt != MS_TY_NONE && e_opt != MS_TY_NONE) { actual = a_opt; expected = e_opt; }
   if (!body_is_raw_ptr(t, actual) || !body_is_raw_ptr(t, expected) ||
       (ms_ty_is(t, actual, MS_BUILTIN_ConstPtr) && ms_ty_is(t, expected, MS_BUILTIN_Ptr))) return false;
   return ms_ty_is(t, ms_ty_args(t, actual)[0], MS_BUILTIN_Void) ||
@@ -114,6 +116,30 @@ static bool reads_where_var_expected(const MsTyTable *t, MsTy actual, MsTy expec
   }
   return differs;
 }
+static bool assignable(const Body *body, MsTy actual, MsTy expected);
+
+static bool assignable_open(const Body *body, MsTy actual, MsTy expected) {
+  const MsTyTable *t = &body->program->types;
+  const MsTyRow *l = ms_ty_row(t, actual), *r = ms_ty_row(t, expected);
+  if ((l->kind == MS_TY_VARIABLE && body_has_foreign_variable(body, actual)) ||
+      (r->kind == MS_TY_VARIABLE && body_has_foreign_variable(body, expected))) return true;
+  if (l->kind != r->kind || l->id != r->id || l->arg_count != r->arg_count) return false;
+  if (l->kind == MS_TY_FUNCTION) {
+    if (l->param_count != r->param_count || l->result_ref != r->result_ref) return false;
+    if (!assignable(body, l->result, r->result)) return false;
+    const MsTyParam *a = ms_ty_params(t, actual), *e = ms_ty_params(t, expected);
+    for (size_t i = 0; i < l->param_count; i++) {
+      if (!assignable(body, a[i].ty, e[i].ty)) return false;
+    }
+    return true;
+  }
+  const MsTy *la = ms_ty_args(t, actual), *ra = ms_ty_args(t, expected);
+  for (size_t i = 0; i < l->arg_count; i++) {
+    if (!assignable(body, la[i], ra[i])) return false;
+  }
+  return l->arg_count > 0;
+}
+
 static bool assignable(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *t = &body->program->types;
   if (actual == expected || ms_ty_is(t, actual, MS_BUILTIN_Never) || ms_ty_has_invalid(t, actual) ||
@@ -121,7 +147,7 @@ static bool assignable(const Body *body, MsTy actual, MsTy expected) {
   const MsTy stored = ms_ty_unref(t, expected);
   if (stored != expected) return assignable(body, actual, stored);
   const MsTyRow *l = ms_ty_row(t, actual), *r = ms_ty_row(t, expected);
-  if ((l->open || r->open) && l->id == r->id && l->arg_count == r->arg_count) return true;
+  if ((l->open || r->open) && assignable_open(body, actual, expected)) return true;
   const MsTy inner = ms_ty_unwrap_nullable(t, expected);
   if (inner != MS_TY_NONE && (ms_ty_unwrap_nullable(t, inner) == MS_TY_NONE || ms_ty_is(t, actual, MS_BUILTIN_Nullable)) &&
       assignable(body, actual, inner)) return true;
@@ -227,11 +253,15 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
 
 MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, Context context) {
   const MsTy actual = body_expr(body, expr, expected); const MsTyTable *t = &body->program->types;
-  const bool closed = expr->kind == MS_E_LAMBDA && expected != MS_TY_NONE && actual != MS_TY_NONE &&
-                      ms_ty_kind(t, expected) == MS_TY_FUNCTION && ms_ty_kind(t, actual) == MS_TY_FUNCTION &&
-                      ms_ty_param_count(t, expected) == ms_ty_param_count(t, actual) &&
-                      !ms_ty_has_variable(t, expected) && !ms_ty_has_variable(t, actual) && expr->u.lambda.result != NULL;
-  if (expr->kind != MS_E_LAMBDA || closed) body_check_assignable(body, expr, actual, expected, context);
+  if (expr->kind == MS_E_LAMBDA && expected != MS_TY_NONE && actual != MS_TY_NONE) {
+    const MsTy opt = ms_ty_unwrap_nullable(t, expected);
+    const MsTy fn_exp = opt != MS_TY_NONE && ms_ty_kind(t, opt) == MS_TY_FUNCTION ? opt : expected;
+    if (ms_ty_kind(t, fn_exp) == MS_TY_FUNCTION &&
+        (ms_ty_param_count(t, fn_exp) != expr->u.lambda.params.len || body_has_foreign_variable(body, fn_exp))) {
+      return actual;
+    }
+  }
+  body_check_assignable(body, expr, actual, expected, context);
   return actual;
 }
 
@@ -421,7 +451,7 @@ static const char *binding_fix_edit(MsSpan s) {
 
 void body_report_unknown_binding(Body *body, MsPos pos, MsName name, bool allow_special) {
   MsCheckProgram *p = body->program; const MsSpan text = ms_check_span(p, name);
-  if (body->quiet || (allow_special && (binding_always_known(text) || (body->self_ty != MS_TY_NONE && ms_span_is_text(text, "Self")))) ||
+  if (body->quiet || (allow_special && binding_always_known(text)) ||
       ms_check_imported_from_missing(p, body->module, name)) return;
   for (size_t i = 0; i < p->diagnostics.len; i++)
     if (p->diagnostics.ptr[i].module == body->module && p->diagnostics.ptr[i].pos.offset == pos.offset && ms_check_is_resolution(p->diagnostics.ptr[i].phase)) return;

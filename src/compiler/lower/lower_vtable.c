@@ -37,6 +37,29 @@ static void release_moved_iface(MirBuilder *b, MirValue iface) {
   mir_b_jmp(b, done); mir_b_switch_to(b, done); mir_b_forget(b, iface);
 }
 
+static MirValue thunk_result_to_owned(Lower *cx, MirBuilder *b, MirValue res, MirTy target_ret, MirTy sig_ret) {
+  const MirTyData *sd = mir_ty_data(cx->module, target_ret), *dd = mir_ty_data(cx->module, sig_ret);
+  if (sd == NULL || dd == NULL || sd->kind != MK_ALTERNATIVE || dd->kind != MK_ALTERNATIVE || sd->is_opt || dd->is_opt) return res;
+  const MirAltDef *sa = &cx->module->alts.ptr[sd->id], *da = &cx->module->alts.ptr[dd->id];
+  if (sa->ncases < 2 || da->ncases < 2 || sa->cases[1].nfields != 1 || da->cases[1].nfields != 1) return res;
+  const LowerPick pk = lower_pick_begin(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, res), mir_b_iconst(b, 0)), sig_ret, MM_MOVE);
+  MirValue ok_res = MIR_NONE;
+  if (sa->cases[0].nfields == 1 && da->cases[0].nfields == 1) {
+    const MirTy ok_ty = sa->cases[0].fields[0].ty;
+    MirValue v = mir_b_alt_get(b, res, sd->id, 0, 0, ok_ty);
+    if ((sa->borrowed & 1u) != 0 && (da->borrowed & 1u) == 0 && mir_needs_drop(cx->module, ok_ty)) v = mir_b_clone(b, v, ok_ty);
+    mir_b_forget(b, res);
+    ok_res = mir_b_emit(b, MOP_AltNew, &v, 1, mir_imm_case(dd->id, 0), sig_ret);
+  } else {
+    mir_b_forget(b, res);
+    ok_res = mir_b_emit(b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), sig_ret);
+  }
+  lower_pick_else(b, &pk, ok_res);
+  const MirValue err = mir_b_alt_get(b, res, sd->id, 1, 0, sa->cases[1].fields[0].ty);
+  mir_b_forget(b, res);
+  return lower_pick_end(b, &pk, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), sig_ret));
+}
+
 static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName name, bool changes_recv, const MirMethodSig *sig, uint32_t own) {
   const MirFunc target = cx->module->funcs.ptr[method];
   MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)target.nparams + 1);
@@ -45,22 +68,33 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) {
     if (sig->params[i - 1] != params[i].ty && mir_ty_data(cx->module, sig->params[i - 1])->kind == MK_IFACE) params[i].ty = sig->params[i - 1];
   }
-  MirBuilder b; mir_b_init(&b, cx->module, name, params, target.nparams, target.ret);
+  MirBuilder b; mir_b_init(&b, cx->module, name, params, target.nparams, sig->ret);
   b.func.kind = MFK_METHOD; b.func.ret_borrowed = sig->ret_borrowed && target.ret_borrowed; b.func.linkage = ML_INTERNAL;
   MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE}, wrapped[LOWER_THUNK_PARAMS]; bool moved[LOWER_THUNK_PARAMS] = {0};
   mir_b_params(&b, args, target.nparams);
   const MirValue block = args[0];
-  const bool by_addr = changes_recv || (target.ret == MIR_PTR && sig->ret == MIR_PTR && target.params[0].ty == MIR_PTR);
+  const bool by_addr = changes_recv || target.params[0].ty == MIR_PTR;
   const bool takes_recv = !by_addr && target.params[0].mode == MM_MOVE;
   for (uint32_t i = 0; i < LOWER_THUNK_PARAMS; i++) wrapped[i] = MIR_NONE;
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) {
     if (params[i].ty != target.params[i].ty) { wrapped[i] = args[i]; moved[i] = target.params[i].mode == MM_MOVE; }
   }
   const IfaceMismatch owned = {moved, target.nparams, takes_recv ? block : MIR_NONE, data_ty};
-  for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (wrapped[i] != MIR_NONE) require_same_iface(&b, args, i, own, target.ret, &owned);
+  for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (wrapped[i] != MIR_NONE) require_same_iface(&b, args, i, own, sig->ret, &owned);
   if (!by_addr) args[0] = mir_b_load_or_take(&b, args[0], data_ty, takes_recv);
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (wrapped[i] != MIR_NONE) unwrap_iface_self(&b, args, i, target.params[i].ty, moved[i]);
-  const MirValue res = mir_b_call(&b, method, args, target.nparams);
+  MirValue res = mir_b_call(&b, method, args, target.nparams);
+  if (res != MIR_NONE && target.ret != sig->ret) {
+    if (target.ret == MIR_PTR && sig->ret != MIR_PTR) {
+      res = mir_b_load(&b, res, sig->ret);
+      if (!b.func.ret_borrowed && mir_needs_drop(cx->module, sig->ret)) res = mir_b_clone(&b, res, sig->ret);
+    } else if (lower_result_def(cx->module, target.ret, NULL) && lower_result_def(cx->module, sig->ret, NULL)) {
+      res = thunk_result_to_owned(cx, &b, res, target.ret, sig->ret);
+    }
+  } else if (res != MIR_NONE && (target.ret_borrowed || (target.ret_view && lower_is_iface_or_opt(cx->module, sig->ret))) &&
+             !b.func.ret_borrowed && mir_needs_drop(cx->module, sig->ret)) {
+    res = mir_b_clone(&b, res, sig->ret);
+  }
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (moved[i]) release_moved_iface(&b, wrapped[i]);
   if (takes_recv) mir_b_free(&b, block);
   mir_b_ret(&b, res);

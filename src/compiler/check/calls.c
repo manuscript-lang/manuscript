@@ -130,6 +130,42 @@ static MsTy call_signature(Body *body, const MsExpr *callee, MsTy ty, bool *c_fn
   return sig;
 }
 
+static bool set_constructor_target(Body *body, MsTy self_ty, Target *t) {
+  MsTyTable *types = &body->program->types;
+  const MsTyVariable *var = ms_ty_kind(types, self_ty) == MS_TY_VARIABLE ? ms_ty_variable(types, self_ty) : NULL;
+  for (size_t at = 0; var != NULL && at < var->bounds.len; at++) {
+    const MsTy set = var->bounds.ptr[at];
+    if (!ms_ty_is(types, set, MS_BUILTIN_TypeSet) || ms_ty_arg_count(types, set) == 0) continue;
+    const MsDef *first = NULL;
+    bool all_match = true;
+    for (uint32_t m = 0; m < ms_ty_arg_count(types, set) && all_match; m++) {
+      const MsTy member = ms_ty_args(types, set)[m];
+      const MsDef *def = ms_ty_kind(types, member) == MS_TY_TYPE && ms_ty_builtin(types, member) == MS_BUILTIN_NONE
+                             ? body_def(body, member)
+                             : NULL;
+      if (def == NULL) { all_match = false; break; }
+      if (m == 0) { first = def; continue; }
+      if (def->fields.len != first->fields.len) { all_match = false; break; }
+      for (size_t f = 0; f < first->fields.len; f++) {
+        if (def->fields.ptr[f].name != first->fields.ptr[f].name || def->fields.ptr[f].ty != first->fields.ptr[f].ty) {
+          all_match = false;
+          break;
+        }
+      }
+    }
+    if (all_match && first != NULL) {
+      constructor_target(body, t, self_ty, &first->fields);
+      const MsSymbol *sym = first->symbol != 0 ? &body->program->symbols.ptr[first->symbol] : NULL;
+      if (sym != NULL && sym->decl != NULL && sym->decl->kind == MS_D_TYPE) {
+        t->ast = &sym->decl->u.type.fields;
+        t->ast_module = sym->module;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 static bool name_target(Body *body, const MsExpr *callee, MsTy expected, Target *t) {
   const MsLocal *local = body_find_local(body, callee->u.sym);
   if (local != NULL) {
@@ -142,8 +178,16 @@ static bool name_target(Body *body, const MsExpr *callee, MsTy expected, Target 
   }
   const MsSymbol *sym = body_find_symbol(body, callee->u.sym);
   if (sym == NULL && body->resolver.self != MS_TY_NONE && ms_check_name_is(body->program, callee->u.sym, "Self")) {
+    if (set_constructor_target(body, body->resolver.self, t)) return true;
     const MsDef *home = body_def(body, body->resolver.self);
-    sym = home != NULL && ms_ty_kind(&body->program->types, body->resolver.self) == MS_TY_TYPE ? &body->program->symbols.ptr[home->symbol] : NULL;
+    sym = home != NULL && ms_ty_kind(&body->program->types, body->resolver.self) == MS_TY_TYPE &&
+                  ms_ty_builtin(&body->program->types, body->resolver.self) == MS_BUILTIN_NONE
+              ? &body->program->symbols.ptr[home->symbol]
+              : NULL;
+    if (sym == NULL) {
+      if (!body->quiet) body_reportf(body, callee->pos, MS_CHECK_TYPE, "Self cannot be constructed directly here; construct a concrete type or enum case instead");
+      return false;
+    }
   }
   if (sym != NULL) { body_set_ref(body, callee->id, body_symbol_ref(body, sym)); if (sym->kind == MS_SYMBOL_TYPE) body_check_c_construct(body, callee->pos, sym->ty); return symbol_target(body, sym, t); }
   MsTy owner = MS_TY_NONE; uint32_t index = 0;

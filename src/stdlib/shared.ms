@@ -29,7 +29,8 @@ import (
 // // cfg.get().length() is still 2; mine.get().length() is 3
 // ```
 export opaque type Shared[T Clonable] {
-	cell Ptr[UInt8]?
+	// ms: allow MSL143 points at the type-erased runtime shared cell for payload T
+	cell Ptr[Void]?
 }
 
 // Moves `value` into a new shared block with one owner.

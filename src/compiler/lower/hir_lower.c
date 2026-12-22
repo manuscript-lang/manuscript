@@ -121,6 +121,9 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
                                     ? mir_b_use_var(hl->b, hl->vars[p.root])
                                     : MIR_NONE;
       addr = hl_index_addr(hl, addr, cont_val, cur, pr.idx, &c_view, &cur);
+    } else if (pr.kind == HP_CONST_INDEX) {
+      const MirValue cont = addr != MIR_NONE ? mir_b_load(hl->b, addr, cur) : mir_b_use_var(hl->b, hl->vars[p.root]);
+      addr = hl_buf_slot(hl, cont, cur, mir_b_iconst(hl->b, (int64_t)pr.idx), &cur);
     }
   }
   if (out_ty != NULL) *out_ty = cur;
@@ -192,6 +195,9 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
         } else {
           val = hl_emit_indexed_at(hl, val, MIR_NONE, cur, pr.idx, &cur);
         }
+      } else if (pr.kind == HP_CONST_INDEX) {
+        const MirValue slot = hl_buf_slot(hl, val, cur, mir_b_iconst(hl->b, (int64_t)pr.idx), &cur);
+        val = mir_b_load(hl->b, slot, cur);
       }
     }
     if (out_ty != NULL) *out_ty = cur;
