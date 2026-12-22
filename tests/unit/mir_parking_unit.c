@@ -226,9 +226,78 @@ static void test_altmask_release_respects_skip_mask(void) {
   mir_module_free(&m);
 }
 
+static void test_clone_parking_preserves_shields(void) {
+  MirModule m;
+  mir_module_init(&m);
+
+  const uint32_t park_tid = mir_add_type(&m, mir_name(&m, ms_span_of_text("ParkClone")));
+  MirField *pf = MS_ARENA_NEW_ARRAY(&m.arena, MirField, 1);
+  pf[0] = (MirField){.name = mir_name(&m, ms_span_of_text("raw")), .ty = MIR_INT};
+  m.type_defs.ptr[park_tid].fields = pf;
+  m.type_defs.ptr[park_tid].nfields = 1;
+  const MirTy park_ty = mir_ty_type(&m, park_tid);
+  const uint32_t park_ext = mir_extern_get(&m, ms_span_of_text("rt_clone_park"), NULL, 0, MIR_VOID, false, MR_NONE);
+  const MirParam cp = {park_ty, MM_BORROW};
+  MirBuilder cb;
+  MirValue cv;
+  mir_b_init(&cb, &m, mir_name(&m, ms_span_of_text("ParkClone.clone")), &cp, 1, park_ty);
+  mir_b_params(&cb, &cv, 1);
+  (void)mir_b_call_rt(&cb, park_ext, NULL, 0);
+  mir_b_ret(&cb, cv);
+  uint32_t clone_fn = MIR_NONE;
+  CHECK(mir_b_finish(&cb, &clone_fn));
+  m.type_defs.ptr[park_tid].clone_fn1 = clone_fn + 1;
+
+  const uint32_t leaf_tid = mir_add_type(&m, mir_name(&m, ms_span_of_text("LeafClone")));
+  MirField *lf = MS_ARENA_NEW_ARRAY(&m.arena, MirField, 1);
+  lf[0] = (MirField){.name = mir_name(&m, ms_span_of_text("raw")), .ty = MIR_INT};
+  m.type_defs.ptr[leaf_tid].fields = lf;
+  m.type_defs.ptr[leaf_tid].nfields = 1;
+  const MirTy leaf_ty = mir_ty_type(&m, leaf_tid);
+
+  const uint32_t iid = mir_add_iface(&m, mir_name(&m, ms_span_of_text("AnyIface")));
+  const MirTy iface_ty = mir_ty_iface(&m, iid);
+
+  MirBuilder b1;
+  MirValue v1;
+  mir_b_init(&b1, &m, mir_name(&m, ms_span_of_text("do_clone_park")), &cp, 1, park_ty);
+  mir_b_params(&b1, &v1, 1);
+  mir_b_ret(&b1, mir_b_clone(&b1, v1, park_ty));
+  uint32_t fn_park = MIR_NONE;
+  CHECK(mir_b_finish(&b1, &fn_park));
+
+  const MirParam ip = {iface_ty, MM_BORROW};
+  MirBuilder b2;
+  MirValue v2;
+  mir_b_init(&b2, &m, mir_name(&m, ms_span_of_text("do_clone_iface")), &ip, 1, iface_ty);
+  mir_b_params(&b2, &v2, 1);
+  mir_b_ret(&b2, mir_b_clone(&b2, v2, iface_ty));
+  uint32_t fn_iface = MIR_NONE;
+  CHECK(mir_b_finish(&b2, &fn_iface));
+
+  const MirParam lp = {leaf_ty, MM_BORROW};
+  MirBuilder b3;
+  MirValue v3;
+  mir_b_init(&b3, &m, mir_name(&m, ms_span_of_text("do_clone_leaf")), &lp, 1, leaf_ty);
+  mir_b_params(&b3, &v3, 1);
+  mir_b_ret(&b3, mir_b_clone(&b3, v3, leaf_ty));
+  uint32_t fn_leaf = MIR_NONE;
+  CHECK(mir_b_finish(&b3, &fn_leaf));
+  CHECK(verifies(&m));
+
+  MsArena arena = ms_arena_new();
+  const bool *parks = mir_parking_funcs(&arena, &m);
+  CHECK(parks[fn_park]);
+  CHECK(parks[fn_iface]);
+  CHECK(!parks[fn_leaf]);
+  ms_arena_free(&arena);
+  mir_module_free(&m);
+}
+
 int main(void) {
   test_drop_parking_preserves_shields();
   test_typemask_release_respects_skip_mask();
   test_altmask_release_respects_skip_mask();
+  test_clone_parking_preserves_shields();
   return failures == 0 ? 0 : 1;
 }

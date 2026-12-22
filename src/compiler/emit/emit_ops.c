@@ -319,7 +319,6 @@ bool emit_memory_inst(EmitCx *cx, const MirInst *inst, bool *handled) {
       return true;
     }
     emit_register_name(base, sizeof base, "po", inst->res);
-    ms_strbuild_printf(cx->out, "  %s = alloca [%u x i8], align 8\n", base, mir_type_mem(cx->layouts, emit_value_type(cx, value)).size);
     emit_define_leaf(cx, inst->res, 0, MIR_LEAF_PTR, ms_span_of_text(base));
     MirValue pair[2] = {inst->res, value};
     MirInst store = *inst;

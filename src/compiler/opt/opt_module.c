@@ -684,6 +684,7 @@ bool opt_bytetake(MirModule *m) {
           const MirTerm *tm = &f->blocks.ptr[stack[--top]].term;
           for (uint32_t k = 0; k < mir_term_ntargets(tm); k++) { const MirBlock to = mir_term_target_const(tm, k)->block; if (!reached[to]) { reached[to] = true; stack[top++] = to; } }
         }
+        if (reached[b]) ok = false;
         const uint32_t first = ndrops;
         for (uint32_t pb = 0; pb < f->blocks.len && ok; pb++) {
           const MirInstList *list = &f->blocks.ptr[pb].insts;
@@ -691,13 +692,16 @@ bool opt_bytetake(MirModule *m) {
             const MirInst *use = &list->ptr[pi];
             if (!opt_inst_uses(use, v) || (pb == b && pi == i)) continue;
             const bool later = reached[pb] || (pb == b && pi > i);
-            if (mir_drop_plain(use) || (mir_drop_cond(use) && use->args[1] == v)) {
+            if (mir_drop_plain(use)) {
               if (later) { ok = pb == b ? pi > i : mir_tree_dominates(&tree, b, pb); drops[ndrops++] = (DropAt){pb, pi}; }
-            } else ok = !later && (use->res == MIR_NONE || mir_is_scalar(m, f->values.ptr[use->res]));
+            } else {
+              ok = !later && use->res != MIR_NONE && mir_is_scalar(m, f->values.ptr[use->res]) &&
+                   use->op != MOP_PtrOf && use->op != MOP_PtrField && use->op != MOP_PtrAdd;
+            }
           }
           ok &= !opt_term_uses(&f->blocks.ptr[pb].term, v);
         }
-        if (!ok) { ndrops = first; continue; }
+        if (!ok || ndrops == first) { ndrops = first; continue; }
         sites[count++] = (TakeSite){b, i, call->imm.a, first, ndrops - first};
       }
     }

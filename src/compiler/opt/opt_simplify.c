@@ -469,30 +469,44 @@ static bool sm_shields(const MirModule *m, MirFunc *f) {
   return changed;
 }
 
-static bool *sm_non_private_slots(MsArena *arena, const MirFunc *f) {
-  bool *np = MS_ARENA_NEW_ARRAY(arena, bool, f->values.len + 1);
+static void sm_slot_info(MsArena *arena, const MirFunc *f, bool **is_slot_out, bool **non_private_out, bool **multi_block_out) {
+  const size_t nv = f->values.len + 1;
+  bool *is_slot = MS_ARENA_NEW_ARRAY(arena, bool, nv);
+  bool *np = MS_ARENA_NEW_ARRAY(arena, bool, nv);
+  bool *multi = MS_ARENA_NEW_ARRAY(arena, bool, nv);
+  uint32_t *home = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, nv);
+  for (size_t v = 0; v < nv; v++) home[v] = MIR_NONE;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t k = 0; k < b->insts.len; k++) {
       const MirInst *i = &b->insts.ptr[k];
-      for (uint32_t a = 0; a < i->nargs; a++) if (!((mir_store_is_put(i) || mir_load_is_take(i)) && a == 0)) np[i->args[a]] = true;
+      if (i->op == MOP_Slot && i->res != MIR_NONE) is_slot[i->res] = true;
+      for (uint32_t a = 0; a < i->nargs; a++) {
+        const MirValue v = i->args[a];
+        if (!((mir_store_is_put(i) || mir_load_is_take(i)) && a == 0)) np[v] = true;
+        if (home[v] == MIR_NONE) home[v] = bi;
+        else if (home[v] != bi) multi[v] = true;
+      }
     }
     opt_mark_term_values(&b->term, np);
+    opt_mark_term_values(&b->term, multi);
   }
-  return np;
+  *is_slot_out = is_slot; *non_private_out = np; *multi_block_out = multi;
 }
 
 static bool sm_put_takes(MirFunc *f) {
   MsArena arena = ms_arena_new();
   OptSubst subst = opt_subst_new(&arena, (uint32_t)f->values.len);
   bool **dead = opt_dead_flags(&arena, f), any = false;
-  const bool *non_private = NULL;
+  bool *is_slot = NULL, *non_private = NULL, *multi_block = NULL;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     for (uint32_t pi = 0; pi < b->insts.len; pi++) {
       const MirInst *put = &b->insts.ptr[pi];
       if (!mir_store_is_put(put)) continue;
+      if (is_slot == NULL) sm_slot_info(&arena, f, &is_slot, &non_private, &multi_block);
       const MirValue slot = put->args[0], v = put->args[1];
+      if (!is_slot[slot]) continue;
       for (uint32_t ti = pi + 1; ti < b->insts.len; ti++) {
         const MirInst *take = &b->insts.ptr[ti];
         if (mir_load_is_take(take) && take->args[0] == slot) {
@@ -500,10 +514,8 @@ static bool sm_put_takes(MirFunc *f) {
           break;
         }
         if (opt_inst_uses(take, slot)) break;
-        if (mir_inst_effects(take) != 0) {
-          if (non_private == NULL) non_private = sm_non_private_slots(&arena, f);
-          if (non_private[slot]) break;
-        }
+        const uint32_t eff = mir_inst_effects(take);
+        if (eff != 0 && (non_private[slot] || ((eff & MIR_E_FAULTS) != 0 && multi_block[slot]))) break;
       }
     }
   }

@@ -72,6 +72,9 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
     } else if (mir_call_ind(inst) && count > 0) {
       const MirTyData *d = mir_ty_data(module, mir_value_ty(func, inst->args[0]));
       owned = d->kind == MK_FN ? d->owned : 0;
+      if (d->kind == MK_FN && mir_ty_data(module, d->elem)->kind == MK_ARRAY &&
+          (inst->res == MIR_NONE || mir_value_ty(func, inst->res) == MIR_VOID))
+        owned <<= 1;
     }
     fill_modes(out, count, MM_BORROW);
     if (count > 0 && consumes) out[0] = MM_MOVE;
