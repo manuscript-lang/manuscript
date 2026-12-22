@@ -5,7 +5,6 @@
 /* ---- copy / clone elimination ---- */
 
 typedef struct CpePos { uint32_t block, index; } CpePos;
-typedef struct CpeBorrows { uint32_t *start; MirValue *list; } CpeBorrows;
 typedef struct CpeTaken { uint32_t get, copy, field; } CpeTaken;
 
 static bool cpe_first_after(const MirBlockData *b, MirValue v, uint32_t from, MirOp op, uint32_t *out) {
@@ -20,22 +19,44 @@ static bool cpe_any_after(const MirBlockData *b, MirValue v, uint32_t from) {
   return false;
 }
 
-static CpeBorrows cpe_borrows_of(MsArena *arena, const MirModule *m, const MirFunc *f) {
-  CpeBorrows br = {MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->values.len + 2), NULL};
+static bool opt_inst_borrows_inputs(const MirModule *m, const MirFunc *f, const MirInst *inst) {
+  if (inst->res == MIR_NONE || inst->nargs == 0) return false;
+  MirMode mode = MM_BORROW;
+  const MirTy rty = mir_value_ty(f, inst->res);
+  if (rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR)) return true;
+  if (mir_result_mode(m, f, inst, &mode) && (mode == MM_BORROW || mir_result_views(m, f, inst))) return true;
+  if (inst->op == MOP_TypeNew && inst->imm.tag == MI_TYPE) {
+    const MirTypeDef *td = &m->type_defs.ptr[inst->imm.a];
+    for (uint32_t fi = 0; fi < td->nfields; fi++) if (td->fields[fi].borrowed) return true;
+  }
+  return inst->op == MOP_ClosureNew && inst->imm.tag == MI_FUNC && m->funcs.ptr[inst->imm.a].scoped;
+}
+
+OptBorrows opt_borrows_of(MsArena *arena, const MirModule *m, const MirFunc *f) {
+  OptBorrows br = {MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->values.len + 2), NULL};
   uint32_t *fill = NULL;
   for (uint32_t pass = 0; pass < 2; pass++) {
     for (uint32_t b = 0; b < f->blocks.len; b++) {
       const MirBlockData *blk = &f->blocks.ptr[b];
       for (uint32_t i = 0; i < blk->insts.len; i++) {
         const MirInst *inst = &blk->insts.ptr[i];
-        MirMode mode = MM_BORROW;
-        const MirTy rty = inst->res != MIR_NONE ? mir_value_ty(f, inst->res) : MIR_VOID;
-        const bool ptr_borrow = rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR);
-        const bool drop_borrow = mir_result_mode(m, f, inst, &mode) && (mode == MM_BORROW || mir_result_views(m, f, inst));
-        if (inst->res == MIR_NONE || inst->nargs == 0 || (!ptr_borrow && !drop_borrow)) continue;
+        if (inst->op == MOP_Store && inst->nargs >= 2) {
+          if (pass == 0) br.start[inst->args[1] + 1]++;
+          else br.list[fill[inst->args[1]]++] = inst->args[0];
+          continue;
+        }
+        if (!opt_inst_borrows_inputs(m, f, inst)) continue;
         for (uint32_t k = 0; k < inst->nargs; k++) {
           if (pass == 0) br.start[inst->args[k] + 1]++;
           else br.list[fill[inst->args[k]]++] = inst->res;
+        }
+      }
+      for (uint32_t t = 0; t < mir_term_ntargets(&blk->term); t++) {
+        const MirTarget *tg = mir_term_target_const(&blk->term, t);
+        const MirBlockData *dest = &f->blocks.ptr[tg->block];
+        for (uint32_t k = 0; k < tg->nargs && k < dest->params.len; k++) {
+          if (pass == 0) br.start[tg->args[k] + 1]++;
+          else br.list[fill[tg->args[k]]++] = dest->params.ptr[k].value;
         }
       }
     }
@@ -48,7 +69,7 @@ static CpeBorrows cpe_borrows_of(MsArena *arena, const MirModule *m, const MirFu
   return br;
 }
 
-static void cpe_hold(const CpeBorrows *br, MirValue v, uint32_t nvalues, bool *held, MirValue *stack) {
+void opt_borrow_hold(const OptBorrows *br, MirValue v, uint32_t nvalues, bool *held, MirValue *stack) {
   __builtin_memset(held, 0, sizeof(bool) * ((size_t)nvalues + 1));
   uint32_t top = 0;
   stack[top++] = v;
@@ -110,7 +131,10 @@ static bool cpe_drop_reaches_use(const MirFunc *f, MirValue root_v, MirValue clo
     const MirBlockData *blk = &f->blocks.ptr[b];
     for (uint32_t i = 0; i < blk->insts.len; i++) {
       const MirInst *inst = &blk->insts.ptr[i];
-      if (inst->op != MOP_Drop || inst->nargs == 0 || inst->args[0] != root_v) continue;
+      const bool drops_root =
+          (inst->op == MOP_Drop && inst->nargs > 0 && inst->args[inst->nargs > 1 ? 1u : 0u] == root_v) ||
+          (mir_release_is_mask(inst) && inst->nargs > 0 && inst->args[0] == root_v);
+      if (!drops_root) continue;
       for (uint32_t k = i + 1; k < blk->insts.len; k++) {
         const MirInst *later = &blk->insts.ptr[k];
         if (later->op != MOP_Drop && opt_inst_uses(later, clone_v)) return true;
@@ -167,9 +191,13 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
       const MirInst *inst = &blk->insts.ptr[i];
       mir_arg_modes(m, f, inst, modes);
       for (uint32_t k = 0; k < inst->nargs; k++) {
-        if (imm_local[inst->args[k]] &&
+        const MirValue a = inst->args[k];
+        if (imm_local[a] &&
             ((modes[k] != MM_BORROW && !mir_drop_plain(inst)) || inst->op == MOP_PtrOf || mir_drop_cond(inst))) {
-          imm_local[inst->args[k]] = false;
+          imm_local[a] = false;
+        }
+        if (root[a] == CPE_PERM && (modes[k] != MM_BORROW || inst->op == MOP_Drop || inst->op == MOP_Release)) {
+          root[a] = MIR_NONE;
         }
       }
     }
@@ -231,7 +259,7 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
   return changed;
 }
 
-typedef struct CpeFlow { MirBits owned; bool *tainted; uint32_t *home; CpeBorrows borrows; MirPreds preds; } CpeFlow;
+typedef struct CpeFlow { MirBits owned; bool *tainted; uint32_t *home; OptBorrows borrows; MirPreds preds; } CpeFlow;
 
 static bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint32_t bc, uint32_t i, MirValue v,
                       const bool *held, bool *seen, CpePos *work, uint32_t *visited, uint32_t *nvisited,
@@ -244,7 +272,7 @@ static bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint3
     int scan = 0; uint32_t drop_at = 0;
     for (uint32_t k = w.index; k < blk->insts.len; k++) {
       const MirInst *n = &blk->insts.ptr[k];
-      if (n->op == MOP_Drop && n->args[0] == v) { drop_at = k; scan = 1; break; }
+      if (mir_drop_plain(n) && n->args[0] == v) { drop_at = k; scan = 1; break; }
       for (uint32_t a = 0; a < n->nargs; a++) if (held[n->args[a]]) { scan = 2; break; }
       if (scan != 0) break;
     }
@@ -267,7 +295,7 @@ static bool cpe_paths(MsArena *arena, const MirFunc *f, const CpeFlow *fl, uint3
 
 static bool cpe_move_across(MsArena *arena, const MirModule *m, MirFunc *f) {
   const CpeFlow fl = {mir_owned_values(arena, m, f, true), cpe_view_tainted(arena, m, f), opt_def_blocks(arena, f),
-                      cpe_borrows_of(arena, m, f), mir_preds(arena, f)};
+                      opt_borrows_of(arena, m, f), mir_preds(arena, f)};
   const size_t nv = (size_t)f->values.len + 1;
   bool *touched = MS_ARENA_NEW_ARRAY(arena, bool, nv), *held = MS_ARENA_NEW_ARRAY(arena, bool, nv);
   OptSubst rename = opt_subst_new(arena, (uint32_t)nv);
@@ -282,7 +310,7 @@ static bool cpe_move_across(MsArena *arena, const MirModule *m, MirFunc *f) {
       if (inst->op != MOP_Clone || inst->res == MIR_NONE) continue;
       const MirValue c = inst->res, v = inst->args[0];
       if (!mir_bits_test(&fl.owned, v) || fl.tainted[v] || touched[v] || touched[c]) continue;
-      cpe_hold(&fl.borrows, v, (uint32_t)f->values.len, held, stack);
+      opt_borrow_hold(&fl.borrows, v, (uint32_t)f->values.len, held, stack);
       uint32_t nvisited = 0, ndrops = 0, cdrops = 0; CpePos *drops = NULL;
       bool ok = cpe_paths(arena, f, &fl, bc, i, v, held, seen, work, visited, &nvisited, &drops, &ndrops, &cdrops) && ndrops != 0;
       for (uint32_t vi = 0; ok && vi < nvisited; vi++)
@@ -301,12 +329,25 @@ static bool cpe_move_across(MsArena *arena, const MirModule *m, MirFunc *f) {
   return true;
 }
 
+static bool cpe_term_uses_held(const MirTerm *term, const bool *held) {
+  if (opt_term_has_val(term) && held[term->value]) return true;
+  for (uint32_t t = 0; t < mir_term_ntargets(term); t++) {
+    const MirTarget *tg = mir_term_target_const(term, t);
+    for (uint32_t k = 0; k < tg->nargs; k++) if (held[tg->args[k]]) return true;
+  }
+  return false;
+}
+
 static bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f) {
   if (!opt_func_has_op(f, MOP_AltGet)) return false;
   const bool *tainted = cpe_view_tainted(arena, m, f);
   const uint32_t *uses = mir_use_counts(arena, f);
-  bool *nd = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->values.len + 1);
+  const size_t nv = (size_t)f->values.len + 1;
+  bool *nd = MS_ARENA_NEW_ARRAY(arena, bool, nv);
   for (uint32_t v = 0; v < f->values.len; v++) nd[v] = mir_needs_drop(m, f->values.ptr[v]);
+  const OptBorrows borrows = opt_borrows_of(arena, m, f);
+  bool *held = MS_ARENA_NEW_ARRAY(arena, bool, nv);
+  MirValue *stack = MS_ARENA_NEW_ARRAY(arena, MirValue, nv + borrows.start[f->values.len + 1] + 1);
   bool changed = false;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     MirBlockData *b = &f->blocks.ptr[bi];
@@ -318,7 +359,9 @@ static bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f) {
         if (get->op != MOP_AltGet || mir_alt_is_tag(get) || mir_alt_is_take(get) || get->res == MIR_NONE) continue;
         const MirValue p = get->res, v = get->args[0];
         uint32_t ci = 0, di = 0;
-        if (uses[p] != 1 || !nd[p] || tainted[v] || !cpe_first_after(b, p, gi, MOP_Clone, &ci) || !cpe_first_after(b, v, ci, MOP_Drop, &di)) continue;
+        if (uses[p] != 1 || !nd[p] || tainted[v] || !cpe_first_after(b, p, gi, MOP_Clone, &ci) ||
+            !cpe_first_after(b, v, ci, MOP_Drop, &di) || !mir_drop_plain(&b->insts.ptr[di]) ||
+            b->insts.ptr[di].args[0] != v) continue;
         OptIdList hoist = {0}; bool ok = true;
         for (uint32_t k = gi + 1; k < b->insts.len && ok; k++) {
           if (!opt_inst_uses(&b->insts.ptr[k], v)) continue;
@@ -327,6 +370,18 @@ static bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f) {
           const MirInst *n = &b->insts.ptr[k];
           if (n->op == MOP_AltGet && !mir_alt_is_tag(n) && !mir_alt_is_take(n) && n->res != MIR_NONE && !nd[n->res]) opt_id_push(arena, &hoist, k);
           else ok = false;
+        }
+        if (!ok) continue;
+        opt_borrow_hold(&borrows, v, (uint32_t)f->values.len, held, stack);
+        held[p] = false;
+        if (cpe_term_uses_held(&b->term, held)) ok = false;
+        for (uint32_t k = ci + 1; k < b->insts.len && ok; k++) {
+          if (k == di) continue;
+          bool hoisted = false;
+          for (uint32_t h = 0; h < hoist.n; h++) hoisted |= hoist.v[h] == k;
+          if (hoisted) continue;
+          const MirInst *n = &b->insts.ptr[k];
+          for (uint32_t a = 0; a < n->nargs; a++) if (held[n->args[a]]) { ok = false; break; }
         }
         if (!ok) continue;
         const MirImm get_imm = get->imm;
