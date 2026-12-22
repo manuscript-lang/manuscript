@@ -39,6 +39,7 @@ void ms_cancel_set_task(uint8_t value);
 void ms_unwind_refresh_cancel(MsUnwind *u) MS_NONNULL;
 uint8_t ms_cancel_flag(void);
 void ms_cancel_deliver(void);
+void ms_fault_deliver(void);
 bool ms_unwinding_take(void);
 bool ms_unwinding(void);
 uint64_t ms_started_next(void);

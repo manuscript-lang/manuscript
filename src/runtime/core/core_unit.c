@@ -6,6 +6,8 @@
 #include "runtime/core/frames.h"
 #include "runtime/core/isolate.h"
 #include "runtime/core/scheduler.h"
+#include "runtime/core/promise.h"
+#include "runtime/core/unwind.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/alloc.h"
 #include "runtime/sys/sys.h"
@@ -370,6 +372,64 @@ static void test_stack_low_underflow(void) {
   task->unwind.hdr.limit = saved;
 }
 
+static void guard_post_fault(void *unused) {
+  (void)unused;
+  ms_fault_post_text(MS_FAULT_KIND_FAULT, "inner fault");
+}
+
+static void guard_noop(void *unused) { (void)unused; }
+
+static void test_fault_inside_shield_and_nested_guard(void) {
+  MsTask *const task = ms_task_running();
+  ms_shield_enter();
+  /* Even if a racing stop raised hdr.cancel while entering the shield, ms_cancel_flag() must read 0. */
+  atomic_store_explicit(&task->unwind.hdr.cancel, 1, memory_order_relaxed);
+  CHECK(ms_cancel_flag() == 0);
+  atomic_store_explicit(&task->unwind.hdr.cancel, 0, memory_order_relaxed);
+
+  /* Faults posted inside a shield must still set unwinding and be caught by ms_guard_call. */
+  MsFaultText msg = {0};
+  const MsGuardStatus st = ms_guard_call(guard_post_fault, NULL, &msg);
+  CHECK(st == MS_GUARD_FAULT);
+  CHECK(msg.detail != NULL);
+  ms_fault_text_release(&msg);
+
+  /* Nested ms_guard_call must preserve outer pending fault and held_unwinding across both ok and faulted inner calls. */
+  task->unwind.held_unwinding = true;
+  MsFaultText outer_msg = {0};
+  CHECK(ms_guard_call(guard_post_fault, NULL, &outer_msg) == MS_GUARD_FAULT);
+  task->unwind.pending = outer_msg;
+  CHECK(ms_guard_call(guard_noop, NULL, NULL) == MS_GUARD_OK);
+  CHECK(task->unwind.pending.detail == outer_msg.detail && task->unwind.held_unwinding);
+  MsFaultText inner_msg = {0};
+  CHECK(ms_guard_call(guard_post_fault, NULL, &inner_msg) == MS_GUARD_FAULT);
+  CHECK(inner_msg.detail != NULL && inner_msg.detail != outer_msg.detail);
+  ms_fault_text_release(&inner_msg);
+  CHECK(task->unwind.pending.detail == outer_msg.detail && task->unwind.held_unwinding);
+  ms_fault_text_release(&task->unwind.pending);
+  task->unwind.held_unwinding = false;
+  ms_shield_exit();
+}
+
+static int dummy_closure_drops = 0;
+static void dummy_closure_drop(MsObj *obj) {
+  (void)obj;
+  dummy_closure_drops++;
+}
+
+static void test_promise_end_cancels_deferred(void) {
+  MsObj obj = {.drop = dummy_closure_drop};
+  dummy_closure_drops = 0;
+  const MsPromise id = ms_promise_defer(&obj);
+  CHECK(id != 0);
+  CHECK(!ms_promise_done(id));
+  CHECK(!ms_promise_end(id));
+  CHECK(dummy_closure_drops == 1);
+  CHECK(ms_promise_done(id));
+  CHECK(ms_promise_wait(id, 0) == MS_PROMISE_CANCELLED);
+  ms_promise_drop(id);
+}
+
 static void test_deadline_and_stop_remote(void) {
   const int64_t sat = ms_sched_deadline_after(INT64_MAX);
   CHECK(sat == INT64_MAX);
@@ -387,6 +447,8 @@ int main(void) {
   test_wake_skips_looker();
   test_isolate_unregister_waits_for_wake();
   test_stack_low_underflow();
+  test_fault_inside_shield_and_nested_guard();
+  test_promise_end_cancels_deferred();
   test_deadline_and_stop_remote();
   test_frames();
   test_frames_set();

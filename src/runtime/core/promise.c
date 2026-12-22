@@ -413,15 +413,16 @@ MsPromise ms_promise_start_spread(MsObj *closure, const MsString *site) {
 static inline MS_ALWAYS_INLINE bool prm_claim_row(size_t row, MsPromise id) {
   MsPromiseCell *const cell = promise_at(row);
   const bool single = (meta_flags(cell_meta_relaxed(cell)) & FLAG_REMOTE_WAKE) == 0;
-  cell_clear_flags(cell, FLAG_QUEUED);
   const bool ours = single ? ms_queue_remove_local(ms_sched()->isolate, (uint64_t)id, cell->queue_sequence)
                            : ms_queue_remove(ms_sched()->isolate, (uint64_t)id, cell->queue_sequence);
-  if (cell->creator != 0 && ours) {
-    prm_unlink_started(row, cell->creator);
-    cell->creator = 0;
-  }
-  if (!ours) {
-    (void)cell_update_flags(cell, promise_id_gen(id), FLAG_REMOTE, FLAG_DEFERRED, memory_order_acq_rel);
+  if (ours) {
+    cell_clear_flags(cell, FLAG_QUEUED);
+    if (cell->creator != 0) {
+      prm_unlink_started(row, cell->creator);
+      cell->creator = 0;
+    }
+  } else {
+    (void)cell_update_flags(cell, promise_id_gen(id), FLAG_REMOTE, FLAG_QUEUED | FLAG_DEFERRED, memory_order_acq_rel);
     cell->closure = NULL;
   }
   return ours;
