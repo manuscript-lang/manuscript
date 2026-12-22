@@ -138,9 +138,11 @@ static int build_and_run(MsArena *arena, const MsInvocation *invocation, MsCheck
     ms_progress_end();
     return print_compile_failure(&context, checked);
   }
-  const MsString temp = ms_temp_dir();
+  MsString temp = ms_temp_dir();
   MsString directory = ms_string_empty();
-  if (!ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text("manuscript-run-"), &directory)) {
+  const bool made = ms_dir_make_temp(ms_string_span(&temp), ms_span_of_text("manuscript-run-"), &directory);
+  ms_string_release(&temp);
+  if (!made) {
     ms_progress_end();
     return report_error(&context, "execution", ms_span_of_text("cannot create a temporary directory"));
   }

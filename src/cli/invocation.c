@@ -358,6 +358,7 @@ static int expand_workspaces(MsArena *arena, MsInvocation *invocation) {
       const MsSpan msg = ms_project_error_text(arena, &error);
       (void)fprintf(stderr, "ms %.*s: %.*s\n", (int)invocation->command.len, (const char *)invocation->command.ptr,
                     (int)msg.len, (const char *)msg.ptr);
+      ms_span_list_free(&members);
       ms_span_list_free(&targets);
       return STATUS_FAILED;
     }

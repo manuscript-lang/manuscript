@@ -315,6 +315,10 @@ static int test_targets(MsArena *arena, const MsInvocation *invocation) {
     const MsSpanList more = {.ptr = targets->ptr + 1, .len = targets->len - 1};
     return test_input(arena, invocation, targets->ptr[0], &more);
   }
+  const bool batch = members && test_capturing();
+  if (batch) {
+    test_document_batch_begin();
+  }
   int status = 0;
   for (size_t i = 0; i < targets->len; i++) {
     if (members) {
@@ -322,6 +326,9 @@ static int test_targets(MsArena *arena, const MsInvocation *invocation) {
     }
     const int result = test_input(arena, invocation, targets->ptr[i], NULL);
     status = result > status ? result : status;
+  }
+  if (batch) {
+    test_document_batch_end();
   }
   return status;
 }

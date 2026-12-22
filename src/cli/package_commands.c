@@ -140,43 +140,57 @@ static void print_copies(Install *in, const MsResolved *resolved) {
   }
 }
 
+MS_LIST_DEFINE(ManifestList, manifest_list, MsManifest *)
+
 /* The roots of a manifest: itself, or every member of the workspace that holds it. Sets `*lock_root`. */
-static bool read_roots(Install *in, MsSpan manifest, RootList *roots, MsSpan *lock_root, MsSpan *error) {
+static bool read_roots(Install *in, MsSpan manifest, RootList *roots, ManifestList *owned, MsSpan *lock_root,
+                       MsSpan *error) {
   MsArena *arena = in->arena;
   MsManifest *project = MS_ARENA_NEW(arena, MsManifest);
   MsProjectError problem = {0};
   if (!ms_manifest_read(arena, manifest, project, &problem)) {
+    ms_manifest_free(project);
     *error = ms_project_error_text(arena, &problem);
     return false;
   }
   MsWorkspace workspace = {0};
   bool found = false;
   if (!ms_workspace_find(arena, manifest, &workspace, &found, &problem)) {
+    ms_manifest_free(project);
+    ms_workspace_free(&workspace);
     *error = ms_project_error_text(arena, &problem);
     return false;
   }
   if (!found) {
+    ms_workspace_free(&workspace);
     *lock_root = project->root;
+    manifest_list_push(owned, project);
     root_list_push(roots, (MsRoot){.name = ms_span_of_text("the project"), .manifest = project});
     return true;
   }
+  ms_manifest_free(project);
   *lock_root = workspace.root;
   for (size_t i = 0; i < workspace.members.len; i++) {
     MsManifest *member = MS_ARENA_NEW(arena, MsManifest);
     if (!ms_manifest_read(arena, ms_workspace_manifest(arena, &workspace.members.ptr[i]), member, &problem)) {
+      ms_manifest_free(member);
+      ms_workspace_free(&workspace);
       *error = ms_project_error_text(arena, &problem);
       return false;
     }
+    manifest_list_push(owned, member);
     root_list_push(roots, (MsRoot){.name = workspace.members.ptr[i].name, .manifest = member});
   }
+  ms_workspace_free(&workspace);
   return true;
 }
 
 static bool install_manifest(Install *in, MsSpan manifest, const SpanList *update, MsSpan *error) {
   RootList roots = {0};
+  ManifestList owned = {0};
   MsSpan lock_root = {0};
   MsLockList old = {0};
-  bool ok = read_roots(in, manifest, &roots, &lock_root, error) && ms_lock_read(in->arena, lock_root, &old, error);
+  bool ok = read_roots(in, manifest, &roots, &owned, &lock_root, error) && ms_lock_read(in->arena, lock_root, &old, error);
   if (ok && !in->opened) {
     ok = ms_git_remote_open(&in->remote, in->arena, error);
     in->opened = ok;
@@ -190,6 +204,10 @@ static bool install_manifest(Install *in, MsSpan manifest, const SpanList *updat
   if (ok) {
     print_copies(in, &in->resolved);
   }
+  for (size_t i = 0; i < owned.len; i++) {
+    ms_manifest_free(owned.ptr[i]);
+  }
+  manifest_list_free(&owned);
   root_list_free(&roots);
   ms_lock_list_free(&old);
   return ok;
@@ -261,7 +279,10 @@ static bool write_text(MsArena *arena, MsSpan path, MsSpan text, MsSpan *error) 
 static bool not_a_workspace_root(MsArena *arena, MsSpan manifest, const char *command, MsSpan *error) {
   MsManifest project = {0};
   MsProjectError problem = {0};
-  if (ms_manifest_read(arena, manifest, &project, &problem) && project.is_workspace && project.name.len == 0) {
+  const bool loaded = ms_manifest_read(arena, manifest, &project, &problem);
+  const bool root_only = loaded && project.is_workspace && project.name.len == 0;
+  ms_manifest_free(&project);
+  if (root_only) {
     *error = ms_message_format(arena, "%S is a workspace root; run ms %s inside a member directory", manifest, command);
     return false;
   }

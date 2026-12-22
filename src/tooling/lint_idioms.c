@@ -615,6 +615,71 @@ static bool is_container_append(const Scan *scan, const MsStmt *stmt, MsName nam
   return false;
 }
 
+static bool expr_mentions(const MsExpr *expr, MsName name) {
+  if (expr == NULL || name == 0) {
+    return false;
+  }
+  MentionScan m = {.name = name};
+  const MsVisitor v = {.ctx = &m, .expr = check_mention_expr};
+  ms_walk_expr(&v, expr);
+  return m.found;
+}
+
+static bool pattern_affects_expr(const MsPattern *pat, const MsExpr *expr) {
+  if (pat == NULL) {
+    return false;
+  }
+  switch ((MsPatternKind)pat->kind) {
+  case MS_P_NAME: return expr_mentions(expr, pat->u.name);
+  case MS_P_LIST:
+    for (uint32_t i = 0; i < pat->u.list.len; i++) {
+      if (pattern_affects_expr(pat->u.list.ptr[i], expr)) {
+        return true;
+      }
+    }
+    return false;
+  case MS_P_TYPE:
+    for (uint32_t i = 0; i < pat->u.fields.len; i++) {
+      if (pattern_affects_expr(pat->u.fields.ptr[i].pattern, expr)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return false;
+}
+
+static bool stmt_affects_expr(const Scan *scan, const MsStmt *s, const MsExpr *expr) {
+  if (s->kind == MS_S_BIND) {
+    return pattern_affects_expr(s->u.bind.pattern, expr);
+  }
+  if (s->kind == MS_S_ASSIGN) {
+    const MsName root = s->u.assign.member_target ? path_root(s->u.assign.target) : s->u.assign.name;
+    return expr_mentions(expr, root);
+  }
+  if (s->kind == MS_S_CALL && s->u.expr != NULL && s->u.expr->kind == MS_E_CALL) {
+    const MsExpr *call = s->u.expr;
+    const MsCall *info = ms_facts_call(&scan->module->facts, call->id);
+    if (info != NULL) {
+      if (call->u.call.callee->kind == MS_E_MEMBER) {
+        const MsExpr *recv = call->u.call.callee->u.member.left;
+        const MsCallArg *rarg = find_call_arg(info, recv);
+        if (rarg != NULL && (rarg->flags & MS_PARAM_VAR) != 0 && expr_mentions(expr, path_root(recv))) {
+          return true;
+        }
+      }
+      for (uint32_t i = 0; i < call->u.call.args.len; i++) {
+        const MsExpr *arg = call->u.call.args.ptr[i].value;
+        const MsCallArg *a = find_call_arg(info, arg);
+        if (a != NULL && (a->flags & MS_PARAM_VAR) != 0 && expr_mentions(expr, path_root(arg))) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 static void reserve_before_append(const Scan *scan, MsStmts body, size_t at) {
   const MsStmt *first = body.ptr[at];
   if (first->kind != MS_S_BIND || !first->u.bind.is_mutable || first->u.bind.pattern->kind != MS_P_NAME ||
@@ -653,13 +718,8 @@ static void reserve_before_append(const Scan *scan, MsStmts body, size_t at) {
     return;
   }
   for (size_t j = at + 1; j < loop_at; j++) {
-    const MsStmt *s = body.ptr[j];
-    if (s->kind == MS_S_BIND && s->u.bind.pattern->kind == MS_P_NAME &&
-        stmt_mentions(loop, s->u.bind.pattern->u.name)) {
-      const MsSpan bound = ms_names_span(scan->program->names, s->u.bind.pattern->u.name);
-      if (ms_span_starts_with(size, bound)) {
-        return;
-      }
+    if (stmt_affects_expr(scan, body.ptr[j], loop->u.each.iter)) {
+      return;
     }
   }
   bool appends = false;

@@ -32,6 +32,41 @@ MsPos ms_lint_pos_at(MsSpan source, size_t offset) {
   return (MsPos){(uint32_t)offset, line, (uint32_t)(offset - line_start + 1)};
 }
 
+bool ms_lint_balance_parens(MsSpan source, size_t *from, size_t *to) {
+  if (*from >= *to || *to > source.len) return false;
+  size_t depth = 0, need_left = 0;
+  for (size_t i = *from; i < *to; i++) {
+    const uint8_t c = source.ptr[i];
+    if (c == '"' || c == '\'') {
+      const uint8_t q = c;
+      for (i++; i < *to && source.ptr[i] != q; i++) {
+        if (source.ptr[i] == '\\' && i + 1 < *to) i++;
+      }
+      continue;
+    }
+    if (c == '(') depth++;
+    else if (c == ')') {
+      if (depth > 0) depth--;
+      else need_left++;
+    }
+  }
+  while (need_left > 0) {
+    size_t p = *from;
+    while (p > 0 && (source.ptr[p - 1] == ' ' || source.ptr[p - 1] == '\t')) p--;
+    if (p == 0 || source.ptr[p - 1] != '(') return false;
+    *from = p - 1;
+    need_left--;
+  }
+  while (depth > 0) {
+    size_t p = *to;
+    while (p < source.len && (source.ptr[p] == ' ' || source.ptr[p] == '\t')) p++;
+    if (p >= source.len || source.ptr[p] != ')') return false;
+    *to = p + 1;
+    depth--;
+  }
+  return true;
+}
+
 /* ---- Lexical rules: MSL001, MSL002, MSL133, MSL143 ---- */
 
 typedef struct LexCache {
