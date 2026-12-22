@@ -6,6 +6,18 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, zero-copy chunk moves in `streams.ms` (`read_chunks`, `collect`, `copy`, on `e75c5fa6`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`). `read_chunks`, `collect`, and `copy` in `src/stdlib/io/streams.ms` used `for item in source`, which bound each yielded chunk as a borrowed `&Bytes` (`ref<Bytes>`), forcing `first = chunk` in `read_chunks` to deep-clone the entire single-shot regular-file buffer (2x RSS, 2x minor page faults, 2x kernel `sys` time) before immediately releasing the original. Pulling owned chunks directly via `while true { chunk := source.next()?; if chunk == null { break } ... }` eliminates the clone (`grep` peak RSS 45.5 MB -> 23.5 MB, minor faults 11,283 -> 5,787):
+
+| program | ms before | ms after | rust | c | go | node |
+|---|---:|---:|---:|---:|---:|---:|
+| grep | 65 | 41 (-36.9%, 0.93x Rust, 0.89x C) | 44 | 46 | 333 | 272 |
+| logstats | 112 | 92 (-17.9%, 0.56x Rust, 0.92x C) | 163 | 100 | 554 | 666 |
+| sortrecords | 394 | 374 (-5.1%, 0.60x Rust, 0.65x C) | 627 | 577 | 961 | 3013 |
+| jsonsum | 267 | 249 (-6.7%, 0.55x Rust, 0.66x C) | 453 | 376 | 1277 | 482 |
+| report | 296 | 276 (-6.8%, 0.63x C) | 249 | 435 | 928 | 1968 |
+
 ### 2026-12-22, MIR loop versioning for affine bounds and checked-arithmetic elimination (`opt_loop.c`, on `0b89e7b2`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`) and Callgrind `Ir`. Added `opt_loop_checks_func` in `src/compiler/opt/opt_loop.c` to version simple counted inner loops (`iv` in `[lo, hi)` stepping by 1): affine `MOP_UAddChk`/`MOP_USubChk`/`MOP_IAddChk`/`MOP_ISubChk`, loop-invariant `MOP_UMulChk`, and `MOP_BoundsChk` against invariant lengths are checked once at `[lo, hi - 1]` in a preheader guard; the fast clone runs unchecked arithmetic and direct indexing (enabling LLVM auto-vectorization), while any guard failure falls back to the original checked loop with exact fault semantics:
