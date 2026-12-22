@@ -33,3 +33,4 @@ Checking, ownership, MIR, optimizer, LLVM and Cranelift emission, build caches, 
 - [faults-and-unwinding.md](faults-and-unwinding.md): fault traces, inlining and unwinding.
 - [compile-speed.md](compile-speed.md): linear passes, on-demand stdlib analysis, rejected shrinks.
 - [simd-vectors-are-one-mir-type-with-two-shapes.md](simd-vectors-are-one-mir-type-with-two-shapes.md): `Simd[T, N]` as a vector leaf on LLVM and N scalar leaves on Cranelift.
+- [lean-verification.md](lean-verification.md): Lean 4 verification backend invariants (`verify_lean_externs.c` lockstep, `lawOk`, field lenses, nested loop headers, `lean.yml`).

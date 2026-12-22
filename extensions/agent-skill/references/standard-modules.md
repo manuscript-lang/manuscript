@@ -88,6 +88,7 @@ Every public `@std/` module and its exported names (generated from `ms dev doc`)
 - `@std/test/iotest.ms`: check_reader, fail_after, fail_writer_after, one_byte
 - `@std/test/property.ms`: Drawn, Gen, PropertyOptions, Settings, Source, bools, check, constant, draw, element_of, floats, ints, lists, one_of, optionals, pairs, settings, source, strings
 - `@std/test/test.ms`: TestHooks, caller_site, catch_fault, expect_close, expect_contains, expect_equal, expect_error, expect_false, expect_fault, expect_not_equal, expect_null, expect_ok, expect_true, expect_value, fail, repr, skip
+- `@std/test/verify.ms`: given, prove, require
 - `@std/text.ms`: quote, unquote
 - `@std/text/template.ms`: RenderOptions, Template, compile, render, to_data
 - `@std/time.ms`: CalendarDate, Date, Deadline, Duration, Instant, TimeOfDay, Timestamp, calendar_date, deadline_after, from_calendar, hours, local_zone, microseconds, milliseconds, minutes, monotonic, nanoseconds, now, parse_date, parse_duration, parse_timestamp, seconds, sleep, ticker, timestamp

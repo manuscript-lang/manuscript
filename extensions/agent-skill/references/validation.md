@@ -1,6 +1,6 @@
 # Validation
 
-`ms check <file.ms|ms.toml>` runs three steps: types, fmt and lint. `--test` also runs the tests; `--only types|fmt|lint` runs one step. Lint warnings (an unused import, a missing effect permission) pass unless `--deny-warnings` is given. `--fix` (with `--only types` or `--only lint`) applies machine repairs in place; `ms fmt` formats. `ms run app.ms -- args` runs a program, `ms test` runs `test` blocks, `ms bench` runs `bench` blocks. Inside a project the target defaults to `./ms.toml`. `--json` is for programs that parse the result.
+`ms check <file.ms|ms.toml>` runs three steps: types, fmt and lint. `--test` also runs the tests; `--only types|fmt|lint|verify` runs one step (`verify` checks formal proofs in Lean 4; see [Verification](verification.md)). `ms build <file.ms|ms.toml> --emit lean -o Verify.lean` writes the generated Lean 4 module and `verifyReport`. Lint warnings (an unused import, a missing effect permission) pass unless `--deny-warnings` is given. `--fix` (with `--only types` or `--only lint`) applies machine repairs in place; `ms fmt` formats. `ms run app.ms -- args` runs a program, `ms test` runs `test` blocks, `ms bench` runs `bench` blocks. Inside a project the target defaults to `./ms.toml`. `--json` is for programs that parse the result.
 
 <!-- manuscript-example: {"mode":"test"} -->
 ```manuscript

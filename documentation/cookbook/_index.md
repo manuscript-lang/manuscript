@@ -39,6 +39,8 @@ Complete programs for common jobs. Pick the one closest to what you are building
 - [Background jobs](background-jobs.md): bounded batches, a worker queue, an interval
 - [Stopping cleanly](shutdown.md): handle Ctrl-C and SIGTERM
 - [Tests with fakes](testing-with-fakes.md): replace a dependency in a test
+- [Formal verification](formal-verification.md): prove type invariants, transitions and properties in Lean 4
+- [SIMD and calling C](simd-and-c-abi.md): scan bytes with `Simd[T, N]` and call C safely with `@std/c.ms`
 - [Deploying one binary](deploying.md): a static executable and a container
 
 Shell commands assume POSIX; the HTTP recipe needs Python 3 as a local server. New to the language? Start with the [guide](../guide/_index.md).

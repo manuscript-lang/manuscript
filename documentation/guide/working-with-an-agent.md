@@ -38,10 +38,11 @@ Checked invoice.ms
 
 Every diagnostic reads `<cause>; <fix>`, so it says what is wrong and what to write instead. When a repair needs a decision about meaning, the message explains it and leaves the edit to the agent. `--json` returns the same diagnostics as data.
 
-Three commands cover the rest:
+Four commands cover the rest:
 
 - `ms search read file` finds a project or standard-library API and prints its signature, so the agent never needs the whole manual in context.
 - `ms check --test` runs the checker, the formatter check, lint and tests, and returns one exit code. The agent loops until it is zero.
+- `ms check --only verify` proves `verify` blocks, `invariant()`, and `transition(next)` laws in Lean 4 for all symbolic inputs.
 - `ms test --json` returns a failed test as data: kind, values, position and trace.
 
-**Next:** [Cookbook](../cookbook/_index.md). **Exact rules:** [Commands for agents](../developer-tooling/implementation.md#commands-for-agents), [Diagnostics](../developer-tooling/source/diagnostics.md).
+**Next:** [Cookbook](../cookbook/_index.md). **Exact rules:** [Commands for agents](../developer-tooling/implementation.md#commands-for-agents), [Formal verification](../core-language/verification.md), [Diagnostics](../developer-tooling/source/diagnostics.md).

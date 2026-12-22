@@ -10,7 +10,7 @@ domains:
       - "tests/diagnostics/**"
   - id: compiler
     file: compiler/index.md
-    topics: [checking, lowering, MIR, LLVM, Cranelift, build, module loading, fault sites, compile-time scaling]
+    topics: [checking, lowering, MIR, LLVM, Cranelift, verification, Lean, build, module loading, fault sites, compile-time scaling]
     paths:
       - "src/base/**"
       - "src/compiler/project/**"
@@ -19,9 +19,11 @@ domains:
       - "src/compiler/lower/**"
       - "src/compiler/mir/**"
       - "src/compiler/opt/**"
+      - "src/compiler/verify/**"
       - "src/compiler/emit/**"
       - "src/compiler/emit_cl/**"
       - "src/compiler/link/**"
+      - "lean/**"
       - "src/cli/**"
       - "documentation/contributing/compiler/**"
   - id: runtime
