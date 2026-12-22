@@ -402,6 +402,11 @@ int main(void) {
         "fn plain(x Int) Int { return x }\nfn main() Int { return plain[Int](1) }\n",
         "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\ntype Holder { r Res\ns String }\nfn steal(var h &Holder) Res { part := h.r\nreturn part }\n",
         "fn apply[T](f fn(T) Int, x T) Int { return f(x) }\nfn main() Int {\n\ts := \"hi\"\n\treturn apply(fn(var a &String) Int {\n\t\ta = \"x\"\n\t\treturn 1\n\t}, s)\n}\n",
+        "fn borrow_str(hold s &String) &String { return s }\nfn bad() Void {\n\ttext := \"a--b--c\"\n\tvar delim = \"--\"\n\tr := borrow_str(delim)\n\tfor p in text.split(r) {\n\t\tdelim = \"++\"\n\t\tvoid p\n\t}\n}\n",
+        "fn bad() Void {\n\tvar m = {\"a\": 1, \"b\": 2}\n\tmutate := fn() Void { m.clear() }\n\tfor k in m {\n\t\tmutate()\n\t\tvoid k\n\t}\n}\n",
+        "type Key { name &String }\nfn dupe[T Hashable](x &T) T { return x.clone() }\nfn bad(s &String) Key { return dupe(Key(name: s)) }\n",
+        "import Data from \"@std/core.ms\"\nimport JsonValue from \"@std/data/json.ms\"\ntype View { name &String }\nfn View.to_json() JsonValue { return JsonValue.Null }\nfn need_data[T Data](x T) Void { void x }\nfn bad(s &String) Void { need_data(View(name: s)) }\n",
+        "interface Picker { fn pick(hold other &String) &String }\ntype Box { s String }\nfn hold Box.pick(hold other &String) &String { return self.s }\nfn use_p[T Picker](tmp T, hold s &String) &String { return tmp.pick(s) }\nfn bad(b Box, hold s &String) &String { return use_p(b, s) }\n",
     };
     for (size_t ci = 0; ci < sizeof(BAD_CASES) / sizeof(BAD_CASES[0]); ci++) {
       MsArena arena = ms_arena_new();

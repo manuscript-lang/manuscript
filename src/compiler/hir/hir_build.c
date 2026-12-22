@@ -833,7 +833,7 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     const MsTy ety = ms_facts_type(b->facts, stmt->id);
     bool is_range = false, is_seq = false;
     hir_for_iter_classify(b->prog, b->facts, iter_expr, ety, &is_range, &is_seq);
-    const uint8_t str_iter = is_seq ? hir_str_iter_match(b->prog, b->facts, iter_expr, stmt->u.each.body, ety, &str_text, &str_sep) : 0;
+    const uint8_t str_iter = is_seq ? hir_str_iter_match(b->prog, b->facts, b->fn, iter_expr, stmt->u.each.body, ety, &str_text, &str_sep) : 0;
     if (str_iter != 0) is_seq = false;
     const uint32_t t0 = (uint32_t)b->fn->locals.len;
     hb_scope_push(b);

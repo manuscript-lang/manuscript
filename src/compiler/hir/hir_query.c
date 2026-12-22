@@ -715,7 +715,7 @@ bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const 
 typedef struct StrIterCheck {
   const MsFacts *facts;
   uint32_t kind, local;
-  bool unsafe;
+  bool is_var, unsafe;
 } StrIterCheck;
 
 static void str_iter_chk_stmt(void *ctx, const MsStmt *s) {
@@ -738,6 +738,7 @@ static void str_iter_chk_expr(void *ctx, const MsExpr *e) {
     return;
   }
   if (e->kind == MS_E_CALL) {
+    if (c->is_var) { c->unsafe = true; return; }
     const MsCall *call = ms_facts_call(c->facts, e->id);
     if (call == NULL) return;
     for (uint32_t i = 0; i < call->arg_count; i++) {
@@ -748,7 +749,7 @@ static void str_iter_chk_expr(void *ctx, const MsExpr *e) {
   }
 }
 
-static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *e, MsStmts body) {
+static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, const HirFunc *fn, const MsExpr *e, MsStmts body) {
   if (e == NULL) return false;
   if (e->kind == MS_E_TEXT) return true;
   if (e->kind == MS_E_NAME) {
@@ -756,7 +757,16 @@ static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, 
     if (r == NULL) return false;
     if (r->kind == MS_REF_CONSTANT) return true;
     if (r->kind != MS_REF_LOCAL && r->kind != MS_REF_PARAM) return false;
-    StrIterCheck chk = {.facts = facts, .kind = r->kind, .local = r->local, .unsafe = false};
+    bool is_var = false;
+    const uint32_t lo = r->kind == MS_REF_PARAM ? 0u : fn->nparams;
+    const uint32_t hi = r->kind == MS_REF_PARAM ? fn->nparams : (uint32_t)fn->locals.len;
+    for (uint32_t i = lo; i < hi; i++) {
+      if (fn->locals.ptr[i].check_local == r->local && (fn->locals.ptr[i].flags & HIR_LF_VAR) != 0) {
+        is_var = true;
+        break;
+      }
+    }
+    StrIterCheck chk = {.facts = facts, .kind = r->kind, .local = r->local, .is_var = is_var, .unsafe = false};
     const MsVisitor v = {.ctx = &chk, .stmt = str_iter_chk_stmt, .expr = str_iter_chk_expr};
     ms_walk_block(&v, body);
     return !chk.unsafe;
@@ -769,7 +779,7 @@ static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, 
   return false;
 }
 
-uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsStmts body,
+uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, const HirFunc *fn, const MsExpr *iter_expr, MsStmts body,
                            MsTy ety, const MsExpr **text_out, const MsExpr **sep_out) {
   *text_out = NULL;
   *sep_out = NULL;
@@ -785,13 +795,13 @@ uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, con
     const MsExpr *sep = iter_expr->u.call.args.ptr[0].value;
     const MsTy sty = ms_facts_type(facts, sep->id);
     if (sty == MS_TY_NONE || !ms_ty_is(&prog->types, ms_ty_unref(&prog->types, sty), MS_BUILTIN_String)) return 0;
-    if (!str_iter_arg_safe(prog, facts, recv, body) || !str_iter_arg_safe(prog, facts, sep, body)) return 0;
+    if (!str_iter_arg_safe(prog, facts, fn, recv, body) || !str_iter_arg_safe(prog, facts, fn, sep, body)) return 0;
     *text_out = recv;
     *sep_out = sep;
     return 1;
   }
   if (ms_span_is_text(mname, "chars") && iter_expr->u.call.args.len == 0) {
-    if (!str_iter_arg_safe(prog, facts, recv, body)) return 0;
+    if (!str_iter_arg_safe(prog, facts, fn, recv, body)) return 0;
     *text_out = recv;
     return 2;
   }

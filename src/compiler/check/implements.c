@@ -109,6 +109,7 @@ static bool matches_declaration(const MsCheckProgram *program, MsName name, cons
   if (want_ref && !own_ref) { say(why, name, program, " must return a `&` result, as the interface does"); return false; }
   if (!same_parameter_names(own, want)) { say(why, name, program, " must name its parameters like the interface"); return false; }
   if (own->mutating && !want->mutating) { say(why, name, program, " must not be `fn var`"); return false; }
+  if (want_ref && own->holding && !want->holding) { say(why, name, program, " must not be `fn hold`; the interface does not hold `self`"); return false; }
   return true;
 }
 
