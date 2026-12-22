@@ -390,6 +390,9 @@ int main(void) {
         "fn steal(s &String) Map[String, String] { return {\"k\": s} }\n",
         "fn escape_fn(f fn() Int) Map[String, fn() Int] { return {\"k\": f} }\n",
         "type Box { res Int! }\nfn f(b &Box) Int! {\n\tv := b.res?\n\treturn ok(v)\n}\n",
+        "import Shared, shared from \"@std/shared.ms\"\nfn main() Bool {\n\ta := shared(fn(x Int) Int => x)\n\tb := shared(fn(x Int) Int => x)\n\treturn a == b\n}\n",
+        "fn main(x Int) Int {\n\treturn match x {\n\t\t16 => 1\n\t\t0x10 => 2\n\t\t_ => 3\n\t}\n}\n",
+        "fn main() Int {\n\tf := fn(a Int = 1, b Int) Int => a + b\n\treturn f(b: 2)\n}\n",
     };
     for (size_t ci = 0; ci < sizeof(BAD_CASES) / sizeof(BAD_CASES[0]); ci++) {
       MsArena arena = ms_arena_new();
