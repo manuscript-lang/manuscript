@@ -41,7 +41,8 @@ typedef struct {
 _Static_assert(sizeof(MsTerminalSize) == 16, "NativeTerminalSize layout");
 typedef struct {
   _Atomic uint32_t refs, handles;
-  _Atomic bool closed, abandoned;
+  _Atomic bool closed;
+  _Atomic uint64_t next_read_gen, abandoned_gen;
   uint32_t parts;
   bool in_nb, out_nb;
   uv_mutex_t read_lock;
@@ -53,6 +54,7 @@ typedef struct {
 } MsTerminal;
 typedef struct {
   MsTerminal *term;
+  uint64_t gen;
   bool quick, ended;
   uv_timer_t timer;
   uint8_t buf[READ_CAP];
@@ -251,7 +253,7 @@ uint8_t msstd_terminal_raw_terminal_write(void *h, const MsString *text, MsErr *
 static void on_alloc(uv_handle_t *h, size_t n, uv_buf_t *b) {
   ReadWait *w = h->data;
   (void)n;
-  *b = atomic_load(&w->term->abandoned) ? uv_buf_init(NULL, 0) : uv_buf_init((char *)w->buf, READ_CAP);
+  *b = atomic_load(&w->term->abandoned_gen) >= w->gen ? uv_buf_init(NULL, 0) : uv_buf_init((char *)w->buf, READ_CAP);
 }
 static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
   ReadWait *w = s->data;
@@ -268,12 +270,11 @@ static void read_run(void *p) {
   ReadWait *w = p;
   MsTerminal *t = w->term;
   uv_mutex_lock(&t->read_lock);
-  if (atomic_load(&t->closed)) {
-    w->ended = true;
+  if (atomic_load(&t->closed) || atomic_load(&t->abandoned_gen) >= w->gen) {
+    if (atomic_load(&t->closed)) w->ended = true;
     uv_mutex_unlock(&t->read_lock);
     return;
   }
-  atomic_store(&t->abandoned, false);
   t->input.data = w;
   (void)uv_timer_init(&t->loop, &w->timer);
   if (w->quick) (void)uv_timer_start(&w->timer, on_timeout, QUICK_MS, 0);
@@ -301,13 +302,17 @@ uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBytes *out) {
   if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
   ReadWait *w = ms_alloc(sizeof *w);
   atomic_fetch_add(&t->refs, 1);
+  const uint64_t gen = atomic_fetch_add(&t->next_read_gen, 1) + 1;
   w->term = t;
+  w->gen = gen;
   w->quick = quick != 0;
   w->ended = false;
   w->len = 0;
   const MsPoolWait outcome = ms_pool_run(read_run, read_free, w, -1);
   if (outcome != MS_POOL_DONE) {
-    atomic_store(&t->abandoned, true);
+    uint64_t cur = atomic_load(&t->abandoned_gen);
+    while (cur < gen && !atomic_compare_exchange_weak(&t->abandoned_gen, &cur, gen)) {
+    }
     (void)uv_async_send(&t->wake);
     if (outcome == MS_POOL_TIMED_OUT) return MS_STATUS_TIMED_OUT;
     ms_cancel_deliver();
