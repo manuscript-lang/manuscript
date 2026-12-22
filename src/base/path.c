@@ -84,6 +84,7 @@ bool ms_path_relative(MsStrBuild *out, MsSpan base, MsSpan target) {
   bool first = true;
   size_t rest = common_from;
   while (next_element(from, &rest, &from_element)) {
+    if (ms_span_is_text(from_element, ".")) continue;
     if (ms_span_is_text(from_element, "..")) { /* cannot walk up out of an unknown directory */
       ms_strbuild_free(&base_clean);
       ms_strbuild_free(&target_clean);
@@ -94,6 +95,7 @@ bool ms_path_relative(MsStrBuild *out, MsSpan base, MsSpan target) {
   }
   rest = common_to;
   while (next_element(to, &rest, &to_element)) {
+    if (ms_span_is_text(to_element, ".")) continue;
     if (!first) ms_strbuild_append_byte(out, '/');
     ms_strbuild_append(out, to_element);
     first = false;

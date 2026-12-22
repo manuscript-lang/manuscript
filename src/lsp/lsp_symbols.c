@@ -181,11 +181,12 @@ static void write_declaration(const Outline *outline, MsStrBuild *out, uint32_t 
 void lsp_document_symbols(const LspDocList *docs, const LspDoc *doc, MsStrBuild *out) {
   LspAnalysis analysis;
   lsp_analyze(docs, doc, &analysis);
+  MsArena scratch = ms_arena_new();
   ms_strbuild_append_byte(out, '[');
   const MsCheckProgram *program = &analysis.checked.program;
   for (uint32_t m = 0; analysis.resolved && m < program->user_modules; m++) {
     if (!ms_span_equal(analysis.paths[m], ms_string_span(&doc->path))) continue;
-    Outline outline = {.program = program, .source = program->modules.ptr[m].source, .arena = analysis.arena};
+    Outline outline = {.program = program, .source = program->modules.ptr[m].source, .arena = &scratch};
     lsp_lines_init(&outline.lines, outline.source);
     const MsModule *tree = program->modules.ptr[m].tree;
     bool first = true;
@@ -205,6 +206,7 @@ void lsp_document_symbols(const LspDocList *docs, const LspDoc *doc, MsStrBuild 
     lsp_lines_free(&outline.lines);
   }
   ms_strbuild_append_byte(out, ']');
+  ms_arena_free(&scratch);
   lsp_analysis_release(&analysis);
 }
 

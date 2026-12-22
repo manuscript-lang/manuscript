@@ -441,6 +441,7 @@ static void signature_for(LspAnalysis *analysis, const LspDocList *docs, MsSpan 
   ms_strbuild_append(out, ms_strbuild_span(&parameters));
   ms_strbuild_append_text(out, "],\"documentation\":");
   /* The declaration's documentation, when its source is in the graph. */
+  MsArena scratch = ms_arena_new();
   bool documented = false;
   for (size_t i = 0; i < analysis->index.len && !documented; i++) {
     const MsOccurrence *entry = &analysis->index.ptr[i];
@@ -448,7 +449,7 @@ static void signature_for(LspAnalysis *analysis, const LspDocList *docs, MsSpan 
     const MsSpan text = program->modules.ptr[entry->module].source;
     size_t line = 1;
     for (size_t at = 0; at < entry->offset; at++) line += text.ptr[at] == '\n';
-    const MsSpan comment = ms_declaration_comment(analysis->arena, text, entry->offset, (uint32_t)line);
+    const MsSpan comment = ms_declaration_comment(&scratch, text, entry->offset, (uint32_t)line);
     if (comment.len > 0) {
       ms_strbuild_append_text(out, "{\"kind\":\"markdown\",\"value\":");
       lsp_json_string(out, comment);
@@ -461,7 +462,7 @@ static void signature_for(LspAnalysis *analysis, const LspDocList *docs, MsSpan 
     const MsSpan text = program->modules.ptr[symbol->module].source;
     size_t line = 1;
     for (size_t at = 0; at < symbol->decl->pos.offset; at++) line += text.ptr[at] == '\n';
-    const MsSpan comment = ms_declaration_comment(analysis->arena, text, symbol->decl->pos.offset, (uint32_t)line);
+    const MsSpan comment = ms_declaration_comment(&scratch, text, symbol->decl->pos.offset, (uint32_t)line);
     if (comment.len > 0) {
       ms_strbuild_append_text(out, "{\"kind\":\"markdown\",\"value\":");
       lsp_json_string(out, comment);
@@ -469,6 +470,7 @@ static void signature_for(LspAnalysis *analysis, const LspDocList *docs, MsSpan 
       documented = true;
     }
   }
+  ms_arena_free(&scratch);
   if (!documented) ms_strbuild_append_text(out, "null");
   ms_strbuild_printf(out, "}],\"activeSignature\":0,\"activeParameter\":%zu}", active);
   ms_strbuild_free(&label);

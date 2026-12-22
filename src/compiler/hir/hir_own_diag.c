@@ -32,6 +32,53 @@ bool hir_ty_can_hold_error(MsCheckProgram *prog, MsTy ty, int depth) {
   return false;
 }
 
+void hir_emit_parked_drops(HirFunc *fn, const HirParkedCloseList *parked) {
+  if (parked == NULL || parked->len == 0) return;
+  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+    HirBlockData *bb = &fn->blocks.ptr[bi];
+    bool has_dead = false;
+    for (size_t si = 0; si < bb->stmts.len && !has_dead; si++) {
+      if (bb->stmts.ptr[si].kind != HS_STORAGE_DEAD) continue;
+      for (size_t pk = 0; pk < parked->len; pk++) {
+        if (parked->ptr[pk].owner == bb->stmts.ptr[si].local) { has_dead = true; break; }
+      }
+    }
+    if (!has_dead) continue;
+    HirStmtList out = {0};
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind == HS_STORAGE_DEAD) {
+        size_t ins = out.len;
+        while (ins > 0) {
+          const HirStmt prev = out.ptr[ins - 1];
+          if (prev.kind == HS_DROP && prev.dst < fn->places.len && fn->places.ptr[prev.dst].root == s.local) {
+            ins--;
+          } else if (prev.kind == HS_SET_FLAG && !prev.flag_val && ins >= 2 && out.ptr[ins - 2].kind == HS_DROP &&
+                     out.ptr[ins - 2].dst < fn->places.len && fn->places.ptr[out.ptr[ins - 2].dst].root == s.local) {
+            ins -= 2;
+          } else {
+            break;
+          }
+        }
+        HirStmtList tail = {0};
+        for (size_t k = ins; k < out.len; k++) hir_stmt_list_push(&tail, out.ptr[k]);
+        out.len = ins;
+        for (size_t pk = parked->len; pk > 0; pk--) {
+          const HirParkedClose pc = parked->ptr[pk - 1];
+          if (pc.owner != s.local) continue;
+          hir_stmt_list_push(&out, (HirStmt){.kind = HS_DROP, .ast = s.ast, .pos = s.pos, .dst = pc.place, .local = pc.flag});
+          hir_stmt_list_push(&out, (HirStmt){.kind = HS_SET_FLAG, .ast = s.ast, .pos = s.pos, .local = pc.flag, .flag_val = false});
+        }
+        for (size_t k = 0; k < tail.len; k++) hir_stmt_list_push(&out, tail.ptr[k]);
+        hir_stmt_list_free(&tail);
+      }
+      hir_stmt_list_push(&out, s);
+    }
+    hir_stmt_list_free(&bb->stmts);
+    bb->stmts = out;
+  }
+}
+
 /* ---- 1. Escape marking for closures & bound methods (runs before hir_own) ---- */
 
 static bool call_holds_fn_arg(MsCheckProgram *prog, const MsCall *call, MsTy arg_ty, MsTy dst_ty) {

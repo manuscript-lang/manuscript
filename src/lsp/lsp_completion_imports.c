@@ -408,6 +408,7 @@ static void path_items(Completer *c, const LspDoc *doc, MsSpan prefix) {
       ms_strbuild_free(&joined);
     }
   }
+  ms_manifest_free(&manifest);
   ms_arena_free(&arena);
 }
 
@@ -495,6 +496,7 @@ bool lsp_import_items(Completer *c, const LspDoc *doc, const LspDocList *docs) {
         MsSpan target;
         resolved = project_names(&arena, doc, &manifest) && name_target(&manifest, ms_span_of(path.ptr, cut), &target);
         if (resolved) ms_path_join(target, cut < path.len ? ms_span_of(path.ptr + cut + 1, path.len - cut - 1) : (MsSpan){0}, &joined);
+        ms_manifest_free(&manifest);
       }
       ms_path_clean(&file, ms_strbuild_span(&joined));
       MsBytes bytes = {0};

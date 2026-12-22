@@ -5,6 +5,7 @@
 #include "base/hash.h"
 #include "base/intern.h"
 #include "base/list.h"
+#include "base/path.h"
 #include "base/strbuild.h"
 #include "base/string.h"
 
@@ -127,6 +128,21 @@ static void test_names_over(void) {
   ms_names_free(&base);
 }
 
+static void test_printf_and_path_relative(void) {
+  MsStrBuild b = ms_strbuild_new();
+  ms_strbuild_printf(&b, "\\u%04x %%%02X %09d-%llu", 0x1bu, 0x20u, 42, 7ull);
+  CHECK(ms_span_is_text(ms_strbuild_span(&b), "\\u001b %20 000000042-7"));
+  ms_strbuild_clear(&b);
+  CHECK(ms_path_relative(&b, ms_span_of_text("."), ms_span_of_text("foo")) &&
+        ms_span_is_text(ms_strbuild_span(&b), "foo"));
+  ms_strbuild_clear(&b);
+  CHECK(ms_path_relative(&b, ms_span_of_text("foo"), ms_span_of_text(".")) &&
+        ms_span_is_text(ms_strbuild_span(&b), ".."));
+  ms_strbuild_clear(&b);
+  CHECK(ms_path_relative(&b, ms_span_of_text("."), ms_span_of_text(".")) && ms_span_is_text(ms_strbuild_span(&b), "."));
+  ms_strbuild_free(&b);
+}
+
 int main(void) {
   test_strings();
   test_builder();
@@ -134,5 +150,6 @@ int main(void) {
   test_arena();
   test_names();
   test_names_over();
+  test_printf_and_path_relative();
   return failures == 0 ? 0 : 1;
 }
