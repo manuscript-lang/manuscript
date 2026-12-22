@@ -397,7 +397,9 @@ export fn w_close(var w &JsonWriter, closer Int) Void {
 		return
 	}
 
-	if top.count > 0 { w_newline(w, w.base_depth + w.levels.length()) }
+	if top.count > 0 and w.width > 0 {
+		w_newline(w, w.base_depth + w.levels.length())
+	}
 	w_byte(w, closer)
 }
 
@@ -411,7 +413,7 @@ export fn w_separate(var w &JsonWriter) Void {
 		count: prev + 1, undo_length: w.out.length(), undo_count: prev
 	)
 	if prev > 0 { w_byte(w, 44) }
-	w_newline(w, w.base_depth + n)
+	if w.width > 0 { w_newline(w, w.base_depth + n) }
 }
 
 export fn w_undo(var w &JsonWriter) Void {
@@ -543,4 +545,59 @@ export fn w_number_text(var w &JsonWriter, s &String) Void {
 	}
 
 	w_put(w, s)
+}
+
+fn w_json_array(var w &JsonWriter, items &List[JsonValue], depth UInt) Bool {
+	if depth >= 64 { return false }
+
+	w_byte(w, 91)
+
+	var first = true
+
+	for item in items {
+		if not first { w_byte(w, 44) }
+		first = false
+		if not w_json_value(w, item, depth + 1) { return false }
+		if w.status != MS_STATUS_OK { return true }
+	}
+
+	w_byte(w, 93)
+	return true
+}
+
+fn w_json_object(var w &JsonWriter, members &Map[String, JsonValue], depth UInt) Bool {
+	if depth >= 64 { return false }
+
+	w_byte(w, 123)
+
+	var first = true
+
+	for entry in members {
+		if not first { w_byte(w, 44) }
+		first = false
+		w_quoted(w, entry.key, true)
+		if not w_json_value(w, entry.value, depth + 1) { return false }
+		if w.status != MS_STATUS_OK { return true }
+	}
+
+	w_byte(w, 125)
+	return true
+}
+
+// Writes a compact (`w.width == 0`) `JsonValue` directly without shape-table frame
+// dispatch. Returns false only if nesting exceeds the recursion cap so the caller can
+// fall back to the iterative frame stack.
+export fn w_json_value(var w &JsonWriter, val &JsonValue, depth UInt) Bool {
+	if w.status != MS_STATUS_OK { return true }
+
+	match val {
+		Null => w_put(w, "null")
+		BoolValue(b) => w_put(w, if b { "true" } else { "false" })
+		NumberValue(t) => w_number_text(w, t)
+		StringValue(s) => w_quoted(w, s, false)
+		ArrayValue(items) => return w_json_array(w, items, depth)
+		ObjectValue(members) => return w_json_object(w, members, depth)
+	}
+
+	return true
 }

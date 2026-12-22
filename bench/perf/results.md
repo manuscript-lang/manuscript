@@ -6,6 +6,14 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, zero-clone `Map` iteration, `ptr_ref` borrow in all functions, and direct compact `JsonValue` writer (on `e415f9b2`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, 5 alternating runs (min / median) and Callgrind `Ir` (`jsonrt` N=15k 1 pass). `HIT_MAP_SET` in `hir_lower_iter.c` previously cloned every `Map` key and value on every `for entry in map` iteration even though `hir_own_check.c` already enforces borrowed entries; `hl_collect_iter_locals` also gated `PS_VIEW` tracking on `is_place`, causing `ptr_ref`/`buf_view_at` to deep-clone `*ptr` in normal functions. Fixing both enables `w_json_value` in `src/stdlib/internal/json/doc.ms` (wired from `write.ms:step_tree` for compact top-level `JsonValue` with fallback to the iterative frame stack on nesting >= 64, plus guarding `w_newline` on `w.width > 0`) to stringify `JsonValue` directly with zero clones and zero `EncodeFrame` dispatch:
+
+| program | ms before | ms after | Callgrind Ir before | Ir after |
+|---|---:|---:|---:|---:|
+| jsonrt | 2713 / 2746 | 2068 / 2090 (-23.8%, 0.65x Go) | 533.5 M | 377.3 M (-29.3%) |
+
 ### 2026-12-22, mark `unwind_bb` cold and attach `!prof` branch weights to `emit_fault_if` (on `a5a6d0b8`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min/median of 5 and Callgrind `Ir`. `hl_emit_unwind_exit` created `hl->unwind_bb` (and its guarded cleanup blocks) without `.cold = true`, and `emit_fault_if` emitted checked arithmetic/range/div-zero branches without `!prof !EMIT_PROF_FIRST_COLD`, so LLVM's `BlockFrequencyInfo` treated fault and unwind branches as 50/50 and collapsed hot loops with owned locals to cold (`ColdCallSiteThreshold = 45`), blocking inlining of small helpers such as `List.set[Int]` inside `sha256`. Marking `unwind_bb` and its cleanup blocks `.cold = true`, attaching `!prof !EMIT_PROF_FIRST_COLD` to `emit_fault_if`, and raising cold branch weights from 1:64 to 1:2000 eliminates all out-of-line `List.set[Int]` calls in `hashing`:
