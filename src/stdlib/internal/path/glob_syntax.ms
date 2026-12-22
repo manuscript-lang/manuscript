@@ -459,10 +459,29 @@ fn is_group_start(chars &List[Int], at, limit UInt) Bool {
 	return kind and chars[at + 1] == 40
 }
 
+fn group_skip(chars &List[Int], at, limit UInt) UInt? {
+	c := chars[at]
+	if c == 92 { return if at + 1 < limit { at + 2 } else { limit } }
+	if c != 91 { return null }
+
+	end := class_end(chars, at, limit)
+	if end == null { return null }
+
+	return end + 1
+}
+
 fn group_end(chars &List[Int], start, limit UInt) UInt? {
 	var depth = 1
+	var i UInt = start
 
-	for i in start..limit {
+	while i < limit {
+		next := group_skip(chars, i, limit)
+
+		if next != null {
+			i = next
+			continue
+		}
+
 		c := chars[i]
 
 		if c == 40 {
@@ -471,9 +490,40 @@ fn group_end(chars &List[Int], start, limit UInt) UInt? {
 			depth -= 1
 			if depth == 0 { return i }
 		}
+
+		i += 1
 	}
 
 	return null
+}
+
+fn group_splits(chars &List[Int], start, end_idx UInt) List[UInt] {
+	var splits = List[UInt]()
+	var nested = 0
+	var i UInt = start
+
+	while i < end_idx {
+		next := group_skip(chars, i, end_idx)
+
+		if next != null {
+			i = next
+			continue
+		}
+
+		c := chars[i]
+
+		if c == 40 {
+			nested += 1
+		} else if c == 41 {
+			nested -= 1
+		} else if c == 124 and nested == 0 {
+			splits.append(i)
+		}
+
+		i += 1
+	}
+
+	return splits
 }
 
 fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
@@ -483,20 +533,11 @@ fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	if end_idx == null { return error(invalid_input()) }
 
 	var alternatives = List[GlobSeq]()
-	var nested = 0
 	var alt_start = start + 2
 
-	for i in (start + 2)..end_idx {
-		c := chars[i]
-
-		if c == 40 {
-			nested += 1
-		} else if c == 41 {
-			nested -= 1
-		} else if c == 124 and nested == 0 {
-			alternatives.append(parse_sequence(chars, alt_start, i, depth + 1)?)
-			alt_start = i + 1
-		}
+	for split in group_splits(chars, start + 2, end_idx) {
+		alternatives.append(parse_sequence(chars, alt_start, split, depth + 1)?)
+		alt_start = split + 1
 	}
 
 	alternatives.append(parse_sequence(chars, alt_start, end_idx, depth + 1)?)

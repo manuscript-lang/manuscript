@@ -130,12 +130,39 @@ static bool start_worker(Supervisor *s) {
   return s->worker_reader != NULL;
 }
 
+typedef struct ReapTimer {
+  Worker *worker;
+  bool closed;
+} ReapTimer;
+
+static void reap_timeout(uv_timer_t *timer) {
+  ReapTimer *rt = timer->data;
+  if (rt->worker != NULL && !rt->worker->exited) (void)uv_process_kill(&rt->worker->process, SIGKILL);
+}
+
+static void reap_timer_closed(uv_handle_t *handle) {
+  ReapTimer *rt = handle->data;
+  rt->closed = true;
+}
+
 /* Waits for the worker to end and releases it. Returns whether it ended with status 0. */
-static bool reap_worker(Supervisor *s) {
+static bool reap_worker(Supervisor *s, bool force_kill) {
   Worker *worker = s->worker;
   if (worker == NULL) return true;
-  if (!worker->exited) (void)uv_process_kill(&worker->process, SIGKILL);
-  while (!worker->exited) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
+  if (force_kill) {
+    if (!worker->exited) (void)uv_process_kill(&worker->process, SIGKILL);
+    while (!worker->exited) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
+  } else if (!worker->exited) {
+    ReapTimer rt = {.worker = worker, .closed = false};
+    uv_timer_t timer;
+    (void)uv_timer_init(uv_default_loop(), &timer);
+    timer.data = &rt;
+    (void)uv_timer_start(&timer, reap_timeout, 5000, 0);
+    while (!worker->exited) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
+    (void)uv_timer_stop(&timer);
+    uv_close((uv_handle_t *)&timer, reap_timer_closed);
+    while (!rt.closed) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
+  }
   (void)uv_run(uv_default_loop(), UV_RUN_NOWAIT);
   const bool clean = worker->status == 0 && !worker->signaled;
   ms_free(worker);
@@ -265,7 +292,7 @@ static void replay(Supervisor *s) {
 
 /* Fails the unanswered requests, starts a new worker and replays the state. False when it keeps crashing. */
 static bool crashed(Supervisor *s) {
-  (void)reap_worker(s);
+  (void)reap_worker(s, true);
   const uint64_t now = uv_hrtime();
   size_t kept = 0;
   for (size_t i = 0; i < s->restart_count; i++) {
@@ -301,12 +328,12 @@ static bool crashed(Supervisor *s) {
 }
 
 /* Closes the worker's input and waits for it. After the client's `exit` a failing worker fails the session. */
-static int finish(Supervisor *s) {
+static int finish(Supervisor *s, bool force_kill) {
   if (s->to_worker != NULL) {
     (void)fclose(s->to_worker);
     s->to_worker = NULL;
   }
-  const bool clean = reap_worker(s);
+  const bool clean = reap_worker(s, force_kill);
   return s->exiting && !clean ? 1 : 0;
 }
 
@@ -337,7 +364,7 @@ _Noreturn void lsp_supervise(void) {
         status = 1;
       }
       if (status != 0) {
-        (void)finish(&s);
+        (void)finish(&s, true);
         break;
       }
       /* The worker sees the end of its input too, answers what it holds and ends. */
@@ -350,11 +377,11 @@ _Noreturn void lsp_supervise(void) {
     if (frame == LSP_FRAME_OK) {
       on_worker(&s, ms_strbuild_span(&body));
     } else if (s.exiting || s.draining) {
-      status = finish(&s);
+      status = finish(&s, false);
       break;
     } else if (!crashed(&s)) {
       status = 1;
-      (void)finish(&s);
+      (void)finish(&s, true);
       break;
     }
   }

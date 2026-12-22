@@ -201,9 +201,10 @@ fn var JpegBits.predict_dc(data &Bytes, var comp &JpegComponent, dc &JpegHuffman
 	)
 }
 
-// Sets the coefficient at zigzag position `zi` of the block at `base`; past 63 fails.
-fn var JpegBits.place(var comp &JpegComponent, base, zi UInt, value Int) Void {
-	if zi > 63 {
+// Sets the coefficient at zigzag position `zi` of the block at `base`; past `end`
+// fails.
+fn var JpegBits.place(var comp &JpegComponent, base, zi, end UInt, value Int) Void {
+	if zi > end or zi > 63 {
 		self.failed = true
 		return
 	}
@@ -237,7 +238,7 @@ fn var JpegBits.ac_band(
 				jpeg_extend(self.take_bits(data, size), size)
 				* pow2(self.scan.al).to_int_wrapping()
 			)
-			self.place(comp, base, zi + r, val)
+			self.place(comp, base, zi + r, end, val)
 			if self.failed { return }
 
 			zi += r + 1
@@ -350,7 +351,7 @@ fn var JpegBits.refine_runs(
 
 		value := if is_value { self.new_level(data) } else { 0 }
 		zi = self.skip_zeros(data, comp, base, zi, r)
-		if value != 0 { self.place(comp, base, zi, value) }
+		if value != 0 { self.place(comp, base, zi, self.scan.se, value) }
 		zi += 1
 		if self.failed { return zi }
 	}
