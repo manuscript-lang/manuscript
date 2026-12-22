@@ -343,6 +343,13 @@ void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, Ms
   *out = make_piece(msrt_string_between(rest, 0, end));
 }
 
+void msrt_string_char_at(const MsString *s, int64_t at, MsString *out) {
+  const MsSpan text = msrt_text(s);
+  const size_t off = (size_t)at;
+  const size_t w = off < text.len ? ms_utf8_decode(text.ptr + off, text.len - off).width : 0;
+  *out = make_piece(msrt_string_between(text, off, off + w));
+}
+
 static MS_ALWAYS_INLINE uint8_t *write_bytes(uint8_t *dst, MsSpan src) {
   const size_t n = src.len;
   if (n > 16)

@@ -6,6 +6,18 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, stream `for ... in text.split(sep)` and `for c in text.chars()` in HIR lowering (on `a5533f7f`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`). `for c in text.chars()` and `for piece in text.split(sep)` previously materialized the entire `List[String]` before looping when lowered through HIR (`wordfreq` allocated ~480 MB for 30M 1-char strings; `grep` allocated a full line list). HIR now lowers both to streaming cursors (`HIT_STR_CHARS` with an inline ASCII byte fast path + `@leaf msrt_string_char_at` UTF-8 slow path, and `HIT_STR_SPLIT` via `@leaf msrt_string_split_at`) whenever `text`/`sep` are provably unmodified and unmoved in the loop body:
+
+| program | ms before | ms after | rust | ms/rust after |
+|---|---:|---:|---:|---:|
+| wordfreq | 1340 | 641 | 367 | 1.75x |
+| grep | 75 | 67 | 42 | 1.60x |
+| report | 353 | 335 | 342 | 0.98x |
+| treegrep | 59 | 59 | 50 | 1.18x |
+| sortrecords | 671 | 671 | 566 | 1.19x |
+
 ### 2026-12-22, known-variant alt drop specialization and `Optional[String]` inline drop check (on `a5533f7f`)
 
 Release `ms` from `a5533f7f` with and without the change, 4 vCPU Intel Xeon 2.30 GHz Linux VM. `sm_known_alt_drops` in `opt_simplify.c` specializes plain `MOP_Drop` of an alternative value whose active variant is statically known (from `MOP_AltNew` or a dominating single-edge `alt.tag` branch/switch) into `MOP_Release(MI_ALTMASK)`, eliminating drop glue on plain variants and skipping the outer tag switch on owning variants. `lower_str_drops` in `mir_pipeline.c` now guards all `mir_is_str_like` values (including `Optional[String]`, e.g. `Error.kind`) with the inline tag check. Callgrind instructions (`tools/perf-counts.ms`): `guard-resultvar` 17,756,445 to 12,237,168 (-31.1%, fixing #9216), `guard-cleanup` -4.5%, `guard-chains` -4.2%, `guard-maps` -2.7%, `guard-mapinsert` -1.9%, `guard-append-lines` -1.9%, `guard-csvcells` -1.8%, `strings` -1.5%; no regressions across all 23 targets.

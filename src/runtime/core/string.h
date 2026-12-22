@@ -74,6 +74,7 @@ void msrt_string_split(const MsString *s, const MsString *sep, MsList *out);
 void msrt_string_split_view_into(const MsString *s, const MsString *sep, MsString *buffer, MsList *out);
 void msrt_string_split_first(const MsString *s, const MsString *sep, MsString *out);
 void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, MsString *out);
+void msrt_string_char_at(const MsString *s, int64_t at, MsString *out);
 void msrt_string_replace(const MsString *s, const MsString *old, const MsString *replacement, MsString *out);
 
 uint8_t msrt_string_parse_int(const MsString *s, int64_t *out);

@@ -829,10 +829,12 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     return;
   }
   case MS_S_FOR: {
-    const MsExpr *iter_expr = stmt->u.each.iter;
+    const MsExpr *iter_expr = stmt->u.each.iter, *str_text = NULL, *str_sep = NULL;
     const MsTy ety = ms_facts_type(b->facts, stmt->id);
     bool is_range = false, is_seq = false;
     hir_for_iter_classify(b->prog, b->facts, iter_expr, ety, &is_range, &is_seq);
+    const uint8_t str_iter = is_seq ? hir_str_iter_match(b->prog, b->facts, iter_expr, stmt->u.each.body, ety, &str_text, &str_sep) : 0;
+    if (str_iter != 0) is_seq = false;
     const uint32_t t0 = (uint32_t)b->fn->locals.len;
     hb_scope_push(b);
     if (is_range || is_seq) {
@@ -885,25 +887,27 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
       hb_scope_pop(b, stmt->pos, stmt->id);
       return;
     }
-    const HirPlaceId iter = hb_place_of_expr(b, iter_expr);
+    const HirPlaceId iter = hb_place_of_expr(b, str_iter != 0 ? str_text : iter_expr);
+    const HirPlaceId sep_p = str_iter == 1 ? hb_place_of_expr(b, str_sep) : HIR_NO_PLACE;
     for (uint32_t loc = t0; loc < b->fn->locals.len; loc++) {
       if ((b->fn->locals.ptr[loc].flags & HIR_LF_TEMP) != 0 && (b->fn->locals.ptr[loc].flags & (HIR_LF_FLAG | HIR_LF_INT)) == 0) {
         b->fn->locals.ptr[loc].flags &= (uint16_t)~HIR_LF_TEMP; hir_local_id_list_push(&b->scope_locals, loc);
       }
     }
-    const bool move_res_iter = ms_facts_use(b->facts, iter_expr->id) == MS_USE_MOVE && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety);
-    HirOperand iop = hb_op(iter, iter_expr->id);
+    const bool move_res_iter = str_iter == 0 && ms_facts_use(b->facts, iter_expr->id) == MS_USE_MOVE && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety);
+    HirOperand iop = hb_op(iter, str_iter != 0 ? str_text->id : iter_expr->id);
     if (move_res_iter) iop.mode = HIR_MOVE;
     MsTy cur_ty = MS_TY_NONE, stream_res = MS_TY_NONE;
-    hir_for_iter_types(b->prog, b->facts, iter_expr, &cur_ty, &stream_res);
-    const HirPlaceId cur = hb_assign_temp(b, (HirRvalue){.kind = HRV_ITER_INIT, .ty = ety, .a = iop, .expr = iter_expr}, cur_ty, stmt->pos, stmt->id);
+    if (str_iter == 0) hir_for_iter_types(b->prog, b->facts, iter_expr, &cur_ty, &stream_res);
+    const HirOperand sop = sep_p != HIR_NO_PLACE ? hb_op(sep_p, str_sep->id) : (HirOperand){.place = HIR_NO_PLACE};
+    const HirPlaceId cur = hb_assign_temp(b, (HirRvalue){.kind = HRV_ITER_INIT, .op = str_iter, .ty = ety, .a = iop, .b = sop, .expr = iter_expr}, cur_ty, stmt->pos, stmt->id);
     const HirLocal cur_loc = b->fn->places.ptr[cur].root;
     b->fn->locals.ptr[cur_loc].flags = (uint16_t)((b->fn->locals.ptr[cur_loc].flags & ~HIR_LF_TEMP) | HIR_LF_VAR);
     hir_local_id_list_push(&b->scope_locals, cur_loc);
     const HirBlock head_bb = hb_new_block(b), body_bb = hb_new_block(b), exit_bb = hb_new_block(b);
     hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = stmt->id, .pos = stmt->pos, .target = head_bb});
     hb_switch(b, head_bb);
-    HirPlaceId next_val = hb_assign_temp(b, (HirRvalue){.kind = HRV_ITER_NEXT, .flag = stream_res != MS_TY_NONE, .ty = ety, .a = hb_op(cur, iter_expr->id), .expr = iter_expr}, stream_res != MS_TY_NONE ? stream_res : ety, stmt->pos, stmt->id);
+    HirPlaceId next_val = hb_assign_temp(b, (HirRvalue){.kind = HRV_ITER_NEXT, .op = str_iter, .flag = stream_res != MS_TY_NONE, .ty = ety, .a = hb_op(cur, iter_expr->id), .expr = iter_expr}, stream_res != MS_TY_NONE ? stream_res : ety, stmt->pos, stmt->id);
     const HirLocal next_loc = b->fn->places.ptr[next_val].root;
     b->fn->locals.ptr[next_loc].flags &= (uint16_t)~HIR_LF_TEMP;
     if (stream_res != MS_TY_NONE) next_val = hb_try_branch(b, next_val, stream_res, ms_ty_unwrap_result(&b->prog->types, stream_res), 0, stmt->pos, stmt->id);
