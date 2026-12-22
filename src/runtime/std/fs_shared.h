@@ -170,7 +170,7 @@ enum {
   J_TIMES = 15,
   J_OPEN = 16
 };
-static inline FsJob fs_job(MsSpan path) { return (FsJob){.path = path, .text = ms_strbuild_new()}; }
+static inline FsJob fs_job(MsSpan path) { return (FsJob){.path = path, .text = ms_strbuild_new(), .fd = -1}; }
 
 /* Defined in fs.c. */
 void ms_fs_run(FsJob *j, void (*fn)(void *));

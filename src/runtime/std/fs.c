@@ -1,10 +1,17 @@
 /* @std/fs natives on libuv: path operations and whole-file reads and writes, run on the blocking pool. */
 #define _POSIX_C_SOURCE 200809L
+#ifndef _WIN32
+#include <fcntl.h>
+#endif
 #include "abi/abi.h"
 #include "base/cstr.h"
 #include "runtime/std/fs_shared.h"
 
 void ms_fs_job_free(FsJob *j) {
+  if (j->fd >= 0) {
+    (void)ms_file_close_fd(j->fd);
+    j->fd = -1;
+  }
   ms_err_release(&j->err);
   ms_strbuild_free(&j->text);
   ms_bytes_free(&j->data);
@@ -370,13 +377,42 @@ uint8_t ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t
   return status;
 }
 static bool open_fd_checked(FsJob *j, int flags, uv_file *fd, uv_stat_t *st, bool *have_st, bool only_regular) {
+  if (!only_regular && j->fd >= 0) {
+    *fd = j->fd;
+    j->fd = -1;
+    *have_st = ms_fs_fstat(*fd, st) == 0;
+    return true;
+  }
   MsStackCStr p;
   if (!fs_open_path(j, j->path, &p)) return false;
-  const int opened = uv_open_fd(p.ptr, flags | UV_FS_O_NONBLOCK, 0600);
+  int opened = uv_open_fd(p.ptr, flags | UV_FS_O_NONBLOCK, 0600);
   ms_stack_cstr_free(&p);
   if (only_regular && opened == UV_ENXIO) {
     j->not_regular = true;
     return false;
+  }
+  if (!only_regular && opened == UV_ENXIO && (flags & (UV_FS_O_WRONLY | UV_FS_O_RDWR)) != 0) {
+    FsJob open_j = fs_job(j->path);
+    open_j.op = J_OPEN;
+    open_j.a = flags;
+    open_j.b = 0600;
+    ms_fs_run(&open_j, ms_fs_path_job);
+    if (open_j.found && open_j.status == MS_STATUS_OK) {
+      opened = open_j.fd;
+      open_j.fd = -1;
+#ifndef _WIN32
+      const int cur = fcntl(opened, F_GETFL, 0);
+      if (cur >= 0) (void)fcntl(opened, F_SETFL, cur | O_NONBLOCK);
+#endif
+    } else {
+      j->status = open_j.status;
+      ms_err_release(&j->err);
+      j->err = open_j.err;
+      open_j.err = (MsErr){0};
+      ms_fs_job_free(&open_j);
+      return false;
+    }
+    ms_fs_job_free(&open_j);
   }
   if (opened < 0) {
     fs_job_fail(j, opened, "open", j->path);
@@ -385,7 +421,7 @@ static bool open_fd_checked(FsJob *j, int flags, uv_file *fd, uv_stat_t *st, boo
   *fd = opened;
   *have_st = ms_fs_fstat(opened, st) == 0;
   if (only_regular && !(*have_st && is_regular(st))) {
-    (void)ms_file_close_fd(opened);
+    j->fd = opened;
     j->not_regular = true;
     return false;
   }
@@ -411,14 +447,24 @@ static void whole_write_exec(void *data) {
   bool have = false;
   const bool here = j->flag != 0;
   if (!open_fd_checked(j, UV_FS_O_WRONLY | UV_FS_O_CREAT | (int)j->a, &fd, &st, &have, !here)) return;
+  const bool waits = here && have && !is_regular(&st);
   const size_t step = here ? WRITE_STEP : WRITE_JOB_STEP;
   for (size_t done = 0; done < j->other.len;) {
     if (here && ms_std_cancelled()) {
       j->status = ms_std_text("cancelled", &j->err);
       break;
     }
+#ifndef _WIN32
+    if (waits && (ms_task_wait_fd(fd, MS_WAIT_WRITE, -1) & MS_WAIT_CANCELLED) != 0) {
+      j->status = ms_std_text("cancelled", &j->err);
+      break;
+    }
+#else
+    (void)waits;
+#endif
     const size_t end = j->other.len - done < step ? j->other.len - done : step;
     const int64_t n = xfer_sync(fd, (uint8_t *)(uintptr_t)j->other.ptr + done, end, true, -1);
+    if (n == UV_EAGAIN && waits) continue;
     if (n < 0) {
       fs_job_fail(j, (int)n, "write", j->path);
       break;

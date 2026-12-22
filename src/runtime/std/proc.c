@@ -41,7 +41,8 @@ typedef struct MsRun {
   size_t input_len;
   uint8_t *read_buf;
   ByteBuf output[2];
-  int64_t remaining, timeout_ns;
+  uint64_t remaining;
+  int64_t timeout_ns;
 } MsRun;
 typedef struct MsSignalWatcher {
   uv_mutex_t lock;
@@ -201,9 +202,9 @@ static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
   MsRun *r = c->run;
   const int which = s == (uv_stream_t *)&r->pipes[2] ? 2 : 1;
   if (n > 0) {
-    const size_t acc = (int64_t)n > r->remaining ? (size_t)r->remaining : (size_t)n;
+    const size_t acc = (uint64_t)n > r->remaining ? (size_t)r->remaining : (size_t)n;
     __builtin_memcpy(byte_buf_extend(&r->output[which - 1], acc), b->base, acc);
-    r->remaining -= (int64_t)acc;
+    r->remaining -= (uint64_t)acc;
     if (acc != (size_t)n) {
       r->overflow = true;
       child_kill_group(c);
@@ -230,6 +231,7 @@ typedef struct {
   MsSysSpawnOpts opts;
   int parent[3];
   bool attach_run;
+  bool *taken;
 } ChildSpawnOp;
 
 static void child_spawn_op(MsServiceOp *base) {
@@ -251,7 +253,10 @@ static void child_spawn_op(MsServiceOp *base) {
       if (uv_pipe_init(loop, &r->pipes[s], 0) == 0) {
         c->open_handles++;
         r->open[s] = true;
-        if (uv_pipe_open(&r->pipes[s], o->parent[s]) != 0) attached = false;
+        if (uv_pipe_open(&r->pipes[s], o->parent[s]) == 0)
+          o->taken[s] = true;
+        else
+          attached = false;
       } else {
         attached = false;
       }
@@ -303,6 +308,7 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
   char **av = cvec(args, prog), **ev = has_env ? cvec(env_pairs, NULL) : NULL;
   int stdio_fd[3];
   int theirs[3] = {-1, -1, -1};
+  bool taken[3] = {false, false, false};
   int rc = 0;
   for (int s = 0; s < 3 && rc == 0; s++) {
     stdio_fd[s] = modes[s] == 1 ? s : -1;
@@ -326,12 +332,13 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
         .prog = p, .cwd = d, .argv = av, .envp = ev, .stdio_fd = {stdio_fd[0], stdio_fd[1], stdio_fd[2]}};
     __builtin_memcpy(op->parent, parent, sizeof op->parent);
     op->attach_run = run != NULL;
+    op->taken = taken;
     rc = ms_service_run_sync(&op->op);
     if (rc != 0) *status = start_fail(rc, "fork/exec ", p, err);
   }
   for (int s = 0; s < 3; s++) {
     close_fd(theirs[s]);
-    if (rc != 0 && (run == NULL || !run->open[s])) {
+    if (rc != 0 && !taken[s]) {
       close_fd(parent[s]);
       parent[s] = -1;
     }
@@ -346,7 +353,7 @@ static MsChild *spawn_child(const MsString *prog, const MsList *args, uint8_t ha
   }
   return c;
 }
-uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, const MsList *input, int64_t limit,
+uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, const MsList *input, uint64_t limit,
                                       int64_t timeout_ns, uint8_t has_cwd, const MsString *cwd, uint8_t has_env,
                                       const MsList *env_pairs, MsCommandOut *out, MsErr *err) {
   MsRun *r = ms_alloc_zeroed(sizeof *r);
