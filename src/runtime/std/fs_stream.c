@@ -87,12 +87,15 @@ static void io_job_fn(void *arg) {
 }
 static uint8_t run_wait_fd(const MsStream *s, bool wr, MsErr *err) {
   if (!s->waitable) {
-    while (!wr && !ms_pool_on_thread() && ms_sys_fs_read_ready(s->fd) == 0)
+    while (!wr && !ms_pool_on_thread() && ms_sys_fs_read_ready(s->fd) == 0) {
+      if (ms_task_read_limit_passed()) return ms_std_status(MS_STATUS_TIMED_OUT, err);
       if ((ms_task_sleep(READY_POLL_NS) & MS_WAIT_CANCELLED) != 0) return ms_std_text("cancelled", err);
+    }
     return ms_std_cancelled() ? ms_std_text("cancelled", err) : MS_STATUS_OK;
   }
-  if ((ms_task_wait_fd(s->fd, wr ? MS_WAIT_WRITE : MS_WAIT_READ, -1) & MS_WAIT_CANCELLED) != 0)
-    return ms_std_text("cancelled", err);
+  const uint32_t got = ms_task_wait_fd(s->fd, wr ? MS_WAIT_WRITE : MS_WAIT_READ, -1);
+  if ((got & MS_WAIT_CANCELLED) != 0) return ms_std_text("cancelled", err);
+  if ((got & MS_WAIT_TIMEOUT) != 0) return ms_std_status(MS_STATUS_TIMED_OUT, err);
   return MS_STATUS_OK;
 }
 static uint8_t stream_xfer(const MsStream *s, IoJob *j, const char *op, bool text_err, size_t *done, MsErr *err) {
