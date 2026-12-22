@@ -578,7 +578,7 @@ fn client_handshake(
 	msstd_net_connection_write_bytes(conn, req, time_left(start, budget))?
 
 	head := read_response_head(conn, start, budget)?
-	checked := ws_check_response(head, key, options.subprotocols)?
+	checked := ws_check_response(head, key, options.subprotocols, options.compression)?
 	return ok(Handshaken(
 		compress: checked.compress, subprotocol: checked.subprotocol,
 		leftover: head.leftover.clone()

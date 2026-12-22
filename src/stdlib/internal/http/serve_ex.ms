@@ -119,6 +119,13 @@ export fn headers_from_head(hold head &Bytes) HttpHeaders {
 	}
 }
 
+export fn serve_exchange_raw_head(addr Int) Bytes? {
+	ex := ex_view(addr)
+	if not ex.use_raw_req_hdrs { return null }
+
+	return msrt_bytes_from_ptr(blob_at(ex.req_blob_addr), ex.req_blob_len)
+}
+
 export fn serve_exchange_headers(addr Int) HttpHeaders {
 	ex := ex_view(addr)
 	if not ex.use_raw_req_hdrs { return ex.req_hdrs.clone() }
