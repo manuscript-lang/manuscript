@@ -574,12 +574,12 @@ static void hash_normalized_body(MsSha256 *ctx, const MirModule *module, const M
       case MI_TYPEMASK:
         if (inst->imm.a < module->type_defs.len) sym_hspan(ctx, ms_names_span(&module->names, module->type_defs.ptr[inst->imm.a].name));
         if (inst->imm.c == 0) { sym_h32(ctx, inst->imm.b); sym_h32(ctx, 0); }
-        else { sym_h32(ctx, inst->imm.c); for (uint32_t w = 0; w < inst->imm.c && (size_t)inst->imm.b + w < module->field_masks.len; w++) sym_h32(ctx, module->field_masks.ptr[inst->imm.b + w]); }
+        else { sym_h32(ctx, inst->imm.c); for (uint32_t w = 0; w < inst->imm.c && (size_t)inst->imm.b + w < module->field_masks.len; w++) sym_h64(ctx, module->field_masks.ptr[inst->imm.b + w]); }
         break;
       case MI_CASE: case MI_ALTFIELD: case MI_ALTMASK: if (inst->imm.a < module->alts.len) sym_hspan(ctx, ms_names_span(&module->names, module->alts.ptr[inst->imm.a].name)); sym_h32(ctx, inst->imm.b); sym_h32(ctx, inst->imm.c); sym_h64(ctx, (uint64_t)inst->imm.i); break;
       case MI_VTABLE: if (inst->imm.a < module->vtables.len) sym_hspan(ctx, ms_names_span(&module->names, module->vtables.ptr[inst->imm.a].name)); sym_h32(ctx, inst->imm.b); break;
       case MI_METHOD: if (inst->imm.a < module->ifaces.len) sym_hspan(ctx, ms_names_span(&module->names, module->ifaces.ptr[inst->imm.a].name)); sym_h32(ctx, inst->imm.b); break;
-      case MI_NONE: sym_h32(ctx, inst->imm.a); sym_h32(ctx, inst->imm.c); break;
+      case MI_NONE: sym_h32(ctx, inst->imm.a); sym_h32(ctx, inst->imm.b); sym_h32(ctx, inst->imm.c); break;
       default: break;
       }
     }

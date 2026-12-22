@@ -790,7 +790,7 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
     }
     ms_span_list_free(&paths);
   }
-  qsort(files.ptr, files.len, sizeof(RenameFile), compare_rename_file);
+  if (files.len > 1) qsort(files.ptr, files.len, sizeof(RenameFile), compare_rename_file);
   /* Apply the edits to a copy of every file, so the result can be checked before it is proposed. */
   MsOverlayFile *changed = MS_ARENA_NEW_ARRAY(analysis.arena, MsOverlayFile, files.len + 1);
   MsStrBuild body = ms_strbuild_new();
@@ -805,7 +805,7 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
       goto release;
     }
     EditList edits = file->edits;
-    qsort(edits.ptr, edits.len, sizeof(Edit), compare_edit_descending);
+    if (edits.len > 1) qsort(edits.ptr, edits.len, sizeof(Edit), compare_edit_descending);
     MsStrBuild text = ms_strbuild_new();
     ms_strbuild_append(&text, source);
     if (f > 0) ms_strbuild_append_byte(&body, ',');

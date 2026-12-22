@@ -758,7 +758,7 @@ static void hash_inst_canon(CanonHash *h, const MirInst *inst) {
   default: break;
   }
   switch ((MirImmTag)inst->imm.tag) {
-  case MI_NONE: hash_u32(h->ctx, inst->imm.a); hash_u32(h->ctx, inst->imm.c); break;
+  case MI_NONE: hash_u32(h->ctx, inst->imm.a); hash_u32(h->ctx, inst->imm.b); hash_u32(h->ctx, inst->imm.c); break;
   case MI_STR: hash_span(h->ctx, ms_names_span(&h->module->strings, inst->imm.a)); break;
   case MI_FUNC: hash_func_id_canon(h, inst->imm.a); break;
   case MI_EXT: hash_extern_canon(h, inst->imm.a); break;

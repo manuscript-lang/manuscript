@@ -120,16 +120,17 @@ static void enqueue(LspInput *input, Entry entry) {
   uv_mutex_unlock(&input->lock);
 }
 
-typedef struct Reader {
+struct LspReader {
   LspInput *input;
   FILE *file;
   int source;
   bool track;
+  bool joined;
   uv_thread_t thread;
-} Reader;
+};
 
 static void read_loop(void *argument) {
-  Reader *reader = argument;
+  LspReader *reader = argument;
   LspInput *input = reader->input;
   MsStrBuild body = ms_strbuild_new();
   for (;;) {
@@ -145,6 +146,7 @@ static void read_loop(void *argument) {
                            .source = reader->source});
   }
   ms_strbuild_free(&body);
+  if (!reader->joined) ms_free(reader);
 }
 
 LspInput *lsp_input_create(void) {
@@ -159,14 +161,28 @@ LspInput *lsp_input_create(void) {
   return input;
 }
 
-bool lsp_input_attach(LspInput *input, FILE *file, int source, bool track) {
-  Reader *reader = ms_alloc(sizeof *reader);
-  *reader = (Reader){.input = input, .file = file, .source = source, .track = track};
+static LspReader *attach_reader(LspInput *input, FILE *file, int source, bool track, bool joined) {
+  LspReader *reader = ms_alloc(sizeof *reader);
+  *reader = (LspReader){.input = input, .file = file, .source = source, .track = track, .joined = joined};
   if (uv_thread_create(&reader->thread, read_loop, reader) != 0) {
     ms_free(reader);
-    return false;
+    return NULL;
   }
-  return true;
+  return reader;
+}
+
+LspReader *lsp_input_attach_handle(LspInput *input, FILE *file, int source, bool track) {
+  return attach_reader(input, file, source, track, true);
+}
+
+bool lsp_input_attach(LspInput *input, FILE *file, int source, bool track) {
+  return attach_reader(input, file, source, track, false) != NULL;
+}
+
+void lsp_input_join(LspReader *reader) {
+  if (reader == NULL) return;
+  (void)uv_thread_join(&reader->thread);
+  ms_free(reader);
 }
 
 LspInput *lsp_input_start(FILE *file) {
