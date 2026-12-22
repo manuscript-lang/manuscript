@@ -321,14 +321,20 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       out = mir_b_str_lit(hl->b, ms_names_span(hl->cx->program->names, hl->cx->program->modules.ptr[hl->hfn->module].file));
     } else if ((ref == NULL || ref->kind == MS_REF_NONE) && rv->expr != NULL && rv->expr->kind == MS_E_MEMBER &&
         rv->a.place != HIR_NO_PLACE) {
+      const HirLocal aroot = hl_root_local(hl, rv->a.place);
+      const bool moves = rv->a.mode == HIR_MOVE &&
+                         (aroot == HIR_NO_LOCAL || hl->borrowed_local == NULL || hl->borrowed_local[aroot] == 0);
+      const MirValue raw_base = hl_eval_op(hl, rv->a, MIR_NONE, moves);
+      const MirTy raw_bty = mir_b_ty(hl->b, raw_base);
       MirTy bty = MIR_VOID;
-      MirValue base = hl_deref_val(hl, hl_eval_op(hl, rv->a, MIR_NONE, false), &bty);
+      MirValue base = hl_deref_val(hl, raw_base, &bty);
       const MirTyData *bd = mir_ty_data(hl->cx->module, bty);
       if (bd != NULL && bd->is_opt) { bty = bd->elem; base = mir_b_opt_get(hl->b, base, bty); bd = mir_ty_data(hl->cx->module, bty); }
       const uint32_t fi = hl_member_field_index(hl->cx, bty, rv->expr->u.member.name);
       const MirTy fty = hl->cx->module->type_defs.ptr[bd->id].fields[fi].ty;
       out = mir_b_type_get(hl->b, base, bd->id, fi, fty);
       if (mir_needs_drop(hl->cx->module, fty)) out = mir_b_clone(hl->b, out, fty);
+      if (moves && mir_needs_drop(hl->cx->module, raw_bty)) mir_b_drop(hl->b, raw_base);
     } else if (ref != NULL && ref->kind == MS_REF_CASE) {
       const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
       out = d->is_opt ? mir_b_opt_none(hl->b, dst_ty)

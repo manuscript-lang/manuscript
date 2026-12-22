@@ -151,9 +151,11 @@ MirValue hl_emit_make_text(HirLowerCtx *hl, const HirRvalue *rv) {
   if (total == 0) return mir_b_str_lit(hl->b, ms_span_of_text(""));
   MirTy stack_tys[16], *tys = total <= 16 ? stack_tys : ms_alloc(total * sizeof *tys);
   MirValue stack_vals[16], *vals = total <= 16 ? stack_vals : ms_alloc(total * sizeof *vals);
+  bool stack_drop[16], *drop = total <= 16 ? stack_drop : ms_alloc(total * sizeof *drop);
   bool any_int = false, first_borrowed = false;
   uint32_t arg_at = 0;
   for (uint32_t i = 0; i < total; i++) {
+    drop[i] = false;
     const MsTextPart part = rv->expr->u.text.ptr[i];
     if (part.expr == NULL) {
       vals[i] = mir_b_str_lit(hl->b, part.lit);
@@ -170,6 +172,7 @@ MirValue hl_emit_make_text(HirLowerCtx *hl, const HirRvalue *rv) {
     } else {
       pv = hl_emit_value_text(hl, pv, pty, op.ast);
       pty = MIR_STR;
+      drop[i] = true;
     }
     vals[i] = pv;
     tys[i] = pty;
@@ -179,13 +182,19 @@ MirValue hl_emit_make_text(HirLowerCtx *hl, const HirRvalue *rv) {
     res = hl_call_join(hl, tys[0] == MIR_UINT64 ? "msrt_uint_to_string" : "msrt_int_to_string", tys, 1, vals, MR_NONE);
   } else if (total == 1) {
     res = first_borrowed ? mir_b_clone(hl->b, vals[0], MIR_STR) : vals[0];
-  } else if (total == 2 && !any_int) {
-    res = hl_call_join(hl, "msrt_string_concat", tys, 2, vals, MR_STRING_CONCAT);
   } else {
-    res = hl_call_join(hl, "msrt_string_join", tys, total, vals, MR_STRING_JOIN);
+    if (total == 2 && !any_int) {
+      res = hl_call_join(hl, "msrt_string_concat", tys, 2, vals, MR_STRING_CONCAT);
+    } else {
+      res = hl_call_join(hl, "msrt_string_join", tys, total, vals, MR_STRING_JOIN);
+    }
+    for (uint32_t i = 0; i < total; i++) {
+      if (drop[i]) mir_b_drop(hl->b, vals[i]);
+    }
   }
   if (tys != stack_tys) ms_free(tys);
   if (vals != stack_vals) ms_free(vals);
+  if (drop != stack_drop) ms_free(drop);
   return res;
 }
 
