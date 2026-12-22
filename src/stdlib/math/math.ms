@@ -309,8 +309,8 @@ export fn divmod(dividend, divisor Int) DivMod? {
 // print(parse_int("ff", 16)?)  // 255
 // ```
 export fn gcd(left, right Int) Int {
-	var a = left.abs()
-	var b = right.abs()
+	var a = abs_magnitude(left)
+	var b = abs_magnitude(right)
 
 	while b != 0 {
 		next := a % b
@@ -318,7 +318,16 @@ export fn gcd(left, right Int) Int {
 		b = next
 	}
 
-	return a
+	result := a.to_int()
+	if result == null { panic("integer overflow") }
+	return result
+}
+
+fn abs_magnitude(value Int) UInt64 {
+	if value >= 0 { return value.to_uint64() or 0 }
+	if value == min_int { return (max_int.to_uint64() or 0) + 1 }
+
+	return (-value).to_uint64() or 0
 }
 
 // Returns the non-negative least common multiple; zero when either value is zero.

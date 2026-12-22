@@ -288,10 +288,10 @@ fn parse_decimal(text &String) BigRat! {
 	numerator := parse_digits(point.join(""))?
 	scale := digits - exponent
 	if scale <= 0 {
-		return ok(BigRat(num: numerator * pow10(-scale), den: big_int_of_int(1)))
+		return ok(BigRat(num: numerator * pow10(-scale)?, den: big_int_of_int(1)))
 	}
 
-	return rat(numerator, pow10(scale))
+	return rat(numerator, pow10(scale)?)
 }
 
 // Keep malformed decimal syntax distinct from an exponent exceeding the integer range.
@@ -595,10 +595,9 @@ fn shr(value &BigInt, count Int) BigInt {
 	panic("bigrat: shift count out of range")
 }
 
-fn pow10(count Int) BigInt {
-	if result := big_int_of_int(10).pow(count) { return result }
-
-	panic("pow10: negative or oversized exponent")
+fn pow10(count Int) BigInt! {
+	if result := big_int_of_int(10).pow(count) { return ok(result) }
+	return error(Error("bigrat: limit exceeded", kind: "EOVERFLOW"))
 }
 
 // Returns the floor of `numerator / denominator` for a positive denominator.

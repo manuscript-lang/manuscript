@@ -499,8 +499,7 @@ type Through[A, B] {
 
 fn var Through[A, B].next() B?! {
 	while true {
-		item := self.out.pop()
-		if item != null { return ok(item) }
+		if not self.out.is_empty() { return ok(self.out.pop()) }
 		if self.finished { return ok(null) }
 
 		step := self.input.next()?

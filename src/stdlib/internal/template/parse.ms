@@ -322,6 +322,19 @@ fn lex_string(raw &Bytes, start, line UInt) Lexed! {
 	return error(syntax_error(line: line, reason: "unterminated string"))
 }
 
+fn valid_number(raw &Bytes, start, end UInt) Bool {
+	var dots UInt = 0
+
+	for i in start..end {
+		if raw[i] != b'.' { continue }
+
+		dots += 1
+		if dots > 1 or i + 1 >= end or not is_digit(raw[i + 1]) { return false }
+	}
+
+	return true
+}
+
 // A number or word token: its first byte, then every byte `kind` continues with.
 fn lex_span(text &String, raw &Bytes, start UInt, kind TokKind) Lexed {
 	var i UInt = start + 1
@@ -342,12 +355,19 @@ fn lex_token(text &String, raw &Bytes, i, line UInt) Lexed! {
 	symbol := lex_symbol(text, raw, i)
 	if symbol != null { return ok(symbol) }
 	if raw[i] == b'"' { return lex_string(raw, i, line) }
+
 	if (
 		is_digit(raw[i])
 		or (raw[i] == b'-' and i + 1 < raw.length() and is_digit(raw[i + 1]))
 	) {
-		return ok(lex_span(text, raw, i, TokKind.Num))
+		lexed := lex_span(text, raw, i, TokKind.Num)
+		if not valid_number(raw, i, lexed.next) {
+			return error(syntax_error(line: line, reason: "malformed number"))
+		}
+
+		return ok(lexed)
 	}
+
 	if is_word_start(raw[i]) { return ok(lex_span(text, raw, i, TokKind.Word)) }
 
 	return error(syntax_error(line: line, reason: "unexpected character"))

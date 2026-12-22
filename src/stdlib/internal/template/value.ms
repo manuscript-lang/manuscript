@@ -204,9 +204,58 @@ fn kind_of(value &JsonValue) Int {
 	}
 }
 
+fn array_items(hold value &JsonValue) &List[JsonValue]? {
+	return match value {
+		ArrayValue(list) => list
+		_ => null
+	}
+}
+
+fn object_members(hold value &JsonValue) &Map[String, JsonValue]? {
+	return match value {
+		ObjectValue(members) => members
+		_ => null
+	}
+}
+
+fn arrays_equal(left, right &List[JsonValue]) Bool {
+	if left.length() != right.length() { return false }
+
+	for i in 0..left.length() {
+		if not equal(left[i], right[i]) { return false }
+	}
+	return true
+}
+
+fn objects_equal(left, right &Map[String, JsonValue]) Bool {
+	if left.length() != right.length() { return false }
+
+	for key in left.keys() {
+		other := right.get(key)
+		if other == null { return false }
+		if not equal(left.get(key) or JsonValue.Null, other) { return false }
+	}
+
+	return true
+}
+
 export fn equal(left, right &JsonValue) Bool {
 	if kind_of(left) != kind_of(right) { return false }
 	if number_text(left) != null { return compare_values(left, right) == 0 }
+
+	left_arr := array_items(left)
+
+	if left_arr != null {
+		right_arr := array_items(right)
+		return right_arr != null and arrays_equal(left_arr, right_arr)
+	}
+
+	left_obj := object_members(left)
+
+	if left_obj != null {
+		right_obj := object_members(right)
+		return right_obj != null and objects_equal(left_obj, right_obj)
+	}
 
 	return to_text(left) == to_text(right) and left.is_null() == right.is_null()
 }
