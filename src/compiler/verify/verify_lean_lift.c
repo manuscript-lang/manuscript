@@ -735,9 +735,11 @@ void ms_verify_lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *
       }
     } else if (t->kind == MT_SWITCH) {
       const MsSpan scrut = val_expr(c, t->value);
+      const bool is_u64 = mir_ty_data(c->m, mir_ty_unscoped(mir_value_ty(c->fn, t->value)))->kind == MK_UINT64;
       for (uint32_t ci = 0; ci < t->ncases; ci++) {
         emit_indent(out, indent);
-        ms_strbuild_printf(out, "if (%.*s) == (%lld : Int) then do\n", (int)scrut.len, scrut.ptr, (long long)t->cases[ci].value);
+        if (is_u64) ms_strbuild_printf(out, "if (%.*s) == (%llu : Int) then do\n", (int)scrut.len, scrut.ptr, (unsigned long long)(uint64_t)t->cases[ci].value);
+        else ms_strbuild_printf(out, "if (%.*s) == (%lld : Int) then do\n", (int)scrut.len, scrut.ptr, (long long)t->cases[ci].value);
         lift_edge(c, &t->cases[ci].target, indent + 1, out);
         emit_indent(out, indent);
         ms_strbuild_append_text(out, "else ");

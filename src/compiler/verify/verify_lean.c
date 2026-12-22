@@ -339,7 +339,7 @@ static void emit_target(const MirTarget *t, MsStrBuild *out) {
   ms_strbuild_append_text(out, "] }");
 }
 
-static void emit_term(const MirTerm *t, MsStrBuild *out) {
+static void emit_term(const MirModule *m, const MirFunc *fn, const MirTerm *t, MsStrBuild *out) {
   switch ((MirTermKind)t->kind) {
   case MT_BR:
     ms_strbuild_append_text(out, ".br ");
@@ -351,12 +351,14 @@ static void emit_term(const MirTerm *t, MsStrBuild *out) {
     ms_strbuild_append_byte(out, ' ');
     emit_target(&t->b, out);
     break;
-  case MT_SWITCH:
+  case MT_SWITCH: {
+    const bool is_u64 = mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, t->value)))->kind == MK_UINT64;
     ms_strbuild_printf(out, ".switch %u [", t->value);
     for (uint32_t i = 0; i < t->ncases; i++) {
       if (i > 0) ms_strbuild_append_text(out, ", ");
       ms_strbuild_append_byte(out, '(');
-      emit_int_lit(out, t->cases[i].value);
+      if (is_u64) ms_strbuild_printf(out, "%llu", (unsigned long long)(uint64_t)t->cases[i].value);
+      else emit_int_lit(out, t->cases[i].value);
       ms_strbuild_append_text(out, ", ");
       emit_target(&t->cases[i].target, out);
       ms_strbuild_append_byte(out, ')');
@@ -364,6 +366,7 @@ static void emit_term(const MirTerm *t, MsStrBuild *out) {
     ms_strbuild_append_text(out, "] ");
     emit_target(&t->b, out);
     break;
+  }
   case MT_RET:
     if (t->value == MIR_NONE) ms_strbuild_append_text(out, ".ret none");
     else ms_strbuild_printf(out, ".ret (some %u)", t->value);
@@ -501,6 +504,8 @@ static bool dom_proves_lt(const MirFunc *fn, const MirDomTree *dom, const MirPre
   return false;
 }
 
+static bool unsigned_fits_ty(const MirModule *m, MirTy src_ty, MirTy dst_ty);
+
 static bool is_guarded_chk(const MirModule *m, const MirFunc *fn, const MirDomTree *dom, const MirPreds *preds,
                            const MirInst *const *defs, uint32_t nvals, MirBlock bi, const MirInst *in) {
   const MirIChk ck = (MirIChk)in->imm.a;
@@ -525,6 +530,8 @@ static bool is_guarded_chk(const MirModule *m, const MirFunc *fn, const MirDomTr
       return true;
     }
     if (idx_u_unsigned && is_unsigned_ty(m, mir_value_ty(fn, len_u)) &&
+        unsigned_fits_ty(m, mir_value_ty(fn, idx_u), mir_value_ty(fn, idx)) &&
+        unsigned_fits_ty(m, mir_value_ty(fn, len_u), mir_value_ty(fn, len)) &&
         dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx_u, len_u, true)) {
       return true;
     }
@@ -924,7 +931,7 @@ void ms_verify_emit_lean_ir(const MirModule *m, const MsVerifyLowered *lowered,
         ms_strbuild_printf(out, "], line := %u }%s\n", in->loc.line, ii + 1 < blk->insts.len ? "," : "");
       }
       ms_strbuild_append_text(out, "      ],\n      term := ");
-      emit_term(&blk->term, out);
+      emit_term(m, fn, &blk->term, out);
       ms_strbuild_printf(out, " }%s\n", bi + 1 < fn->blocks.len ? "," : "");
     }
     ms_strbuild_append_text(out, "  ]\n}\n\n");

@@ -549,6 +549,7 @@ void ms_search_project_describe(MsArena *arena, const MsProjectScan *scan, MsSym
   }
   for (size_t i = 0; i < cache_len; i++) {
     if (cache[i].loaded) {
+      ms_inspection_free(&cache[i].inspection);
       ms_checked_input_free(&cache[i].checked);
     }
     ms_arena_free(&cache[i].arena);
