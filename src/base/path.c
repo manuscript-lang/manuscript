@@ -44,64 +44,9 @@ MsSpan ms_path_ext(MsSpan path) {
   return ms_span_of(path.ptr + path.len, 0);
 }
 
-/* The next element of `path` from `*at`, skipping separators; false at the end. */
-static bool next_element(MsSpan path, size_t *at, MsSpan *element) {
-  while (*at < path.len && path.ptr[*at] == '/') (*at)++;
-  if (*at >= path.len) return false;
-  size_t start = *at;
-  while (*at < path.len && path.ptr[*at] != '/') (*at)++;
-  *element = ms_span_of(path.ptr + start, *at - start);
-  return true;
-}
-
 bool ms_path_escapes(MsSpan relative) {
   if (ms_span_is_text(relative, "..")) return true;
   return ms_span_starts_with_text(relative, "../");
-}
-
-bool ms_path_relative(MsStrBuild *out, MsSpan base, MsSpan target) {
-  if (ms_path_is_absolute(base) != ms_path_is_absolute(target)) return false;
-  MsStrBuild base_clean = ms_strbuild_new();
-  MsStrBuild target_clean = ms_strbuild_new();
-  ms_path_clean(&base_clean, base);
-  ms_path_clean(&target_clean, target);
-  const MsSpan from = ms_strbuild_span(&base_clean);
-  const MsSpan to = ms_strbuild_span(&target_clean);
-  size_t from_at = 0, to_at = 0;
-  MsSpan from_element = {0}, to_element = {0};
-  /* Skip the shared leading elements. */
-  size_t common_from = 0, common_to = 0;
-  while (true) {
-    size_t next_from = from_at, next_to = to_at;
-    const bool has_from = next_element(from, &next_from, &from_element) && !ms_span_is_text(from_element, ".");
-    const bool has_to = next_element(to, &next_to, &to_element) && !ms_span_is_text(to_element, ".");
-    if (!has_from || !has_to || !ms_span_equal(from_element, to_element)) break;
-    from_at = next_from;
-    to_at = next_to;
-    common_from = from_at;
-    common_to = to_at;
-  }
-  bool first = true;
-  size_t rest = common_from;
-  while (next_element(from, &rest, &from_element)) {
-    if (ms_span_is_text(from_element, "..")) { /* cannot walk up out of an unknown directory */
-      ms_strbuild_free(&base_clean);
-      ms_strbuild_free(&target_clean);
-      return false;
-    }
-    ms_strbuild_append_text(out, first ? ".." : "/..");
-    first = false;
-  }
-  rest = common_to;
-  while (next_element(to, &rest, &to_element)) {
-    if (!first) ms_strbuild_append_byte(out, '/');
-    ms_strbuild_append(out, to_element);
-    first = false;
-  }
-  if (first) ms_strbuild_append_byte(out, '.');
-  ms_strbuild_free(&base_clean);
-  ms_strbuild_free(&target_clean);
-  return true;
 }
 
 /* ---- Merged from src/base/path_rules.c ---- */
@@ -350,6 +295,73 @@ static void ms_path_join_with(MsPathRules rules, MsSpan first, MsSpan second, Ms
   ms_strbuild_free(&joined);
 }
 
+static bool same_prefix(MsPathRules rules, MsSpan a, MsSpan b) {
+  if (a.len != b.len) return false;
+  if (rules != MS_PATH_RULES_WINDOWS) return ms_span_equal(a, b);
+  for (size_t i = 0; i < a.len; i++) {
+    uint8_t ca = a.ptr[i], cb = b.ptr[i];
+    if (ca >= 'A' && ca <= 'Z') ca = (uint8_t)(ca + ('a' - 'A'));
+    if (cb >= 'A' && cb <= 'Z') cb = (uint8_t)(cb + ('a' - 'A'));
+    if (ca == '\\') ca = '/';
+    if (cb == '\\') cb = '/';
+    if (ca != cb) return false;
+  }
+  return true;
+}
+
+static bool ms_path_relative_with(MsPathRules rules, MsStrBuild *out, MsSpan base, MsSpan target) {
+  MsStrBuild base_clean = ms_strbuild_new();
+  MsStrBuild target_clean = ms_strbuild_new();
+  ms_path_clean_with(rules, base, &base_clean);
+  ms_path_clean_with(rules, target, &target_clean);
+  const MsSpan from = ms_strbuild_span(&base_clean);
+  const MsSpan to = ms_strbuild_span(&target_clean);
+  const Parsed pf = parse(rules, from);
+  const Parsed pt = parse(rules, to);
+  bool ok = pf.prefix_kind == pt.prefix_kind && has_root(&pf) == has_root(&pt) &&
+            pf.physical_root == pt.physical_root && pf.verbatim == pt.verbatim &&
+            same_prefix(rules, ms_span_of(from.ptr, pf.prefix_length), ms_span_of(to.ptr, pt.prefix_length));
+  if (ok) {
+    size_t from_at = pf.body, to_at = pt.body;
+    size_t common_from = from_at, common_to = to_at;
+    Element fe = {0}, te = {0};
+    while (true) {
+      size_t nf = from_at, nt = to_at;
+      const bool hf = next_rule_element(&pf, from, &nf, &fe);
+      const bool ht = next_rule_element(&pt, to, &nt, &te);
+      if (!hf || !ht ||
+          !ms_span_equal(ms_span_of(from.ptr + fe.start, fe.length), ms_span_of(to.ptr + te.start, te.length)))
+        break;
+      from_at = nf;
+      to_at = nt;
+      common_from = from_at;
+      common_to = to_at;
+    }
+    bool first = true;
+    size_t rest = common_from;
+    while (next_rule_element(&pf, from, &rest, &fe)) {
+      if (fe.parent) { /* cannot walk up out of an unknown directory */
+        ok = false;
+        break;
+      }
+      ms_strbuild_append_text(out, first ? ".." : "/..");
+      first = false;
+    }
+    if (ok) {
+      rest = common_to;
+      while (next_rule_element(&pt, to, &rest, &te)) {
+        if (!first) ms_strbuild_append_byte(out, '/');
+        ms_strbuild_append(out, ms_span_of(to.ptr + te.start, te.length));
+        first = false;
+      }
+      if (first) ms_strbuild_append_byte(out, '.');
+    }
+  }
+  ms_strbuild_free(&base_clean);
+  ms_strbuild_free(&target_clean);
+  return ok;
+}
+
 /* ---- the host's rules ---- */
 
 bool ms_path_is_separator(uint8_t byte) { return ms_path_is_separator_with(HOST_RULES, byte); }
@@ -358,3 +370,6 @@ void ms_path_clean(MsStrBuild *out, MsSpan path) { ms_path_clean_with(HOST_RULES
 void ms_path_join(MsSpan first, MsSpan second, MsStrBuild *out) { ms_path_join_with(HOST_RULES, first, second, out); }
 MsSpan ms_path_base(MsSpan path) { return ms_path_base_with(HOST_RULES, path); }
 void ms_path_dir(MsSpan path, MsStrBuild *out) { ms_path_dir_with(HOST_RULES, path, out); }
+bool ms_path_relative(MsStrBuild *out, MsSpan base, MsSpan target) {
+  return ms_path_relative_with(HOST_RULES, out, base, target);
+}

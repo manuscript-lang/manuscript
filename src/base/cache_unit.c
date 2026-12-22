@@ -50,6 +50,37 @@ static void test_binary_id_and_keys(MsSpan tmp) {
   check(ms_cache_binary_id(ms_strbuild_span(&plain), pid), "binary_id fallback");
   ms_strbuild_free(&plain);
 
+  /* Crafted ELF64 with PT_NOTE descsz=0xFFFFFFFF must not wrap and over-read; falls back cleanly to SHA-256. */
+  uint8_t bad_elf[64 + 56 + 16] = {0};
+  bad_elf[0] = 0x7f;
+  bad_elf[1] = 'E';
+  bad_elf[2] = 'L';
+  bad_elf[3] = 'F';
+  bad_elf[4] = 2;
+  bad_elf[5] = 1; /* ELF64 LE */
+  bad_elf[32] = 64; /* e_phoff = 64 */
+  bad_elf[54] = 56; /* e_phentsize = 56 */
+  bad_elf[56] = 1; /* e_phnum = 1 */
+  bad_elf[64] = 4; /* p_type = PT_NOTE */
+  bad_elf[64 + 8] = 120; /* p_offset = 120 */
+  bad_elf[64 + 32] = 16; /* p_filesz = 16 */
+  bad_elf[120] = 4; /* namesz = 4 */
+  bad_elf[124] = 0xff;
+  bad_elf[125] = 0xff;
+  bad_elf[126] = 0xff;
+  bad_elf[127] = 0xff; /* descsz = UINT32_MAX */
+  bad_elf[128] = 3; /* NT_GNU_BUILD_ID */
+  bad_elf[132] = 'G';
+  bad_elf[133] = 'N';
+  bad_elf[134] = 'U';
+  bad_elf[135] = '\0';
+  MsStrBuild bad_elf_path = ms_strbuild_new();
+  ms_path_append_joined(&bad_elf_path, tmp, ms_span_of_text("bad-note.elf"));
+  check(ms_file_write(ms_strbuild_span(&bad_elf_path), ms_span_of(bad_elf, sizeof bad_elf)), "write bad elf");
+  uint8_t bad_id[MS_CACHE_ID_LEN];
+  check(ms_cache_binary_id(ms_strbuild_span(&bad_elf_path), bad_id), "binary_id bad elf fallback");
+  ms_strbuild_free(&bad_elf_path);
+
   uint8_t k1[MS_CACHE_KEY_LEN], k2[MS_CACHE_KEY_LEN];
   ms_cache_key_hex(ms_span_of_text("input-a"), k1);
   ms_cache_key_hex(ms_span_of_text("input-b"), k2);

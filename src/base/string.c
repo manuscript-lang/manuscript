@@ -156,22 +156,61 @@ void ms_strbuild_free(MsStrBuild *builder) { ms_list_free(&builder->bytes); }
 /* ---- Merged from src/base/strformat.c ---- */
 /* Owns ms_strbuild_printf, the small formatter for IR and diagnostics text (see strbuild.h). */
 
-typedef enum Length { LENGTH_INT, LENGTH_SIZE, LENGTH_LONG_LONG } Length;
+typedef enum Length { LENGTH_INT, LENGTH_LONG, LENGTH_SIZE, LENGTH_LONG_LONG } Length;
 
-static void append_signed(MsStrBuild *builder, va_list *args, Length length) {
-  switch (length) {
-    case LENGTH_LONG_LONG: ms_strbuild_append_i64(builder, va_arg(*args, long long)); return;
-    case LENGTH_SIZE:
-    case LENGTH_INT: ms_strbuild_append_i64(builder, va_arg(*args, int)); return;
-  }
+static void append_padded(MsStrBuild *builder, bool neg, const uint8_t *digits, size_t len, size_t width, bool zero) {
+  const size_t total = len + (neg ? 1u : 0u);
+  const size_t pad = width > total ? width - total : 0u;
+  if (!zero)
+    for (size_t i = 0; i < pad; i++) ms_strbuild_append_byte(builder, ' ');
+  if (neg) ms_strbuild_append_byte(builder, '-');
+  if (zero)
+    for (size_t i = 0; i < pad; i++) ms_strbuild_append_byte(builder, '0');
+  ms_strbuild_append(builder, ms_span_of(digits, len));
 }
 
-static void append_unsigned(MsStrBuild *builder, va_list *args, Length length) {
-  switch (length) {
-    case LENGTH_LONG_LONG: ms_strbuild_append_u64(builder, va_arg(*args, unsigned long long)); return;
-    case LENGTH_SIZE: ms_strbuild_append_u64(builder, va_arg(*args, size_t)); return;
-    case LENGTH_INT: ms_strbuild_append_u64(builder, va_arg(*args, unsigned)); return;
+static void append_u64_fmt(MsStrBuild *builder, uint64_t value, unsigned base, bool upper, bool neg, size_t width,
+                           bool zero) {
+  static const uint8_t LOWER[16] = "0123456789abcdef";
+  static const uint8_t UPPER[16] = "0123456789ABCDEF";
+  const uint8_t *alphabet = upper ? UPPER : LOWER;
+  uint8_t digits[24];
+  size_t len = 0;
+  do {
+    digits[len++] = alphabet[value % base];
+    value /= base;
+  } while (value != 0);
+  for (size_t l = 0, r = len - 1; l < r; l++, r--) {
+    const uint8_t t = digits[l];
+    digits[l] = digits[r];
+    digits[r] = t;
   }
+  append_padded(builder, neg, digits, len, width, zero);
+}
+
+static void append_signed(MsStrBuild *builder, va_list *args, Length length, size_t width, bool zero) {
+  int64_t v = 0;
+  switch (length) {
+    case LENGTH_LONG_LONG: v = (int64_t)va_arg(*args, long long); break;
+    case LENGTH_LONG: v = (int64_t)va_arg(*args, long); break;
+    case LENGTH_SIZE: v = (int64_t)va_arg(*args, ptrdiff_t); break;
+    case LENGTH_INT: v = (int64_t)va_arg(*args, int); break;
+  }
+  const bool neg = v < 0;
+  const uint64_t mag = neg ? (uint64_t)(-(v + 1)) + 1u : (uint64_t)v;
+  append_u64_fmt(builder, mag, 10, false, neg, width, zero);
+}
+
+static void append_unsigned(MsStrBuild *builder, va_list *args, Length length, unsigned base, bool upper, size_t width,
+                            bool zero) {
+  uint64_t v = 0;
+  switch (length) {
+    case LENGTH_LONG_LONG: v = (uint64_t)va_arg(*args, unsigned long long); break;
+    case LENGTH_LONG: v = (uint64_t)va_arg(*args, unsigned long); break;
+    case LENGTH_SIZE: v = (uint64_t)va_arg(*args, size_t); break;
+    case LENGTH_INT: v = (uint64_t)va_arg(*args, unsigned); break;
+  }
+  append_u64_fmt(builder, v, base, upper, false, width, zero);
 }
 
 static void append_counted(MsStrBuild *builder, va_list *args) {
@@ -182,22 +221,39 @@ static void append_counted(MsStrBuild *builder, va_list *args) {
 
 /* Formats the verb at `format` (just past the `%`); returns the characters it used. */
 static size_t append_verb(MsStrBuild *builder, const char *format, va_list *args) {
-  size_t used = 0;
-  Length length = LENGTH_INT;
   if (format[0] == '.' && format[1] == '*' && format[2] == 's') {
     append_counted(builder, args);
     return 3;
   }
-  if (format[0] == 'z') {
+  size_t used = 0;
+  bool zero = false;
+  size_t width = 0;
+  if (format[used] == '0') {
+    zero = true;
+    used++;
+  }
+  while (format[used] >= '0' && format[used] <= '9') {
+    if (width < 1024) width = width * 10 + (size_t)(format[used] - '0');
+    used++;
+  }
+  Length length = LENGTH_INT;
+  if (format[used] == 'z') {
     length = LENGTH_SIZE;
-    used = 1;
-  } else if (format[0] == 'l' && format[1] == 'l') {
+    used++;
+  } else if (format[used] == 'l' && format[used + 1] == 'l') {
     length = LENGTH_LONG_LONG;
-    used = 2;
+    used += 2;
+  } else if (format[used] == 'l') {
+    length = LENGTH_LONG;
+    used++;
   }
   switch (format[used]) {
-    case 'u': append_unsigned(builder, args, length); break;
-    case 'd': append_signed(builder, args, length); break;
+    case 'u': append_unsigned(builder, args, length, 10, false, width, zero); break;
+    case 'x': append_unsigned(builder, args, length, 16, false, width, zero); break;
+    case 'X': append_unsigned(builder, args, length, 16, true, width, zero); break;
+    case 'd':
+    case 'i': append_signed(builder, args, length, width, zero); break;
+    case 'c': ms_strbuild_append_byte(builder, (uint8_t)va_arg(*args, int)); break;
     case 's': ms_strbuild_append_text(builder, va_arg(*args, const char *)); break;
     default: ms_strbuild_append_byte(builder, '%'); return 0;
   }

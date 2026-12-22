@@ -170,6 +170,7 @@ static int crt_error(int err) {
 int ms_sys_fs_redirect_null(int which) {
   const int null = _open("NUL", _O_RDWR);
   if (null < 0) return crt_error(errno);
+  if (null == which) return 0;
   const int code = _dup2(null, which) < 0 ? crt_error(errno) : 0;
   (void)_close(null);
   return code;

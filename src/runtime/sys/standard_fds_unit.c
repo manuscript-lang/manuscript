@@ -3,6 +3,7 @@
  * descriptor numbers to collide, so there is nothing to check. */
 #include <stdio.h>
 
+#include "runtime/sys/fs.h"
 #include "runtime/sys/sys.h"
 
 #ifndef _WIN32
@@ -56,6 +57,12 @@ int main(void) {
   ms_sys_standard_streams_open();
   CHECK(moved > 2);
   CHECK(write(1, "x", 1) == 1);
+
+  /* Redirecting an already-closed descriptor must leave it open on /dev/null (not close it). */
+  (void)close(2);
+  CHECK(ms_sys_fs_redirect_null(2) == 0);
+  check_null_device(2);
+  CHECK(write(2, "x", 1) == 1);
 
   return failures == 0 ? 0 : 1;
 }

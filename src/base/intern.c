@@ -52,12 +52,18 @@ void ms_names_init(MsNames *names) {
   names->table[(size_t)hash & (names->table_size - 1)] = id + 1;
 }
 
+static bool find_with_hash(const MsNames *names, MsSpan text, uint64_t hash, MsName *out) {
+  if (names->base != NULL && find_with_hash(names->base, text, hash, out)) return true;
+  const size_t slot = probe(names, text, hash);
+  if (names->table[slot] == 0) return false;
+  *out = names->base_len + names->table[slot] - 1;
+  return true;
+}
+
 MsName ms_names_intern(MsNames *names, MsSpan text) {
   const uint64_t hash = ms_hash_span(text);
-  if (names->base != NULL) {
-    const size_t inherited = probe(names->base, text, hash);
-    if (names->base->table[inherited] != 0) return names->base->table[inherited] - 1;
-  }
+  MsName inherited = 0;
+  if (names->base != NULL && find_with_hash(names->base, text, hash, &inherited)) return inherited;
   size_t slot = probe(names, text, hash);
   if (names->table[slot] != 0) return names->base_len + names->table[slot] - 1;
   const MsName id = add_name(names, text, hash);
@@ -66,14 +72,6 @@ MsName ms_names_intern(MsNames *names, MsSpan text) {
   else
     names->table[slot] = id - names->base_len + 1;
   return id;
-}
-
-static bool find_with_hash(const MsNames *names, MsSpan text, uint64_t hash, MsName *out) {
-  if (names->base != NULL && find_with_hash(names->base, text, hash, out)) return true;
-  const size_t slot = probe(names, text, hash);
-  if (names->table[slot] == 0) return false;
-  *out = names->base_len + names->table[slot] - 1;
-  return true;
 }
 
 bool ms_names_find(const MsNames *names, MsSpan text, MsName *out) {

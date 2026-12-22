@@ -9,7 +9,11 @@
 #include "base/heap_os.h"
 
 enum { HEAP_KIND_SMALL = 1, HEAP_KIND_MEDIUM = 2, HEAP_KIND_LARGE = 3 };
+#if defined(__APPLE__) && defined(__aarch64__)
+enum { HEAP_MAX_SMALL = 64 << 10, HEAP_LARGE_HEADER = 16384 };
+#else
 enum { HEAP_MAX_SMALL = 64 << 10, HEAP_LARGE_HEADER = 4096 };
+#endif
 
 #define HEAP_SEGMENT_MASK (~(uintptr_t)(MS_HEAP_SEGMENT_SIZE - 1))
 

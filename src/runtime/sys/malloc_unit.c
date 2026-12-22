@@ -101,7 +101,12 @@ static void alignments(void) {
 } /* _aligned_malloc is dllimport in the CRT headers; a reference would pull the DLL's own */
 #else
 static void alignments(void) {
-  for (size_t alignment = 16; alignment <= 4096; alignment <<= 1) {
+#if defined(__APPLE__) && defined(__aarch64__)
+  const size_t max_align = 16384;
+#else
+  const size_t max_align = 4096;
+#endif
+  for (size_t alignment = 16; alignment <= max_align; alignment <<= 1) {
     for (size_t size = 1; size < 70000; size = size * 3 + 1) {
       void *block = NULL;
       CHECK(posix_memalign(&block, alignment, size) == 0);
@@ -111,7 +116,7 @@ static void alignments(void) {
     }
   }
   void *block = NULL;
-  CHECK(posix_memalign(&block, 8192, 10) != 0);
+  CHECK(posix_memalign(&block, max_align * 2, 10) != 0);
   CHECK(posix_memalign(&block, 24, 10) == EINVAL);
 }
 #endif
