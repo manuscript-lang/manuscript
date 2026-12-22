@@ -658,6 +658,162 @@ static void test_soundness_and_edge_case_regressions(void) {
   ms_arena_free(&arena2);
 }
 
+static void test_closures_interfaces_and_rich_loops(void) {
+  static const char SRC[] =
+      "import given, require, prove from \"@std/test/verify.ms\"\n"
+      "\n"
+      "fn apply_twice(f fn(Int) Int, x Int) Int {\n"
+      "  return f(f(x))\n"
+      "}\n"
+      "\n"
+      "fn add_twice_k(k Int, x Int) Int {\n"
+      "  require(k >= -1000000 and k <= 1000000 and x >= -1000000 and x <= 1000000)\n"
+      "  add_k := fn(a Int) Int { return a + k }\n"
+      "  return apply_twice(add_k, x)\n"
+      "}\n"
+      "\n"
+      "fn local_pure_closure(x Int) Int {\n"
+      "  id := fn(a Int) Int { return a }\n"
+      "  return id(x)\n"
+      "}\n"
+      "\n"
+      "interface Pricing {\n"
+      "  fn price(qty Int) Int\n"
+      "}\n"
+      "\n"
+      "type FlatPrice { base Int }\n"
+      "type DiscountPrice { base Int\n  discount Int }\n"
+      "\n"
+      "fn FlatPrice.price(qty Int) Int {\n"
+      "  require(qty >= 0 and qty <= 1000)\n"
+      "  if self.base < 0 or self.base > 1000000 { return 0 }\n"
+      "  return self.base * qty\n"
+      "}\n"
+      "\n"
+      "fn DiscountPrice.price(qty Int) Int {\n"
+      "  require(qty >= 0 and qty <= 1000)\n"
+      "  if self.base < 0 or self.base > 1000000 or self.discount < 0 or self.discount >= self.base { return 0 }\n"
+      "  return (self.base - self.discount) * qty\n"
+      "}\n"
+      "\n"
+      "fn total_price(p Pricing, qty Int) Int {\n"
+      "  require(qty >= 0 and qty <= 1000)\n"
+      "  return p.price(qty)\n"
+      "}\n"
+      "\n"
+      "fn use_flat(b Int, q Int) Int {\n"
+      "  require(b >= 0 and b <= 1000000 and q >= 0 and q <= 1000)\n"
+      "  p Pricing := FlatPrice(base: b)\n"
+      "  return p.price(q)\n"
+      "}\n"
+      "\n"
+      "fn use_discount(b Int, d Int, q Int) Int {\n"
+      "  require(b >= 0 and b <= 1000000 and d >= 0 and d <= 1000000 and q >= 0 and q <= 1000)\n"
+      "  p Pricing := DiscountPrice(base: b, discount: d)\n"
+      "  return p.price(q)\n"
+      "}\n"
+      "\n"
+      "fn step_up_two(n Int) Int {\n"
+      "  require(n >= 0 and n <= 1000000)\n"
+      "  var i = 0\n"
+      "  var c = 0\n"
+      "  while i < n {\n"
+      "    c = c + 1\n"
+      "    i = i + 2\n"
+      "  }\n"
+      "  return c\n"
+      "}\n"
+      "\n"
+      "fn two_acc(n Int) Int {\n"
+      "  require(n >= 0 and n <= 1000000)\n"
+      "  var a = 0\n"
+      "  var b = 0\n"
+      "  for i in 0..n {\n"
+      "    a = a + 1\n"
+      "    b = b + 3\n"
+      "  }\n"
+      "  return a + b\n"
+      "}\n"
+      "\n"
+      "fn contains_val(xs List[Int], target Int) Bool {\n"
+      "  require(xs.length() <= 1000000)\n"
+      "  for x in xs {\n"
+      "    if x == target { return true }\n"
+      "  }\n"
+      "  return false\n"
+      "}\n"
+      "\n"
+      "fn find_val(xs List[Int], target Int) UInt? {\n"
+      "  require(xs.length() <= 1000000)\n"
+      "  var i UInt = 0\n"
+      "  while i < xs.length() {\n"
+      "    if xs[i] == target { return i }\n"
+      "    i = i + 1\n"
+      "  }\n"
+      "  return null\n"
+      "}\n"
+      "\n"
+      "verify \"closures interfaces and rich loops\" {\n"
+      "  k := given[Int]()\n"
+      "  x := given[Int]()\n"
+      "  p := given[Pricing]()\n"
+      "  n := given[Int]()\n"
+      "  xs := given[List[Int]]()\n"
+      "  require(k >= -1000 and k <= 1000 and x >= -1000 and x <= 1000)\n"
+      "  require(n >= 0 and n <= 1000 and xs.length() <= 1000)\n"
+      "  prove(add_twice_k(k, x) == x + 2 * k)\n"
+      "  prove(total_price(p, n) >= 0)\n"
+      "  prove(two_acc(n) == 4 * n)\n"
+      "  prove(contains_val(xs.clone(), x) == xs.contains(x))\n"
+      "}\n"
+      "\n"
+      "fn main() Void { return }\n";
+
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC, &arena, &names, &graph, &prog);
+
+  MsVerifyResult rules = {0};
+  CHECK(ms_verify_check_rules(&prog, &arena, &rules));
+  CHECK(rules.finding_count == 0);
+
+  MsStrBuild lean = ms_strbuild_new();
+  MsStrBuild why = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+  const MsSpan out = ms_strbuild_span(&lean);
+
+  /* Closed-world interface inductive with both concrete implementations and dispatcher. */
+  CHECK(span_contains(out, "inductive MsIface_0 where"));
+  CHECK(span_contains(out, "| v_0 (f_0 : "));
+  CHECK(span_contains(out, "| v_1 (f_0 : "));
+  CHECK(span_contains(out, "@[simp] def ms_iface_0_m_0"));
+
+  /* Closures, early-exit loops (runLoopBreak), and multi-accumulator loops. */
+  CHECK(span_contains(out, "(Int → Except String Int)"));
+  CHECK(span_contains(out, "runLoopBreak"));
+  CHECK(span_contains(out, "theorem precondSafe_add_twice_k_"));
+  CHECK(span_contains(out, "theorem precondSafe_total_price_"));
+  CHECK(span_contains(out, "theorem precondSafe_step_up_two_"));
+  CHECK(span_contains(out, "theorem precondSafe_two_acc_"));
+  CHECK(span_contains(out, "theorem precondSafe_contains_val_"));
+  CHECK(span_contains(out, "theorem precondSafe_find_val_"));
+  CHECK(span_contains(out, "theorem verify_0_"));
+
+  /* Static devirtualization: local pure closure is proven fault-free, while higher-order param stays unverified. */
+  CHECK(span_contains(out, "name := \"local_pure_closure\""));
+  CHECK(span_contains(out, "theorem faultFree_local_pure_closure_"));
+  CHECK(!span_contains(out, "theorem faultFree_apply_twice_"));
+
+  ms_strbuild_free(&lean);
+  ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
@@ -665,6 +821,7 @@ int main(void) {
   test_nested_records_strings_and_loop_families();
   test_collections_set_map_list_bytes();
   test_soundness_and_edge_case_regressions();
+  test_closures_interfaces_and_rich_loops();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

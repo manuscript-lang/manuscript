@@ -555,12 +555,444 @@ theorem int_mul_inRange_of_abs_le (a b : Int)
 
 grind_pattern int_mul_inRange_of_abs_le => a * b
 
+/-- Product of two non-negative integers is non-negative (indexed on `a * b` for `grind`). -/
+theorem int_mul_nonneg {a b : Int} (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a * b := Int.mul_nonneg ha hb
+
+grind_pattern int_mul_nonneg => a * b
+
+/-- Wrapping a signed 64-bit integer already in range is the identity. -/
+theorem wrap_int_of_inRange {x : Int}
+    (hlo : MirTyKind.intMin .int ≤ x) (hhi : x ≤ MirTyKind.intMax .int) :
+    MirTyKind.wrap .int x = x := by
+  have hm : (2 : Int) ^ 64 = 18446744073709551616 := by decide
+  have hhalf : (2 : Int) ^ (64 - 1) = 9223372036854775808 := by decide
+  simp only [MirTyKind.wrap, MirTyKind.bitWidth, MirTyKind.isSignedInt, MirTyKind.intMin, MirTyKind.intMax,
+             hm, hhalf, ↓reduceIte] at hlo hhi ⊢
+  by_cases hx : 0 ≤ x
+  · have hmod : x % 18446744073709551616 = x := Int.emod_eq_of_lt hx (by omega)
+    simp only [hmod, show ¬(x < 0) by omega, ↓reduceIte, show ¬(x ≥ 9223372036854775808) by omega]
+  · have hmod : x % 18446744073709551616 = x + 18446744073709551616 := by omega
+    simp only [hmod, show ¬(x + 18446744073709551616 < 0) by omega, ↓reduceIte,
+               show x + 18446744073709551616 ≥ 9223372036854775808 by omega]
+    omega
+
+grind_pattern wrap_int_of_inRange => MirTyKind.wrap .int x
+
+/-- Wrapping an unsigned 64-bit integer already in range `[0, 2^64 - 1]` is the identity. -/
+theorem wrap_uint64_of_inRange {x : Int}
+    (hlo : 0 ≤ x) (hhi : x ≤ MirTyKind.intMax .uint64) :
+    MirTyKind.wrap .uint64 x = x := by
+  have hm : (2 : Int) ^ 64 = 18446744073709551616 := by decide
+  simp only [MirTyKind.wrap, MirTyKind.bitWidth, MirTyKind.isSignedInt, MirTyKind.intMax,
+             hm, Bool.false_eq_true, ↓reduceIte] at hlo hhi ⊢
+  have hmod : x % 18446744073709551616 = x := Int.emod_eq_of_lt hlo (by omega)
+  simp only [hmod, show ¬(x < 0) by omega, ↓reduceIte]
+
+grind_pattern wrap_uint64_of_inRange => MirTyKind.wrap .uint64 x
+
+/-- Closed-form induction lemma for counted ascending loops with arbitrary positive step (`i = i + step`). -/
+theorem runLoop_counted_up_step (n acc0 delta step : Int)
+    (hn0 : 0 ≤ n) (hstep : 0 < step)
+    (hnMax : n + step ≤ MirTyKind.intMax .int)
+    (hStart : MirTyKind.inRange .int acc0)
+    (hEnd : MirTyKind.inRange .int (acc0 + ((n + step - 1) / step) * delta))
+    (fuel : Nat) (hFuel : n.toNat < fuel) :
+    runLoop (fun p : Int × Int => decide (p.1 < n))
+            (fun p : Int × Int =>
+              Except.bind (chkAdd .int p.2 delta) fun acc' =>
+              Except.bind (chkAdd .int p.1 step) fun i' =>
+              Except.ok (i', acc'))
+            fuel (0, acc0) =
+    .ok (((n + step - 1) / step) * step, acc0 + ((n + step - 1) / step) * delta) := by
+  let iters : Int := (n + step - 1) / step
+  have hItersNonneg : 0 ≤ iters := Int.ediv_nonneg (by omega) (by omega)
+  have hModLe : (n + step - 1) % step < step := Int.emod_lt_of_pos _ hstep
+  have hModNonneg : 0 ≤ (n + step - 1) % step := Int.emod_nonneg _ (by omega)
+  have hDivEq : step * iters + (n + step - 1) % step = n + step - 1 := Int.mul_ediv_add_emod (n + step - 1) step
+  have hItersMulGe : n ≤ iters * step := by
+    have : iters * step = step * iters := Int.mul_comm _ _
+    omega
+  have hItersMulLe : iters * step ≤ n + step - 1 := by
+    have : iters * step = step * iters := Int.mul_comm _ _
+    omega
+  let Inv : Int × Int → Prop := fun p =>
+    ∃ k : Int, 0 ≤ k ∧ k ≤ iters ∧ p.1 = k * step ∧ p.2 = acc0 + k * delta
+  let meas : Int × Int → Nat := fun p => (n - p.1).toNat
+  have hStep : ∀ s, Inv s → decide (s.1 < n) = true →
+      ∃ s', (Except.bind (chkAdd .int s.2 delta) fun acc' =>
+             Except.bind (chkAdd .int s.1 step) fun i' =>
+             Except.ok (i', acc')) = .ok s' ∧ Inv s' ∧ meas s' < meas s := by
+    intro ⟨i, acc⟩ ⟨k, hk0, hki, hiEq, haccEq⟩ hCond
+    dsimp only at hiEq haccEq hCond
+    have hlt : i < n := of_decide_eq_true hCond
+    have hkLt : k < iters := by
+      by_cases h : k < iters
+      · exact h
+      · have h1 : iters ≤ k := by omega
+        have h2 : iters * step ≤ k * step := Int.mul_le_mul_of_nonneg_right h1 (by omega)
+        omega
+    have hAccRange : MirTyKind.inRange .int (acc + delta) := by
+      have hNext : acc + delta = acc0 + (k + 1) * delta := by
+        rw [haccEq, Int.add_mul, Int.one_mul]; omega
+      rw [hNext]
+      exact linear_in_range acc0 delta (k + 1) iters _ _ (by omega) (by omega) hStart hEnd
+    have hIRange : MirTyKind.inRange .int (i + step) := by
+      have hi0 : 0 ≤ i := by rw [hiEq]; exact Int.mul_nonneg hk0 (by omega)
+      simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] at hnMax ⊢
+      omega
+    refine ⟨(i + step, acc + delta), ?_, ⟨k + 1, by omega, by omega, ?_, ?_⟩, ?_⟩
+    · simp only [chkAdd_ok hAccRange, chkAdd_ok hIRange, Except.bind]
+    · dsimp only; rw [hiEq, Int.add_mul, Int.one_mul]
+    · dsimp only; rw [haccEq, Int.add_mul, Int.one_mul]; omega
+    · dsimp [meas]; omega
+  obtain ⟨kFuel, rfl⟩ : ∃ kFuel, fuel = kFuel + 1 := ⟨fuel - 1, by omega⟩
+  obtain ⟨⟨iFin, accFin⟩, hRun, ⟨kFin, hk0, hki, hiEq, haccEq⟩, hNotCond⟩ :=
+    runLoop_ind Inv meas _ _ hStep kFuel (0, acc0) ⟨0, Int.le_refl 0, hItersNonneg, by simp, by simp⟩
+      (by dsimp [meas]; omega)
+  dsimp only at hiEq haccEq hNotCond
+  have hge : n ≤ iFin := by
+    have h := of_decide_eq_false hNotCond
+    omega
+  have hkEq : kFin = iters := by
+    by_cases h : kFin = iters
+    · exact h
+    · have hkLt : kFin + 1 ≤ iters := by omega
+      have h1 : (kFin + 1) * step ≤ iters * step := Int.mul_le_mul_of_nonneg_right hkLt (by omega)
+      rw [Int.add_mul, Int.one_mul] at h1
+      omega
+  subst hkEq
+  rw [hRun, hiEq, haccEq]
+
+/-- Closed-form induction lemma for counted descending loops with arbitrary positive step (`i = i - step`). -/
+theorem runLoop_counted_down_step (start acc0 delta step : Int)
+    (hs0 : 0 ≤ start) (hstep : 0 < step)
+    (hsMin : MirTyKind.intMin .int ≤ -step)
+    (hsMax : start ≤ MirTyKind.intMax .int)
+    (hStart : MirTyKind.inRange .int acc0)
+    (hEnd : MirTyKind.inRange .int (acc0 + ((start + step - 1) / step) * delta))
+    (fuel : Nat) (hFuel : start.toNat < fuel) :
+    runLoop (fun p : Int × Int => decide (p.1 > 0))
+            (fun p : Int × Int =>
+              Except.bind (chkAdd .int p.2 delta) fun acc' =>
+              Except.bind (chkSub .int p.1 step) fun i' =>
+              Except.ok (i', acc'))
+            fuel (start, acc0) =
+    .ok (start - ((start + step - 1) / step) * step, acc0 + ((start + step - 1) / step) * delta) := by
+  let iters : Int := (start + step - 1) / step
+  have hItersNonneg : 0 ≤ iters := Int.ediv_nonneg (by omega) (by omega)
+  have hModLe : (start + step - 1) % step < step := Int.emod_lt_of_pos _ hstep
+  have hModNonneg : 0 ≤ (start + step - 1) % step := Int.emod_nonneg _ (by omega)
+  have hDivEq : step * iters + (start + step - 1) % step = start + step - 1 := Int.mul_ediv_add_emod (start + step - 1) step
+  have hItersMulGe : start ≤ iters * step := by
+    have : iters * step = step * iters := Int.mul_comm _ _
+    omega
+  have hItersMulLe : iters * step ≤ start + step - 1 := by
+    have : iters * step = step * iters := Int.mul_comm _ _
+    omega
+  let Inv : Int × Int → Prop := fun p =>
+    ∃ k : Int, 0 ≤ k ∧ k ≤ iters ∧ p.1 = start - k * step ∧ p.2 = acc0 + k * delta
+  let meas : Int × Int → Nat := fun p => p.1.toNat
+  have hStep : ∀ s, Inv s → decide (s.1 > 0) = true →
+      ∃ s', (Except.bind (chkAdd .int s.2 delta) fun acc' =>
+             Except.bind (chkSub .int s.1 step) fun i' =>
+             Except.ok (i', acc')) = .ok s' ∧ Inv s' ∧ meas s' < meas s := by
+    intro ⟨i, acc⟩ ⟨k, hk0, hki, hiEq, haccEq⟩ hCond
+    dsimp only at hiEq haccEq hCond
+    have hgt : 0 < i := of_decide_eq_true hCond
+    have hkLt : k < iters := by
+      by_cases h : k < iters
+      · exact h
+      · have h1 : iters ≤ k := by omega
+        have h2 : iters * step ≤ k * step := Int.mul_le_mul_of_nonneg_right h1 (by omega)
+        omega
+    have hAccRange : MirTyKind.inRange .int (acc + delta) := by
+      have hNext : acc + delta = acc0 + (k + 1) * delta := by
+        rw [haccEq, Int.add_mul, Int.one_mul]; omega
+      rw [hNext]
+      exact linear_in_range acc0 delta (k + 1) iters _ _ (by omega) (by omega) hStart hEnd
+    have hIRange : MirTyKind.inRange .int (i - step) := by
+      have hiLe : i ≤ start := by
+        have hnn : 0 ≤ k * step := Int.mul_nonneg hk0 (by omega)
+        omega
+      simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] at hsMin hsMax ⊢
+      omega
+    refine ⟨(i - step, acc + delta), ?_, ⟨k + 1, by omega, by omega, ?_, ?_⟩, ?_⟩
+    · simp only [chkAdd_ok hAccRange, chkSub_ok hIRange, Except.bind]
+    · dsimp only; rw [hiEq, Int.add_mul, Int.one_mul]; omega
+    · dsimp only; rw [haccEq, Int.add_mul, Int.one_mul]; omega
+    · dsimp [meas]; omega
+  obtain ⟨kFuel, rfl⟩ : ∃ kFuel, fuel = kFuel + 1 := ⟨fuel - 1, by omega⟩
+  obtain ⟨⟨iFin, accFin⟩, hRun, ⟨kFin, hk0, hki, hiEq, haccEq⟩, hNotCond⟩ :=
+    runLoop_ind Inv meas _ _ hStep kFuel (start, acc0) ⟨0, Int.le_refl 0, hItersNonneg, by simp, by simp⟩
+      (by dsimp [meas]; omega)
+  dsimp only at hiEq haccEq hNotCond
+  have hle : iFin ≤ 0 := by
+    have h := of_decide_eq_false hNotCond
+    omega
+  have hkEq : kFin = iters := by
+    by_cases h : kFin = iters
+    · exact h
+    · have hkLt : kFin + 1 ≤ iters := by omega
+      have h1 : (kFin + 1) * step ≤ iters * step := Int.mul_le_mul_of_nonneg_right hkLt (by omega)
+      rw [Int.add_mul, Int.one_mul] at h1
+      omega
+  subst hkEq
+  rw [hRun, hiEq, haccEq]
+
+/-- Closed-form induction lemma for two-accumulator ascending loops (`for i in 0..n { a += d1; b += d2 }`). -/
+theorem runLoop_counted_up_two_acc (n a0 b0 d1 d2 : Int)
+    (hn0 : 0 ≤ n) (hnMax : n ≤ MirTyKind.intMax .int)
+    (hA0 : MirTyKind.inRange .int a0)
+    (hAEnd : MirTyKind.inRange .int (a0 + n * d1))
+    (hB0 : MirTyKind.inRange .int b0)
+    (hBEnd : MirTyKind.inRange .int (b0 + n * d2))
+    (fuel : Nat) (hFuel : n.toNat < fuel) :
+    runLoop (fun p : Int × (Int × Int) => decide (p.1 < n))
+            (fun p : Int × (Int × Int) =>
+              Except.bind (chkAdd .int p.2.1 d1) fun a' =>
+              Except.bind (chkAdd .int p.2.2 d2) fun b' =>
+              Except.bind (chkAdd .int p.1 1) fun i' =>
+              Except.ok (i', (a', b')))
+            fuel (0, (a0, b0)) = .ok (n, (a0 + n * d1, b0 + n * d2)) := by
+  let Inv : Int × (Int × Int) → Prop := fun p =>
+    0 ≤ p.1 ∧ p.1 ≤ n ∧ p.2.1 = a0 + p.1 * d1 ∧ p.2.2 = b0 + p.1 * d2
+  let meas : Int × (Int × Int) → Nat := fun p => (n - p.1).toNat
+  have hStep : ∀ s, Inv s → decide (s.1 < n) = true →
+      ∃ s', (Except.bind (chkAdd .int s.2.1 d1) fun a' =>
+             Except.bind (chkAdd .int s.2.2 d2) fun b' =>
+             Except.bind (chkAdd .int s.1 1) fun i' =>
+             Except.ok (i', (a', b'))) = .ok s' ∧ Inv s' ∧ meas s' < meas s := by
+    intro ⟨i, ⟨a, b⟩⟩ ⟨hi0, hin, haEq, hbEq⟩ hCond
+    dsimp only at hi0 hin haEq hbEq hCond
+    have hlt : i < n := of_decide_eq_true hCond
+    have hARange : MirTyKind.inRange .int (a + d1) := by
+      have hNext : a + d1 = a0 + (i + 1) * d1 := by rw [haEq, Int.add_mul, Int.one_mul]; omega
+      rw [hNext]
+      exact linear_in_range a0 d1 (i + 1) n _ _ (by omega) (by omega) hA0 hAEnd
+    have hBRange : MirTyKind.inRange .int (b + d2) := by
+      have hNext : b + d2 = b0 + (i + 1) * d2 := by rw [hbEq, Int.add_mul, Int.one_mul]; omega
+      rw [hNext]
+      exact linear_in_range b0 d2 (i + 1) n _ _ (by omega) (by omega) hB0 hBEnd
+    have hIRange : MirTyKind.inRange .int (i + 1) := by
+      simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] at hnMax ⊢
+      omega
+    refine ⟨(i + 1, (a + d1, b + d2)), ?_, ⟨by omega, by omega, ?_, ?_⟩, ?_⟩
+    · simp only [chkAdd_ok hARange, chkAdd_ok hBRange, chkAdd_ok hIRange, Except.bind]
+    · dsimp only; rw [haEq, Int.add_mul, Int.one_mul]; omega
+    · dsimp only; rw [hbEq, Int.add_mul, Int.one_mul]; omega
+    · dsimp [meas]; omega
+  obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+  obtain ⟨⟨iFin, ⟨aFin, bFin⟩⟩, hRun, ⟨_, _, haFin, hbFin⟩, hNotCond⟩ :=
+    runLoop_ind Inv meas _ _ hStep k (0, (a0, b0)) ⟨Int.le_refl 0, hn0, by simp, by simp⟩ (by dsimp [meas]; omega)
+  dsimp only at haFin hbFin hNotCond
+  have hEq : iFin = n := by
+    have hge : ¬ (iFin < n) := of_decide_eq_false hNotCond
+    omega
+  subst hEq
+  rw [hRun, haFin, hbFin]
+
+/-- Named equality predicate for `List.findIdx?` so `grind` E-matches without lambda heads. -/
+def eqTarget {α : Type} [DecidableEq α] (target x : α) : Bool := decide (x = target)
+
+/-- Helpers connecting `List.findIdx? (eqTarget target)` to bounds, element equality, and `List.contains`. -/
+@[grind →] theorem findIdx?_eq_some_lt {α : Type} {xs : List α} {p : α → Bool} {idx : Nat}
+    (h : xs.findIdx? p = some idx) :
+    idx < xs.length := by
+  exact (List.findIdx?_eq_some_iff_getElem.mp h).1
+
+theorem findIdx?_eqTarget_some_getD {α : Type} [DecidableEq α] {xs : List α} {target dflt : α} {idx : Nat}
+    (h : xs.findIdx? (eqTarget target) = some idx) :
+    xs.getD idx dflt = target := by
+  have ⟨hlt, hpred, _⟩ := List.findIdx?_eq_some_iff_getElem.mp h
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]
+  simpa [eqTarget] using hpred
+
+theorem findIdx?_eqTarget_none_contains {α : Type} [DecidableEq α] [BEq α] [LawfulBEq α] {xs : List α} {target : α}
+    (h : xs.findIdx? (eqTarget target) = none) :
+    xs.contains target = false := by
+  have hall := List.findIdx?_eq_none_iff.mp h
+  cases hc : xs.contains target with
+  | false => rfl
+  | true =>
+    have hmem : target ∈ xs := by simpa [List.contains_iff_mem] using hc
+    have hfalse := hall target hmem
+    simp [eqTarget] at hfalse
+
+grind_pattern findIdx?_eqTarget_some_getD => xs.findIdx? (eqTarget target), xs.getD idx dflt
+grind_pattern findIdx?_eqTarget_none_contains => xs.findIdx? (eqTarget target), xs.contains target
+
+/-- Closed-form induction for early-return list membership loops (`for x in xs { if x == target { return true } }`). -/
+theorem runLoopBreak_list_contains {α : Type} [DecidableEq α] [BEq α] [LawfulBEq α]
+    (xs : List α) (target dflt : α)
+    (hnMax : (xs.length : Int) ≤ MirTyKind.intMax .int)
+    (fuel : Nat) (hFuel : xs.length < fuel) :
+    runLoopBreak (fun p : Int => decide (p < (xs.length : Int)))
+                 (fun p : Int =>
+                   Except.bind (chkBounds p (xs.length : Int)) fun idx =>
+                   if xs.getD idx.toNat dflt = target then
+                     Except.ok (Sum.inl true)
+                   else
+                     Except.bind (chkAdd .int p 1) fun i' =>
+                     Except.ok (Sum.inr i'))
+                 fuel 0 =
+    if xs.contains target then .ok (.inl true) else .ok (.inr (xs.length : Int)) := by
+  let n : Int := (xs.length : Int)
+  let Inv : Int → Prop := fun i =>
+    0 ≤ i ∧ i ≤ n ∧ ∀ j : Nat, (hj : j < i.toNat) → (h : j < xs.length) → xs[j]'h ≠ target
+  let PostRet : Bool → Prop := fun r => r = true ∧ xs.contains target = true
+  let meas : Int → Nat := fun i => (n - i).toNat
+  have hStep : ∀ s, Inv s → decide (s < n) = true →
+      (∃ r, (Except.bind (chkBounds s n) fun idx =>
+             if xs.getD idx.toNat dflt = target then
+               Except.ok (Sum.inl true)
+             else
+               Except.bind (chkAdd .int s 1) fun i' =>
+               Except.ok (Sum.inr i')) = .ok (.inl r) ∧ PostRet r) ∨
+      (∃ s', (Except.bind (chkBounds s n) fun idx =>
+              if xs.getD idx.toNat dflt = target then
+                Except.ok (Sum.inl true)
+              else
+                Except.bind (chkAdd .int s 1) fun i' =>
+                Except.ok (Sum.inr i')) = .ok (.inr s') ∧ Inv s' ∧ meas s' < meas s) := by
+    intro i ⟨hi0, hin, hPrev⟩ hCond
+    have hlt : i < n := of_decide_eq_true hCond
+    have hiNat : i.toNat < xs.length := by dsimp [n] at hlt; omega
+    have hBnd : chkBounds i n = .ok i := by simp only [chkBounds, hi0, hlt, and_self, ↓reduceIte]
+    have hGetD : xs.getD i.toNat dflt = xs[i.toNat]'hiNat := by
+      simp [List.getD_eq_getElem?_getD, hiNat]
+    by_cases hEq : xs.getD i.toNat dflt = target
+    · left
+      refine ⟨true, ?_, rfl, ?_⟩
+      · simp only [hBnd, Except.bind, hEq, ↓reduceIte]
+      · have hMem : target ∈ xs := by rw [← hEq, hGetD]; exact List.getElem_mem hiNat
+        simpa [List.contains_iff_mem] using hMem
+    · right
+      have hIRange : MirTyKind.inRange .int (i + 1) := by
+        simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] at hnMax ⊢; omega
+      refine ⟨i + 1, ?_, ⟨by omega, by omega, ?_⟩, ?_⟩
+      · simp only [hBnd, Except.bind, hEq, ↓reduceIte, chkAdd_ok hIRange]
+      · intro j hj hlen
+        by_cases hjEq : j = i.toNat
+        · subst hjEq; rw [← hGetD]; exact hEq
+        · exact hPrev j (by omega) hlen
+      · dsimp [meas]; omega
+  obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+  rcases runLoopBreak_ind Inv PostRet meas _ _ hStep k 0
+      ⟨Int.le_refl 0, Int.natCast_nonneg _, fun j hj _ => by omega⟩ (by dsimp [meas, n]; omega) with
+      ⟨r, hRun, rfl, hCont⟩ | ⟨iFin, hRun, ⟨_, _, hAll⟩, hNotCond⟩
+  · simp only [hCont, ↓reduceIte]; exact hRun
+  · have hEq : iFin = n := by
+      have hge : ¬ (iFin < n) := of_decide_eq_false hNotCond
+      omega
+    subst hEq
+    have hNotCont : xs.contains target = false := by
+      cases hc : xs.contains target with
+      | false => rfl
+      | true =>
+        have hMem : target ∈ xs := by simpa [List.contains_iff_mem] using hc
+        obtain ⟨j, hj, hGet⟩ := List.getElem_of_mem hMem
+        have hjToNat : j < n.toNat := by dsimp [n]; omega
+        exact False.elim (hAll j hjToNat hj hGet)
+    simp only [hNotCont, Bool.false_eq_true, ↓reduceIte]; exact hRun
+
+/-- Closed-form induction for early-return index-search loops (`while i < xs.length() { if xs[i] == target { return i }; i += 1 }`). -/
+theorem runLoopBreak_list_find_idx {α Ret : Type} [DecidableEq α]
+    (xs : List α) (target dflt : α) (mkRet : Int → Ret) (ty : MirTyKind)
+    (hTy : ty = .int ∨ ty = .uint64)
+    (hnMax : (xs.length : Int) ≤ MirTyKind.intMax .int)
+    (fuel : Nat) (hFuel : xs.length < fuel) :
+    runLoopBreak (fun p : Int => decide (p < (xs.length : Int)))
+                 (fun p : Int =>
+                   Except.bind (chkBounds (MirTyKind.wrap .int p) (xs.length : Int)) fun idx =>
+                   if xs.getD idx.toNat dflt = target then
+                     Except.ok (Sum.inl (mkRet p))
+                   else
+                     Except.bind (chkAdd ty p 1) fun i' =>
+                     Except.ok (Sum.inr i'))
+                 fuel 0 =
+    match xs.findIdx? (eqTarget target) with
+    | some idx => .ok (.inl (mkRet (idx : Int)))
+    | none => .ok (.inr (xs.length : Int)) := by
+  let n : Int := (xs.length : Int)
+  let Inv : Int → Prop := fun i =>
+    0 ≤ i ∧ i ≤ n ∧ ∀ j : Nat, (hj : j < i.toNat) → (h : j < xs.length) → xs[j]'h ≠ target
+  let PostRet : Ret → Prop := fun r =>
+    ∃ idx : Nat, xs.findIdx? (eqTarget target) = some idx ∧ r = mkRet (idx : Int)
+  let meas : Int → Nat := fun i => (n - i).toNat
+  have hStep : ∀ s, Inv s → decide (s < n) = true →
+      (∃ r, (Except.bind (chkBounds (MirTyKind.wrap .int s) n) fun idx =>
+             if xs.getD idx.toNat dflt = target then
+               Except.ok (Sum.inl (mkRet s))
+             else
+               Except.bind (chkAdd ty s 1) fun i' =>
+               Except.ok (Sum.inr i')) = .ok (.inl r) ∧ PostRet r) ∨
+      (∃ s', (Except.bind (chkBounds (MirTyKind.wrap .int s) n) fun idx =>
+              if xs.getD idx.toNat dflt = target then
+                Except.ok (Sum.inl (mkRet s))
+              else
+                Except.bind (chkAdd ty s 1) fun i' =>
+                Except.ok (Sum.inr i')) = .ok (.inr s') ∧ Inv s' ∧ meas s' < meas s) := by
+    intro i ⟨hi0, hin, hPrev⟩ hCond
+    have hlt : i < n := of_decide_eq_true hCond
+    have hiNat : i.toNat < xs.length := by dsimp [n] at hlt; omega
+    have hWrap : MirTyKind.wrap .int i = i := by
+      apply wrap_int_of_inRange
+      · simp only [MirTyKind.intMin]; omega
+      · exact Int.le_trans (Int.le_of_lt hlt) hnMax
+    have hBnd : chkBounds (MirTyKind.wrap .int i) n = .ok i := by
+      rw [hWrap]; simp only [chkBounds, hi0, hlt, and_self, ↓reduceIte]
+    have hGetD : xs.getD i.toNat dflt = xs[i.toNat]'hiNat := by
+      simp [List.getD_eq_getElem?_getD, hiNat]
+    by_cases hEq : xs.getD i.toNat dflt = target
+    · left
+      have hFind : xs.findIdx? (eqTarget target) = some i.toNat := by
+        rw [List.findIdx?_eq_some_iff_getElem]
+        refine ⟨hiNat, ?_, ?_⟩
+        · rw [← hGetD, hEq]; simp [eqTarget]
+        · intro j hj
+          have hne := hPrev j hj (by omega)
+          simp [eqTarget, hne]
+      have hCast : (i.toNat : Int) = i := by omega
+      refine ⟨mkRet i, ?_, ⟨i.toNat, hFind, by rw [hCast]⟩⟩
+      simp only [hBnd, Except.bind, hEq, ↓reduceIte]
+    · right
+      have hIRange : MirTyKind.inRange ty (i + 1) := by
+        rcases hTy with rfl | rfl
+        · simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] at hnMax ⊢; omega
+        · simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] at hnMax ⊢; omega
+      refine ⟨i + 1, ?_, ⟨by omega, by omega, ?_⟩, ?_⟩
+      · simp only [hBnd, Except.bind, hEq, ↓reduceIte, chkAdd_ok hIRange]
+      · intro j hj hlen
+        by_cases hjEq : j = i.toNat
+        · subst hjEq; rw [← hGetD]; exact hEq
+        · exact hPrev j (by omega) hlen
+      · dsimp [meas]; omega
+  obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+  rcases runLoopBreak_ind Inv PostRet meas _ _ hStep k 0
+      ⟨Int.le_refl 0, Int.natCast_nonneg _, fun j hj _ => by omega⟩ (by dsimp [meas, n]; omega) with
+      ⟨r, hRun, idx, hFind, rfl⟩ | ⟨iFin, hRun, ⟨_, _, hAll⟩, hNotCond⟩
+  · rw [hFind]; exact hRun
+  · have hEq : iFin = n := by
+      have hge : ¬ (iFin < n) := of_decide_eq_false hNotCond
+      omega
+    subst hEq
+    have hNone : xs.findIdx? (eqTarget target) = none := by
+      rw [List.findIdx?_eq_none_iff]
+      intro x hx
+      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hx
+      have hjToNat : j < n.toNat := by dsimp [n]; omega
+      have hne := hAll j hjToNat hj
+      simp [eqTarget, hne]
+    rw [hNone]; exact hRun
+
 /-- Helper tactic discharging the arithmetic side-goals of counted-loop induction rewrites. -/
 macro "ms_loop_side" : tactic =>
   `(tactic| (
     first
     | omega
-    | (simp only [MirTyKind.intMax] <;> omega)
+    | (exact Or.inl rfl)
+    | (exact Or.inr rfl)
+    | (simp only [MirTyKind.intMin, MirTyKind.intMax] <;> (first | omega | grind))
     | (apply triangular_in_range <;> omega)
     | (apply mul_sub_one_nonneg; omega)
     | (apply Int.mul_nonneg <;> omega)
@@ -578,13 +1010,23 @@ macro_rules
       | (symm; assumption)
       | contradiction
       | omega
+      | (rw [wrap_int_of_inRange] at * <;>
+           first
+           | ms_loop_side
+           | all_goals ms_tree_acyclic)
+      | (rw [wrap_uint64_of_inRange] at * <;>
+           first
+           | ms_loop_side
+           | all_goals ms_tree_acyclic)
       | (rw [truncDiv_eq_ediv_of_nonneg] at * <;>
            first
            | ms_loop_side
            | all_goals ms_tree_acyclic)
       | (split at * <;> (
-           try simp only [Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
-                          Prod.mk.injEq, reduceCtorEq, decide_eq_true_eq, decide_eq_false_iff_not,
+           try simp only [except_bind_ok, except_bind_err,
+                          Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
+                          Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
+                          decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
                           Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true,
                           MsSet.length_add] at *
            all_goals ms_tree_acyclic))
@@ -612,11 +1054,21 @@ macro_rules
       | contradiction
       | omega
       | (split at * <;> (
-           try simp only [Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
-                          Prod.mk.injEq, reduceCtorEq, decide_eq_true_eq, decide_eq_false_iff_not,
+           try simp only [except_bind_ok, except_bind_err,
+                          Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
+                          Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
+                          decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
                           Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true,
                           MsSet.length_add] at *
            all_goals ms_tree_loop))
+      | (rw [wrap_int_of_inRange] at * <;>
+           first
+           | ms_loop_side
+           | all_goals ms_tree_loop)
+      | (rw [wrap_uint64_of_inRange] at * <;>
+           first
+           | ms_loop_side
+           | all_goals ms_tree_loop)
       | (rw [runLoop_counted_up_linear] at * <;>
            first
            | ms_loop_side
@@ -641,11 +1093,41 @@ macro_rules
            | (try simp only [except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
                              Except.error.injEq, Except.ok.injEq, reduceCtorEq] at *
               all_goals ms_tree_loop))
+      | (rw [runLoop_counted_up_step] at * <;>
+           first
+           | ms_loop_side
+           | (try simp only [except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
+                             Except.error.injEq, Except.ok.injEq, reduceCtorEq] at *
+              all_goals ms_tree_loop))
+      | (rw [runLoop_counted_down_step] at * <;>
+           first
+           | ms_loop_side
+           | (try simp only [except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
+                             Except.error.injEq, Except.ok.injEq, reduceCtorEq] at *
+              all_goals ms_tree_loop))
+      | (rw [runLoop_counted_up_two_acc] at * <;>
+           first
+           | ms_loop_side
+           | (try simp only [except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
+                             Except.error.injEq, Except.ok.injEq, reduceCtorEq] at *
+              all_goals ms_tree_loop))
       | (rw [runLoop_list_count_add] at * <;>
            first
            | ms_loop_side
            | (try simp only [except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
                              Except.error.injEq, Except.ok.injEq, reduceCtorEq] at *
+              all_goals ms_tree_loop))
+      | (rw [runLoopBreak_list_contains] at * <;>
+           first
+           | ms_loop_side
+           | (try simp only [except_bind_ite, except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
+                             Except.error.injEq, Except.ok.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq] at *
+              all_goals ms_tree_loop))
+      | (rw [runLoopBreak_list_find_idx] at * <;>
+           first
+           | ms_loop_side
+           | (try simp only [except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
+                             Except.error.injEq, Except.ok.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq] at *
               all_goals ms_tree_loop))
       | (rw [chkMul_ok] at * <;>
            first
@@ -659,8 +1141,8 @@ macro_rules
                         Val.asIntVal?, Val.asBool?, Env.get, Env.set, Env.setMany, Env.empty,
                         RuntimeTrust.combine, Except.isOk, Except.toBool, bind,
                         except_bind_ite, except_bind_ok, except_bind_err, pure, Except.pure,
-                        Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, reduceCtorEq,
-                        decide_eq_true_eq, decide_eq_false_iff_not,
+                        Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
+                        decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
                         Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
                         Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false,
                         Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false,
@@ -686,9 +1168,9 @@ macro "ms_prove" : tactic =>
   `(tactic| (
     first
     | (try simp only [bind, pure, Except.pure, Except.isOk, Except.toBool,
-                      Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, reduceCtorEq,
+                      Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
                       MirTyKind.inRange, inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
-                      decide_eq_true_eq, decide_eq_false_iff_not,
+                      decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
                       Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
                       Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false,
                       Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false,
@@ -710,8 +1192,8 @@ macro "ms_prove" : tactic =>
                       Val.asIntVal?, Val.asBool?, Env.get, Env.set, Env.setMany, Env.empty,
                       RuntimeTrust.combine, Except.isOk, Except.toBool, bind,
                       except_bind_ite, except_bind_ok, except_bind_err, pure, Except.pure,
-                      Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, reduceCtorEq,
-                      decide_eq_true_eq, decide_eq_false_iff_not,
+                      Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
+                      decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
                       Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
                       Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false,
                       Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false,

@@ -122,8 +122,7 @@ def module : MirModule := {
       if !((decide (v_0 ≤ g_2))) then .error "prove() assertion failed" else do
         return ()
     else do
-      if !((decide (v_0 ≥ g_1))) then .error "prove() assertion failed" else do
-        return ()
+      .error "prove() assertion failed"
 
 -- @ms-verify-site main.ms:13 verify "clamp stays in bounds"
 theorem verify_0_clamp_stays_in_bounds (g_0 : Int) (g_1 : Int) (g_2 : Int) (hg_0 : MirTyKind.inRange .int (g_0)) (hg_1 : MirTyKind.inRange .int (g_1)) (hg_2 : MirTyKind.inRange .int (g_2)) : ms_verify_0 g_0 g_1 g_2 = .ok () := by
@@ -132,7 +131,7 @@ theorem verify_0_clamp_stays_in_bounds (g_0 : Int) (g_1 : Int) (g_2 : Int) (hg_0
 
 -- @ms-verify-site main.ms:4 fault_free clamp
 theorem faultFree_clamp_0 (p_0 : Int) (p_1 : Int) (p_2 : Int) (hp_0 : MirTyKind.inRange .int (p_0)) (hp_1 : MirTyKind.inRange .int (p_1)) (hp_2 : MirTyKind.inRange .int (p_2)) : (ms_fn_0 p_0 p_1 p_2).isOk = true := by
-  simp only [ms_fn_0]
+  simp only [ms_fn_0, ms_fn_1]
   ms_prove
 
 -- @ms-verify-site main.ms:23 fault_free main

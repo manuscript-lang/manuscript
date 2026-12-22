@@ -630,10 +630,102 @@ static bool is_guarded_chk(const MirModule *m, const MirFunc *fn, const MirDomTr
   return false;
 }
 
+typedef struct CallEdge {
+  uint32_t callee;
+  struct CallEdge *next;
+} CallEdge;
+
+static void push_call_edge(MsArena *arena, CallEdge **edges, size_t fi, uint32_t callee) {
+  CallEdge *e = MS_ARENA_NEW(arena, CallEdge);
+  e->callee = callee;
+  e->next = edges[fi];
+  edges[fi] = e;
+}
+
+static uint32_t resolve_local_closure(const MirInst *const *defs, uint32_t nvals, MirValue v, size_t nf) {
+  for (uint32_t steps = 0; v < nvals && defs[v] != NULL && steps < nvals; steps++) {
+    const MirInst *d = defs[v];
+    if (d->op == MOP_Clone && d->nargs >= 1 && d->args[0] != v) {
+      v = d->args[0];
+      continue;
+    }
+    if (d->op == MOP_ClosureNew && d->imm.tag == MI_FUNC && d->imm.a < nf) return d->imm.a;
+    break;
+  }
+  return MIR_NONE;
+}
+
+static uint32_t resolve_local_vtable(const MirModule *m, const MirInst *const *defs, uint32_t nvals, MirValue v,
+                                     uint32_t slot) {
+  for (uint32_t steps = 0; v < nvals && defs[v] != NULL && steps < nvals; steps++) {
+    const MirInst *d = defs[v];
+    if ((d->op == MOP_Clone || (d->op == MOP_IfaceNew && mir_iface_is_own(d))) && d->nargs >= 1 && d->args[0] != v) {
+      v = d->args[0];
+      continue;
+    }
+    if (d->op == MOP_IfaceNew && !mir_iface_is_is(d) && d->imm.tag == MI_VTABLE && d->imm.a < m->vtables.len) {
+      const MirVtable *vt = &m->vtables.ptr[d->imm.a];
+      if (slot < vt->nmethods && vt->methods[slot] < m->funcs.len) {
+        const uint32_t unwrapped = ms_verify_unwrap_vtable_thunk(m, vt->methods[slot]);
+        return unwrapped != MIR_NONE ? unwrapped : vt->methods[slot];
+      }
+    }
+    break;
+  }
+  return MIR_NONE;
+}
+
+static bool is_closed_world_method(const MirModule *m, uint32_t iid, uint32_t slot) {
+  if (iid >= m->ifaces.len) return false;
+  uint32_t count = 0;
+  for (size_t vi = 0; vi < m->vtables.len; vi++) {
+    const MirVtable *vt = &m->vtables.ptr[vi];
+    if (vt->iface != iid) continue;
+    if (slot >= vt->nmethods || vt->methods[slot] >= m->funcs.len) return false;
+    count++;
+  }
+  return count > 0;
+}
+
+static bool propagate_callee(const MirModule *m, MsVerifyFuncInfo *info, size_t fi, uint32_t cfid) {
+  bool changed = false;
+  const MirFunc *cfn = &m->funcs.ptr[cfid];
+  const MsVerifyFuncInfo *callee = &info[cfid];
+  if (callee->trust > info[fi].trust) {
+    info[fi].trust = callee->trust;
+    changed = true;
+  }
+  const bool caller_is_std = m->funcs.ptr[fi].loc.file < m->files.len &&
+                             ms_span_starts_with(m->files.ptr[m->funcs.ptr[fi].loc.file], ms_span_of_text("@std/"));
+  const bool callee_is_std = cfn->loc.file < m->files.len &&
+                             ms_span_starts_with(m->files.ptr[cfn->loc.file], ms_span_of_text("@std/"));
+  if (!callee_is_std || caller_is_std) {
+    if (callee->trans_has_fault_sites && !info[fi].trans_has_fault_sites) {
+      info[fi].trans_has_fault_sites = true;
+      changed = true;
+    }
+    if (callee->trans_has_loops && !info[fi].trans_has_loops) {
+      info[fi].trans_has_loops = true;
+      changed = true;
+    }
+    if (callee->trans_has_uncounted_loop && !info[fi].trans_has_uncounted_loop) {
+      info[fi].trans_has_uncounted_loop = true;
+      changed = true;
+    }
+    if (callee->trans_has_indirect && !info[fi].trans_has_indirect) {
+      info[fi].trans_has_indirect = true;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 /* Analyzes loops (back-edges via dominators), fault sites, indirect calls, and transitive trust across `module`. */
 static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
   const size_t nf = m->funcs.len;
   MsVerifyFuncInfo *info = MS_ARENA_NEW_ARRAY(arena, MsVerifyFuncInfo, nf + 1);
+  MsArena edge_arena = ms_arena_new();
+  CallEdge **extra_edges = MS_ARENA_NEW_ARRAY(&edge_arena, CallEdge *, nf + 1);
 
   for (size_t fi = 0; fi < nf; fi++) {
     const MirFunc *fn = &m->funcs.ptr[fi];
@@ -671,8 +763,26 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
           const MsVerifyTrust et = ms_verify_extern_trust(ms_names_span(&m->names, m->externs.ptr[in->imm.a].name));
           if (et > info[fi].trust) info[fi].trust = (uint8_t)et;
           if (et == MS_VT_UNVERIFIED) info[fi].unmodeled_extern_count++;
-        } else if (mir_call_method(in) || mir_call_ind(in)) {
-          info[fi].has_indirect = true;
+        } else if (mir_call_ind(in)) {
+          const uint32_t cfid = in->nargs >= 1 ? resolve_local_closure(defs, nvals, in->args[0], nf) : MIR_NONE;
+          if (cfid != MIR_NONE) push_call_edge(&edge_arena, extra_edges, fi, cfid);
+          else info[fi].has_indirect = true;
+        } else if (mir_call_method(in)) {
+          const uint32_t target =
+              in->nargs >= 1 ? resolve_local_vtable(m, defs, nvals, in->args[0], in->imm.b) : MIR_NONE;
+          if (target != MIR_NONE) {
+            push_call_edge(&edge_arena, extra_edges, fi, target);
+          } else if (is_closed_world_method(m, in->imm.a, in->imm.b)) {
+            for (size_t vi = 0; vi < m->vtables.len; vi++) {
+              const MirVtable *vt = &m->vtables.ptr[vi];
+              if (vt->iface != in->imm.a) continue;
+              const uint32_t raw_fid = vt->methods[in->imm.b];
+              const uint32_t unwrapped = ms_verify_unwrap_vtable_thunk(m, raw_fid);
+              push_call_edge(&edge_arena, extra_edges, fi, unwrapped != MIR_NONE ? unwrapped : raw_fid);
+            }
+          } else {
+            info[fi].has_indirect = true;
+          }
         }
       }
       if (blk->term.kind == MT_FAULT) {
@@ -722,37 +832,16 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
         for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
           const MirInst *in = &blk->insts.ptr[ii];
           if (mir_call_fn(in) && in->imm.a < nf) {
-            const MirFunc *cfn = &m->funcs.ptr[in->imm.a];
-            const MsVerifyFuncInfo *callee = &info[in->imm.a];
-            if (callee->trust > info[fi].trust) {
-              info[fi].trust = callee->trust;
-              changed = true;
-            }
-            const bool is_std = cfn->loc.file < m->files.len &&
-                                ms_span_starts_with(m->files.ptr[cfn->loc.file], ms_span_of_text("@std/"));
-            if (!is_std) {
-              if (callee->trans_has_fault_sites && !info[fi].trans_has_fault_sites) {
-                info[fi].trans_has_fault_sites = true;
-                changed = true;
-              }
-              if (callee->trans_has_loops && !info[fi].trans_has_loops) {
-                info[fi].trans_has_loops = true;
-                changed = true;
-              }
-              if (callee->trans_has_uncounted_loop && !info[fi].trans_has_uncounted_loop) {
-                info[fi].trans_has_uncounted_loop = true;
-                changed = true;
-              }
-              if (callee->trans_has_indirect && !info[fi].trans_has_indirect) {
-                info[fi].trans_has_indirect = true;
-                changed = true;
-              }
-            }
+            if (propagate_callee(m, info, fi, in->imm.a)) changed = true;
           }
         }
       }
+      for (const CallEdge *e = extra_edges[fi]; e != NULL; e = e->next) {
+        if (propagate_callee(m, info, fi, e->callee)) changed = true;
+      }
     }
   }
+  ms_arena_free(&edge_arena);
   return info;
 }
 
