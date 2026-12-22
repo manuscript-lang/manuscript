@@ -74,6 +74,10 @@ bool ms_hir_verify_func(const HirFunc *fn, MsStrBuild *err) {
         if (!check_place(fn, st->dst, false, err, "drop")) return false;
         if (st->local != HIR_NO_LOCAL && !check_local(fn, st->local, err, "drop.flag")) return false;
         break;
+      case HS_RELEASE_BOX:
+        if (!check_place(fn, st->dst, false, err, "release_box")) return false;
+        if (st->local != HIR_NO_LOCAL && !check_local(fn, st->local, err, "release_box.flag")) return false;
+        break;
       case HS_NOP:
         break;
       }
@@ -172,6 +176,7 @@ void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out)
       case HS_STORAGE_LIVE: ms_strbuild_printf(out, "live l%u\n", st->local); break;
       case HS_STORAGE_DEAD: ms_strbuild_printf(out, "dead l%u\n", st->local); break;
       case HS_DROP: ms_strbuild_append_text(out, "drop "); print_place(fn, st->dst, out); ms_strbuild_append_byte(out, '\n'); break;
+      case HS_RELEASE_BOX: ms_strbuild_append_text(out, "release_box "); print_place(fn, st->dst, out); ms_strbuild_printf(out, " c%u\n", st->rvalue.ref_id); break;
       case HS_SET_FLAG: ms_strbuild_printf(out, "flag l%u = %d\n", st->local, st->flag_val ? 1 : 0); break;
       case HS_NOP: ms_strbuild_append_text(out, "nop\n"); break;
       }
@@ -540,6 +545,12 @@ void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
       MsTy fty = mc->fields.ptr[fi - 1].ty;
       if (ntargs > 0 && def->variables.len == ntargs) fty = ms_ty_subst((MsTyTable *)(uintptr_t)&prog->types, fty, def->variables.ptr, targs, ntargs);
       emit_partial_field(prog, fn, pid, cidx, fi - 1, fty, st, flags, nplaces, parked, out, pos, ast, stats);
+    }
+    const HirPlaceId c0 = mc->fields.len == 1 ? find_child_place(fn, pid, nplaces, cidx, 0) : HIR_NO_PLACE;
+    if ((c0 == HIR_NO_PLACE || st[c0] != HSTATE_MOVED) && mc->fields.len > 0) {
+      const HirLocal guard = (pid < nplaces && st[pid] == HSTATE_MAYBE && flags != NULL && flags[pid] != HIR_NO_LOCAL) ? flags[pid] : HIR_NO_LOCAL;
+      hir_stmt_list_push(out, (HirStmt){.kind = HS_RELEASE_BOX, .ast = ast, .pos = pos, .dst = pid, .local = guard, .rvalue.ref_id = cidx});
+      if (guard != HIR_NO_LOCAL) hir_stmt_list_push(out, (HirStmt){.kind = HS_SET_FLAG, .ast = ast, .pos = pos, .local = guard, .flag_val = false});
     }
     return;
   }

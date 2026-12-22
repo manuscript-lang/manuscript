@@ -316,7 +316,7 @@ static void release_alt_fields(MirModule *module, MirLayouts *layouts, MirFunc *
   if (!mir_owns(alt_def->borrowed, case_index)) {
     for (uint32_t f = 0; f < def->nfields; f++) {
       const MirTy ty = def->fields[f].ty;
-      const bool drop_f = !(f < 32 && ((skip >> f) & 1) != 0) && !def->fields[f].borrowed;
+      const bool drop_f = skip != UINT32_MAX && !(f < 32 && ((skip >> f) & 1) != 0) && !def->fields[f].borrowed;
       if (drop_f && mir_needs_drop(module, ty)) {
         const MirValue got = mir_block_emit(module, func, out, MOP_AltGet, &value, 1, (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = case_index, .c = f}, ty, loc);
         (void)mir_block_emit(module, func, out, MOP_Drop, &got, 1, mir_imm_none(), MIR_NONE, loc);

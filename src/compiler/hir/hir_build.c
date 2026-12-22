@@ -38,6 +38,7 @@ static void hb_stmt(HirBuilder *b, HirStmt st) {
   hir_stmt_list_push(&b->fn->blocks.ptr[b->cur].stmts, st);
 }
 static void hb_term(HirBuilder *b, HirTerm term) {
+  if (term.kind == HT_GOTO || term.kind == HT_UNREACHABLE) term.value.place = HIR_NO_PLACE;
   if (!b->terminated) { b->fn->blocks.ptr[b->cur].term = term; b->terminated = true; }
 }
 static HirLocal hb_add_local(HirBuilder *b, MsName name, MsTy ty, MsPos pos, MsNode ast, uint32_t check_local, uint16_t flags) {
@@ -833,7 +834,8 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     const MsTy ety = ms_facts_type(b->facts, stmt->id);
     bool is_range = false, is_seq = false;
     hir_for_iter_classify(b->prog, b->facts, iter_expr, ety, &is_range, &is_seq);
-    const uint8_t str_iter = is_seq ? hir_str_iter_match(b->prog, b->facts, iter_expr, stmt->u.each.body, ety, &str_text, &str_sep) : 0;
+    const uint8_t str_iter =
+        is_seq ? hir_str_iter_match(b->prog, b->facts, b->hir, b->fn, iter_expr, stmt->u.each.body, ety, &str_text, &str_sep) : 0;
     if (str_iter != 0) is_seq = false;
     const uint32_t t0 = (uint32_t)b->fn->locals.len;
     hb_scope_push(b);

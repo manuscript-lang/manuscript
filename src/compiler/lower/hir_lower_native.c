@@ -325,7 +325,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
                                           takes_dying ? MR_TAKES_DYING : fn_native_role(rt_span2));
       res = hl_status_opt(hl, mir_b_call_rt(hl->b, ext, vals, t->nargs + 1), slot, rd->elem, ret_ty);
     } else {
-      const bool declared_view = hir_declared_view_result(hl->cx->program, &call->callee) || hl->b->func.ret_borrowed;
+      const bool declared_view = hir_declared_view_result(hl->cx->program, &call->callee);
       const bool is_bytes_ret = rd != NULL && rd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[rd->id].bytes;
       const bool views = declared_view && (ret_ty == MIR_STR || is_bytes_ret);
       const bool view_list = declared_view && mir_ty_is_list(hl->cx->module, ret_ty, NULL);
