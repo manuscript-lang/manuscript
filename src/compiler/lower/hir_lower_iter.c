@@ -909,6 +909,16 @@ bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal dr
         if (st2.rvalue.kind != HRV_USE || st2.rvalue.a.place >= hfn->places.len) return false;
         const HirLocal sr = hfn->places.ptr[st2.rvalue.a.place].root;
         if (hl->borrowed_local[sr] != 1 || (hfn->locals.ptr[sr].flags & HIR_LF_VAR) != 0) return false;
+        if (sr >= hfn->nparams) {
+          for (size_t s3 = s2 + 1; s3 < bb2->stmts.len; s3++) {
+            const HirStmt st3 = bb2->stmts.ptr[s3];
+            if (st3.kind == HS_STORAGE_DEAD && st3.local == droot) break;
+            if (st3.kind == HS_DROP && st3.dst < hfn->places.len) {
+              const HirLocal dr = hfn->places.ptr[st3.dst].root;
+              if (dr <= sr && hl->borrowed_local[dr] == 0) return false;
+            }
+          }
+        }
       }
     }
   }

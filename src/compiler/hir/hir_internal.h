@@ -40,8 +40,9 @@ void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, con
                            bool *is_range_out, bool *is_seq_out);
 void hir_for_iter_types(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy *cur_ty_out,
                         MsTy *stream_res_out);
-uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsStmts body,
-                           MsTy ety, const MsExpr **text_out, const MsExpr **sep_out);
+uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, const HirProgram *hir, const HirFunc *fn,
+                           const MsExpr *iter_expr, MsStmts body, MsTy ety, const MsExpr **text_out,
+                           const MsExpr **sep_out);
 HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId inner, MsTy inner_ty, MsTy payload_ty);
 HirPlaceId hir_place_extend(HirFunc *fn, HirPlaceId base_id, HirProj proj, MsTy ty);
 bool hir_call_arg_is_var(const MsCall *call, MsNode node, bool call_returns_ref);
@@ -86,6 +87,8 @@ bool hir_type_ref_has_ref(const MsTypeRef *t);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
 
 void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceId *roots, const uint8_t *proj_moved, uint32_t nlocals, uint32_t nplaces, const uint8_t *st, MsPos pos, HirDiagList *diags);
+bool hir_place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *fn, const uint32_t *first,
+                                 const uint32_t *next, uint32_t nlocals, HirPlaceId pid);
 
 static inline bool hir_local_is_captured(const HirFunc *fn, HirLocal loc) {
   for (size_t k = 0; k < fn->captures.len; k++) {

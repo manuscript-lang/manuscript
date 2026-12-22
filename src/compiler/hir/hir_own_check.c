@@ -430,15 +430,15 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                                                                  ms_ty_is(&prog->types, isty, MS_BUILTIN_Array)));
           if ((s.rvalue.op == 0 && is_coll && (os_has(&st, sr, OS_BORROWED) || (s.rvalue.a.mode != HIR_MOVE && is_map))) ||
               ((s.rvalue.op == 1 || s.rvalue.op == 2) && os_has(&st, sr, OS_BORROWED))) {
-            changed |= os_set(&st, dr, OS_BORROWED);
-            changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL);
+            changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, sr, !os_has(&st, sr, OS_CARRIES), NULL);
+          }
+          if (s.rvalue.op == 1 && s.rvalue.b.place < np && os_has(&st, fn->places.ptr[s.rvalue.b.place].root, OS_BORROWED)) {
+            const HirLocal br = fn->places.ptr[s.rvalue.b.place].root;
+            changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, br, !os_has(&st, br, OS_CARRIES), NULL);
           }
         } else if (s.rvalue.kind == HRV_ITER_NEXT && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
-          if (os_has(&st, sr, OS_BORROWED) && !dcopy) {
-            changed |= os_set(&st, dr, OS_BORROWED);
-            changed |= merge_origin(prog, &st, fn, dr, sr, false, NULL);
-          }
+          if (os_has(&st, sr, OS_BORROWED) && !dcopy) { changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, sr, false, NULL); }
         } else if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
           const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b}, *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
           for (uint32_t k = 0, nops = ops == mops ? 2u : s.rvalue.nargs; k < nops; k++) {
@@ -903,21 +903,21 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           }
         }
       }
-      const HirLocal callee_r = t.value.place < np ? fn->places.ptr[t.value.place].root : HIR_NO_LOCAL;
+      const HirLocal callee_r = t.value.place < np ? fn->places.ptr[t.value.place].root : HIR_NO_LOCAL, dst_r = t.dst < np ? fn->places.ptr[t.dst].root : HIR_NO_LOCAL;
       for (uint32_t ci = 0; has_call_mut && lv.live_in != NULL && t.target < fn->blocks.len && ci < ncarriers; ci++) {
         const HirLocal h = carriers[ci];
         const uint32_t slot = lv.slot[h];
-        if (h == callee_r || slot == UINT32_MAX || (fn->locals.ptr[h].flags & HIR_LF_TEMP) != 0 ||
-            fn->locals.ptr[h].name == MS_NAME_EMPTY || !hir_live_bit(lv.live_in + (size_t)t.target * lv.nw, slot)) {
-          continue;
-        }
+        if (h == callee_r || h == dst_r || slot == UINT32_MAX || !hir_live_bit(lv.live_in + (size_t)t.target * lv.nw, slot) ||
+            (((fn->locals.ptr[h].flags & HIR_LF_TEMP) != 0 || fn->locals.ptr[h].name == MS_NAME_EMPTY) &&
+             ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[h].ty)) == MS_TY_FUNCTION)) continue;
         bool self_arg = false;
         for (uint32_t k = 0; mut_mask[h] != NULL && k < t.nargs; k++) self_arg |= t.args[k].place < np && fn->places.ptr[t.args[k].place].root == h;
         for (uint32_t w = 0; !self_arg && w < st_nw; w++) {
           for (uint64_t bits = call_mut_buf[w]; bits != 0; bits &= bits - 1) {
             const HirLocal o = w * 64u + (uint32_t)__builtin_ctzll(bits);
             if (o < nl && borrows_from(&st, h, o)) {
-              own_reportf(prog, fn->module, t.pos, "cannot invoke mutating callable while `%N` still borrows the mutated value; finish using `%N` first", fn->locals.ptr[h].name, fn->locals.ptr[h].name);
+              const MsName hn = fn->locals.ptr[h].name;
+              own_reportf(prog, fn->module, t.pos, hn != MS_NAME_EMPTY ? "cannot invoke mutating callable while `%N` still borrows the mutated value; finish using `%N` first" : "cannot invoke mutating callable while a borrow of `%N` is still live; finish using the borrow first", hn != MS_NAME_EMPTY ? hn : local_display_name(fn, o), hn);
               ci = ncarriers; w = st_nw; break;
             }
           }

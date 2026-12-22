@@ -857,3 +857,36 @@ void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, c
     }
   }
 }
+
+bool hir_place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *fn, const uint32_t *first,
+                                 const uint32_t *next, uint32_t nlocals, HirPlaceId pid) {
+  const HirPlace p = fn->places.ptr[pid];
+  const uint16_t flags = fn->locals.ptr[p.root].flags;
+  if ((flags & HIR_LF_ALIAS) != 0 || hir_local_is_captured(fn, p.root)) return false;
+  if ((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_MOVE) == 0 &&
+      !((flags & HIR_LF_VAR) != 0 && p.proj_len > 0 &&
+        ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, p.ty))) {
+    return false;
+  }
+  bool has_case = false;
+  for (uint32_t k = 0; k < p.proj_len; k++) {
+    const uint8_t pk = fn->projs.ptr[p.proj_at + k].kind;
+    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF) return false;
+    if (pk == HP_CASE) has_case = true;
+  }
+  if (has_case && p.ty != MS_TY_NONE && !ms_ty_is(&prog->types, fn->locals.ptr[p.root].ty, MS_BUILTIN_Nullable)) {
+    if (hir_ty_references_def(prog, p.ty, ms_check_def_of(prog, fn->locals.ptr[p.root].ty))) return false;
+    for (uint32_t i = p.root < nlocals ? first[p.root] : HIR_NO_PLACE; i != HIR_NO_PLACE; i = next[i]) {
+      if (hir_place_is_strict_ancestor(fn, i, pid) &&
+          hir_ty_references_def(prog, p.ty, ms_check_def_of(prog, fn->places.ptr[i].ty))) return false;
+    }
+  }
+  if (p.proj_len > 0 && !((flags & HIR_LF_PARAM) != 0 && (flags & HIR_LF_VAR) != 0) &&
+      !hir_ty_has_own_cleanup(prog, p.ty)) {
+    if (hir_ty_has_own_cleanup(prog, fn->locals.ptr[p.root].ty)) return false;
+    for (uint32_t i = p.root < nlocals ? first[p.root] : HIR_NO_PLACE; i != HIR_NO_PLACE; i = next[i]) {
+      if (hir_place_is_strict_ancestor(fn, i, pid) && hir_ty_has_own_cleanup(prog, fn->places.ptr[i].ty)) return false;
+    }
+  }
+  return true;
+}

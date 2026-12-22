@@ -45,6 +45,15 @@ OptBorrows opt_borrows_of(MsArena *arena, const MirModule *m, const MirFunc *f) 
           else br.list[fill[inst->args[1]]++] = inst->args[0];
           continue;
         }
+        if (inst->res == MIR_NONE && mir_call_ext(inst) && m->externs.ptr[inst->imm.a].role == MR_VIEW_RESULT &&
+            inst->nargs >= 2) {
+          const MirValue out_slot = inst->args[inst->nargs - 1];
+          for (uint32_t k = 0; k + 1 < inst->nargs; k++) {
+            if (pass == 0) br.start[inst->args[k] + 1]++;
+            else br.list[fill[inst->args[k]]++] = out_slot;
+          }
+          continue;
+        }
         if (!opt_inst_borrows_inputs(m, f, inst)) continue;
         for (uint32_t k = 0; k < inst->nargs; k++) {
           if (pass == 0) br.start[inst->args[k] + 1]++;

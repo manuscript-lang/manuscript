@@ -38,15 +38,22 @@ uint32_t lower_rt_extern(Lower *cx, const char *name, const MirParam *params, ui
   for (uint32_t i = 0; i < count; i++) copy[i] = params[i];
   const MsSpan sp = ms_span_of_text(name);
   MirRole role = MR_NONE;
+  bool views = false;
   if (ms_span_is_text(sp, "msrt_shield_enter")) role = MR_SHIELD_ENTER;
   else if (ms_span_is_text(sp, "msrt_shield_exit")) role = MR_SHIELD_EXIT;
   else if (ms_span_is_text(sp, "msrt_unwinding")) { role = MR_UNWINDING; leaf = true; }
   else if (ms_span_is_text(sp, "msrt_panic") || ms_span_is_text(sp, "msrt_post_fault")) role = MR_POSTS_FAULT;
+  else if (ms_span_is_text(sp, "msrt_string_borrow") || ms_span_is_text(sp, "msrt_bytes_borrow") ||
+           ms_span_is_text(sp, "msrt_string_split_at") || ms_span_is_text(sp, "msrt_string_view_bytes")) {
+    role = MR_VIEW_RESULT;
+    views = true;
+  }
   return mir_extern_intern(cx->module, &(const MirExtern){.name = mir_name(cx->module, sp),
                                                           .params = copy,
                                                           .nparams = count,
                                                           .ret = ret,
                                                           .leaf = leaf,
+                                                          .views = views,
                                                           .role = (uint8_t)role});
 }
 
