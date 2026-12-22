@@ -417,6 +417,9 @@ int main(void) {
         "type View { s &String }\nfn bad(hold s &String) &View {\n\tviews := [View(s: s)]\n\treturn views[0]\n}\n",
         "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\nfn move Res.consume() Void { void self.close() }\nfn call_twice(f fn() Void) Void {\n\tf()\n\tf()\n}\nfn bad(r Res) Void { call_twice(r.consume) }\n",
         "fn bad(xs &List[Int]) Void {\n\tf := xs.clear\n\tf()\n}\n",
+        "interface Mutator {\n\tvar fn clear() Void\n}\nfn bad[T Mutator](m &T) Void {\n\tf := m.clear\n\tf()\n}\n",
+        "import Closeable from \"@std/core.ms\"\nfn bad[T Closeable](r T) Void {\n\tf := r.close\n\tvoid f()\n\tvoid f()\n}\n",
+        "type Holder {\n\tview &String\n\towned List[Int]\n}\nfn hold Holder.get_owned() &List[Int] { return self.owned }\nfn bad(hold s &String) &List[Int] {\n\th := Holder(view: s, owned: [1, 2])\n\treturn h.get_owned()\n}\n",
     };
     for (size_t ci = 0; ci < sizeof(BAD_CASES) / sizeof(BAD_CASES[0]); ci++) {
       MsArena arena = ms_arena_new();

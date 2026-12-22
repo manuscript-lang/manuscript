@@ -291,15 +291,15 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
     const MsRef mref = body_method_ref(&found.ptr[0], receiver); body_set_ref(body, expr->id, mref);
     if ((ms_ty_is(t, receiver, MS_BUILTIN_Ptr) || ms_ty_is(t, receiver, MS_BUILTIN_ConstPtr) || ms_ty_is(t, receiver, MS_BUILTIN_CFn)) && mref.kind == MS_REF_NATIVE && !body->quiet) body_report_c_value(body, expr->pos, ms_check_span(body->program, expr->u.member.name));
     const MsExpr *root = expr->u.member.left; const MsLocal *home = root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
-    const MsMethodEntry *me = found.ptr[0].entry;
-    if (me != NULL && !body->quiet && me->source != NULL) {
-      if (me->source->mutating && (home == NULL || !home->is_var)) {
+    const MsMethod *src = found.ptr[0].entry != NULL ? found.ptr[0].entry->source : (found.ptr[0].operation != NULL ? ms_check_operation_declaration(body->program, found.ptr[0].contract != MS_TY_NONE ? found.ptr[0].contract : receiver, found.ptr[0].operation) : NULL);
+    if (src != NULL && !body->quiet) {
+      if (src->mutating && (home == NULL || !home->is_var)) {
         report_ownership(body, expr->pos, home == NULL ? "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure" : "a method value that changes its receiver requires a `var` variable; declare the receiver as `var`");
       }
       const MsTy res = ty != MS_TY_NONE && ms_ty_kind(t, ty) == MS_TY_FUNCTION ? ms_ty_result(t, ty) : MS_TY_NONE;
       if (res != MS_TY_NONE &&
-          ((me->source->consuming && ms_check_holds_resource(body->program, receiver) && !ms_check_property(body->program, receiver, MS_PROPERTY_CLONABLE)) ||
-           (me->source->holding && ms_check_holds_resource(body->program, res) && !ms_check_property(body->program, res, MS_PROPERTY_CLONABLE)))) {
+          ((src->consuming && (ms_check_holds_resource(body->program, receiver) || ms_ty_kind(t, receiver) == MS_TY_VARIABLE) && !ms_check_property(body->program, receiver, MS_PROPERTY_CLONABLE)) ||
+           (src->holding && ms_check_holds_resource(body->program, res) && !ms_check_property(body->program, res, MS_PROPERTY_CLONABLE)))) {
         body_reportf(body, expr->pos, MS_CHECK_TYPE, "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly");
       }
     }

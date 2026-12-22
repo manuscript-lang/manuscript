@@ -24,7 +24,7 @@ typedef struct OwnState {
   HirLocal *orig_local, *orig_imm_loc;
   uint32_t *scope_depth, *orig_scope, nw;
 } OwnState;
-static bool is_look_pass(const MsCheckProgram *p, MsTy ty) { return ms_check_look_record(p, ty) && !ms_ty_is(&p->types, ty, MS_BUILTIN_List) && !ms_ty_is(&p->types, ty, MS_BUILTIN_Map) && !ms_ty_is(&p->types, ty, MS_BUILTIN_Set) && !ms_ty_is(&p->types, ty, MS_BUILTIN_Array); }
+static bool is_look_pass(const MsCheckProgram *p, MsTy ty) { return ms_check_look_record(p, ty) && !hir_ty_needs_drop(p, ty) && !ms_ty_is(&p->types, ty, MS_BUILTIN_List) && !ms_ty_is(&p->types, ty, MS_BUILTIN_Map) && !ms_ty_is(&p->types, ty, MS_BUILTIN_Set) && !ms_ty_is(&p->types, ty, MS_BUILTIN_Array); }
 static bool bit_get(const uint64_t *bits, HirLocal l) { return ((bits[l / 64] >> (l % 64)) & 1u) != 0; }
 static void bit_clr(uint64_t *bits, HirLocal l) { bits[l / 64] &= ~(UINT64_C(1) << (l % 64)); }
 static bool bit_set(uint64_t *bits, HirLocal l) {
@@ -388,7 +388,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             if (fp) changed |= os_set(&st, dr, OS_FIELD_ALIAS);
           }
           if (!(s.rvalue.a.ast == 0 && !os_has(&st, ap.root, OS_BORROWED))) changed |= os_set(&st, dr, OS_BORROWED);
-          changed |= merge_origin(prog, &st, fn, dr, ap.root, !os_has(&st, ap.root, OS_CARRIES), NULL);
+          changed |= merge_origin(prog, &st, fn, dr, ap.root, !os_has(&st, ap.root, OS_CARRIES) || (!os_has(&st, ap.root, OS_BORROWED) && !is_look_pass(prog, fn->locals.ptr[ap.root].ty)), NULL);
         } else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < np) {
           const HirPlace sp = fn->places.ptr[s.rvalue.a.place];
           const HirLocal sr = sp.root;
@@ -779,8 +779,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           if (s.rvalue.expr != NULL) {
             const MsRef *ref = ms_facts_ref(facts, s.rvalue.expr->id);
             const MsMethodEntry *me = (ref != NULL && ref->kind == MS_REF_METHOD) ? ms_check_method_at(prog, ref->decl.module, ref->decl.node) : NULL;
-            if (me != NULL && ms_ty_kind(&prog->types, me->ty) == MS_TY_FUNCTION && ms_ty_param_count(&prog->types, me->ty) > 0 &&
-                (ms_ty_params(&prog->types, me->ty)[0].flags & MS_PARAM_VAR) != 0) {
+            if ((me != NULL && ms_ty_kind(&prog->types, me->ty) == MS_TY_FUNCTION && ms_ty_param_count(&prog->types, me->ty) > 0 &&
+                 (ms_ty_params(&prog->types, me->ty)[0].flags & MS_PARAM_VAR) != 0) || hir_ref_op_mutating(prog, ref)) {
               (void)bit_set(ensure_bits_row(&scratch, mut_mask, dr, st_nw), sr);
               if (os_has(&st, sr, OS_BORROWED) && os_has(&st, sr, OS_ORIG_IMM)) report_imm_borrow(prog, fn, &st, sr, s.pos, false);
               else if (!os_has(&st, sr, OS_BORROWED) && (fn->locals.ptr[sr].flags & (HIR_LF_VAR | HIR_LF_TEMP | HIR_LF_MOVE)) == 0 && local_display_name(fn, sr) != MS_NAME_EMPTY && !is_copy_ty(prog, sty)) own_reportf(prog, fn->module, s.pos, "cannot mutate immutable `%N`; declare `%N` as `var` or pass `var`", local_display_name(fn, sr), local_display_name(fn, sr));

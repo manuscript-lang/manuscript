@@ -44,6 +44,11 @@ static const MsMethod *find_iface_method(const MsCheckProgram *p, const MsRef *r
   return NULL;
 }
 
+bool hir_ref_op_mutating(const MsCheckProgram *p, const MsRef *ref) {
+  const MsMethod *m = ref != NULL && ref->kind == MS_REF_OPERATION ? find_iface_method(p, ref) : NULL;
+  return m != NULL && m->mutating;
+}
+
 const MsFunc *hir_find_func(const MsCheckProgram *p, const MsRef *ref) {
   const MsMethodEntry *e = ms_check_method_at(p, ref->decl.module, ref->decl.node);
   if (e != NULL) return &e->source->func;

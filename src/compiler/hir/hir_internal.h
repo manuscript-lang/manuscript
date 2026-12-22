@@ -83,6 +83,7 @@ bool hir_local_assigned_after(const HirFunc *fn, size_t bi, size_t si, HirLocal 
 bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const MsCall *call, const HirFunc *fn,
                               const HirTerm *t, uint32_t k, MsTy dst_ty, bool is_ok_in_borrow);
 bool hir_type_ref_has_ref(const MsTypeRef *t);
+bool hir_ref_op_mutating(const MsCheckProgram *p, const MsRef *ref);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
 
 void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceId *roots, const uint8_t *proj_moved, uint32_t nlocals, uint32_t nplaces, const uint8_t *st, MsPos pos, HirDiagList *diags);
