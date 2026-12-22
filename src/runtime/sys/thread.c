@@ -94,6 +94,28 @@ void ms_sys_signal_send(MsSysSignal *sig) {
   uv_cond_signal(&sig->cond);
 }
 
+struct MsSysMutex {
+  uv_mutex_t lock;
+};
+
+MsSysMutex *ms_sys_mutex_new(void) {
+  MsSysMutex *const m = ms_alloc(sizeof *m);
+  if (uv_mutex_init(&m->lock) != 0) {
+    ms_free(m);
+    return NULL;
+  }
+  return m;
+}
+
+void ms_sys_mutex_lock(MsSysMutex *m) { uv_mutex_lock(&m->lock); }
+
+void ms_sys_mutex_unlock(MsSysMutex *m) { uv_mutex_unlock(&m->lock); }
+
+void ms_sys_mutex_free(MsSysMutex *m) {
+  uv_mutex_destroy(&m->lock);
+  ms_free(m);
+}
+
 uint32_t ms_sys_available_cores(void) {
   const unsigned n = uv_available_parallelism();
   return n == 0 ? 1 : (uint32_t)n;

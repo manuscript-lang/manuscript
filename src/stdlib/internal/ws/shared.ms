@@ -8,15 +8,15 @@ import (
 	Ptr from "@std/c.ms",
 	Deque from "@std/collections/deque.ms",
 
-	msrt_shield_enter, msrt_shield_exit, msrt_spin_free, msrt_spin_lock, msrt_spin_new,
-	msrt_spin_unlock from "@std/internal/abi/runtime.ms",
-	MsSpin from "@std/internal/abi/types.ms",
+	msrt_mutex_free, msrt_mutex_lock, msrt_mutex_new, msrt_mutex_unlock,
+	msrt_shield_enter, msrt_shield_exit from "@std/internal/abi/runtime.ms",
+	MsMutex from "@std/internal/abi/types.ms",
 	invalid_input, resource_closed, timed_out from "@std/internal/runtime/errors.ms",
 	ptr_alloc, ptr_free, ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
 export type WsShared {
-	lock Ptr[MsSpin]
+	lock Ptr[MsMutex]
 	refs, handles Int
 	client Bool
 	closed, failed, reading, flushing Bool = false
@@ -40,11 +40,11 @@ export fn ws_shield_enter() ShieldGuard {
 
 fn with_shared[R](sh Ptr[WsShared], body fn(var &WsShared) R) R {
 	lock := ptr_ref[WsShared](sh).lock
-	msrt_spin_lock(lock)
+	msrt_mutex_lock(lock)
 
 	var s = ptr_ref[WsShared](sh)
 	res := body(s)
-	msrt_spin_unlock(lock)
+	msrt_mutex_unlock(lock)
 	return res
 }
 
@@ -54,11 +54,11 @@ export type ReadGuard {
 
 fn move ReadGuard.drop() Void {
 	lock := ptr_ref[WsShared](self.shared).lock
-	msrt_spin_lock(lock)
+	msrt_mutex_lock(lock)
 
 	var s = ptr_ref[WsShared](self.shared)
 	s.reading = false
-	msrt_spin_unlock(lock)
+	msrt_mutex_unlock(lock)
 }
 
 export type FlushGuard {
@@ -87,12 +87,11 @@ export fn ws_shared_is_client(shared Ptr[WsShared]) Bool {
 }
 
 export fn ws_shared_is_closed(shared Ptr[WsShared]) Bool {
-	return ptr_ref[WsShared](shared).closed
+	return with_shared(shared, fn(var s &WsShared) Bool { return s.closed })
 }
 
 export fn ws_shared_is_ended(shared Ptr[WsShared]) Bool {
-	s := ptr_ref[WsShared](shared)
-	return s.closed or s.failed
+	return with_shared(shared, fn(var s &WsShared) Bool { return s.closed or s.failed })
 }
 
 // The error a write reports for a failed connection write; `on_timeout` replaces the
@@ -117,7 +116,7 @@ export fn map_write_error(err &Error, on_timeout &String) Error {
 
 export fn ws_shared_new(client Bool) Ptr[WsShared]? {
 	return ptr_alloc(
-		WsShared(lock: msrt_spin_new(), refs: 1, handles: 1, client: client)
+		WsShared(lock: msrt_mutex_new(), refs: 1, handles: 1, client: client)
 	)
 }
 
@@ -134,17 +133,17 @@ export fn ws_shared_adjust(sh Ptr[WsShared], refs, handles Int) Void {
 
 export fn ws_shared_release(sh Ptr[WsShared]) Void {
 	lock := ptr_ref[WsShared](sh).lock
-	msrt_spin_lock(lock)
+	msrt_mutex_lock(lock)
 
 	var s = ptr_ref[WsShared](sh)
 	s.refs -= 1
 
 	rem := s.refs
-	msrt_spin_unlock(lock)
+	msrt_mutex_unlock(lock)
 	if rem != 0 { return }
 
 	ptr_free[WsShared](sh)
-	msrt_spin_free(lock)
+	msrt_mutex_free(lock)
 }
 
 // Drops one handle; returns whether it was the last.

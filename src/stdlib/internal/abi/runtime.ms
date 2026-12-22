@@ -10,7 +10,7 @@ import (
 	Decimal from "@std/math/decimal.ms",
 	BigInt from "@std/math/math.ms",
 
-	Bignum, BnCtx, MsSpin, TerminalHandle from "@std/internal/abi/types.ms",
+	Bignum, BnCtx, MsMutex, TerminalHandle from "@std/internal/abi/types.ms",
 )
 
 // Non-overlapping byte matches; an empty needle has no byte matches.
@@ -319,14 +319,14 @@ export extern fn msrt_promise_close(id Int) Bool
 // A promise that finishes after `ns` nanoseconds; it has no task. Wait with code 0.
 export extern fn msrt_promise_sleep(ns Int) Int
 
-// Core spinlock and token wait/wake primitives for stdlib concurrency structures.
-export extern fn msrt_spin_new() Ptr[MsSpin]
+// OS-backed mutex and token wait/wake primitives for stdlib concurrency structures.
+export extern fn msrt_mutex_new() Ptr[MsMutex]
 
-export extern fn msrt_spin_lock(s Ptr[MsSpin]) Void
+export extern fn msrt_mutex_lock(m Ptr[MsMutex]) Void
 
-export extern fn msrt_spin_unlock(s Ptr[MsSpin]) Void
+export extern fn msrt_mutex_unlock(m Ptr[MsMutex]) Void
 
-export extern fn msrt_spin_free(s Ptr[MsSpin]) Void
+export extern fn msrt_mutex_free(m Ptr[MsMutex]) Void
 
 export extern fn msrt_cancel_deliver() Void
 
