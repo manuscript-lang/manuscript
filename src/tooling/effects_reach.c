@@ -14,6 +14,8 @@
 
 /* ---- callable graph scan ---- */
 
+enum { HOOK_TO_STRING = 1, HOOK_TO_JSON = 2 };
+
 typedef struct EffectScope { bool present; const MsSpan *patterns; uint32_t count; } EffectScope;
 typedef struct ReachEdge { uint32_t callee; MsPos pos; bool implicit; } ReachEdge;
 typedef struct ReachNode {
@@ -21,27 +23,37 @@ typedef struct ReachNode {
   uint32_t module, decl_node, declared_count, edge_count;
   const MsFunc *func; const MsDecl *decl; const MsExpr *default_expr;
   bool project, entry, indirect_call, shields_ffi, is_cleanup;
+  uint8_t generic_hooks;
   const MsSpan *declared;
   EffectScope allow_fn, allow_file, cap;
   const ReachEdge *edges;
 } ReachNode;
 typedef struct ScanEdge { uint32_t node, callee; MsPos pos; bool implicit; } ScanEdge;
+typedef struct GenericCall {
+  uint32_t caller, callee;
+  const MsTy *type_args;
+  uint32_t type_arg_count;
+  MsPos pos;
+  bool has_var;
+} GenericCall;
 typedef struct BitRows { uint64_t *data; uint32_t words; } BitRows;
 
 MS_LIST_DEFINE(NodeList, node_list, ReachNode)
 MS_LIST_DEFINE(EdgeList, edge_list, ScanEdge)
+MS_LIST_DEFINE(GenericCallList, generic_call_list, GenericCall)
 MS_LIST_DEFINE(IssueList, issue_list, MsEffectDirectiveIssue)
 MS_MAP_DEFINE(NodeIndex, node_index, uint64_t, uint32_t, ms_hash_u64_key, ms_equal_u64_key)
 MS_MAP_DEFINE(DefaultMap, default_map, uint64_t, const MsExpr *, ms_hash_u64_key, ms_equal_u64_key)
 
 typedef struct Effects {
   const MsCheckProgram *program; MsArena *arena;
-  NodeList nodes; NodeIndex by_decl, cleanup_by_decl; DefaultMap defaults; EdgeList edges; IssueList issues;
+  NodeList nodes; NodeIndex by_decl, cleanup_by_decl; DefaultMap defaults; EdgeList edges; GenericCallList generic_calls; IssueList issues;
   uint32_t module, **line_starts, *line_counts, holder, default_depth, name_count, ffi_bit;
-  MsDirectives *headers; bool *headers_loaded, use_override_pos; MsPos override_pos;
+  MsDirectives *headers; bool *headers_loaded, use_override_pos, has_json_stringify, has_test_repr; MsPos override_pos;
+  uint64_t json_stringify_key, test_repr_key;
   const MsSpan *names;
   BitRows declared, inner, out;
-  MsName equals, compare, to_string, next, hash;
+  MsName equals, compare, to_string, to_json, clone, next, hash, json_stringify, test_repr;
   MsName add, subtract, multiply, divide, remainder, negate; /* methods syntax calls; MS_NAME_EMPTY when absent */
 } Effects;
 
@@ -213,8 +225,19 @@ static void add_nodes(Effects *e) {
       for (uint32_t i = 0; i < tree->ndecls; i++) {
         const MsDecl *d = tree->decls[i];
         if (pass == 0) {
-          if (d->kind == MS_D_FN) { register_param_defaults(e, m, d, NULL, d->u.fn.params); if (!d->u.fn.external) add_node(e, m, d, NULL); }
-          else if (d->kind == MS_D_TYPE) register_param_defaults(e, m, d, NULL, d->u.type.fields);
+          if (d->kind == MS_D_FN) {
+            register_param_defaults(e, m, d, NULL, d->u.fn.params);
+            if (!d->u.fn.external) add_node(e, m, d, NULL);
+            else if (!ms_check_is_user_module(e->program, m)) {
+              if (e->json_stringify != MS_NAME_EMPTY && d->u.fn.name == e->json_stringify) {
+                e->json_stringify_key = decl_key(m, d->id);
+                e->has_json_stringify = true;
+              } else if (e->test_repr != MS_NAME_EMPTY && d->u.fn.name == e->test_repr) {
+                e->test_repr_key = decl_key(m, d->id);
+                e->has_test_repr = true;
+              }
+            }
+          } else if (d->kind == MS_D_TYPE) register_param_defaults(e, m, d, NULL, d->u.type.fields);
           else if (d->kind == MS_D_INTERFACE) for (uint32_t at = 0; at < d->u.iface.methods.len; at++) register_param_defaults(e, m, d, d->u.iface.methods.ptr[at], d->u.iface.methods.ptr[at]->func.params);
           continue;
         }
@@ -249,6 +272,15 @@ static void note_cleanup_target(void *ctx, uint32_t module, uint32_t node) {
     edge_list_push(&t->e->edges, (ScanEdge){.node = t->e->holder, .callee = *found, .pos = t->e->use_override_pos ? t->e->override_pos : t->pos, .implicit = t->implicit});
   }
 }
+static void note_generic_view_target(void *ctx, uint32_t module, uint32_t node) {
+  note_cleanup_target(ctx, module, node);
+  Target *t = ctx;
+  const uint32_t *found = node_index_get(&t->e->by_decl, decl_key(module, node));
+  if (found != NULL && *found != t->e->holder) {
+    generic_call_list_push(&t->e->generic_calls,
+                           (GenericCall){.caller = t->e->holder, .callee = *found, .pos = t->pos, .has_var = true});
+  }
+}
 static MsName implicit_name(const Effects *e, const char *method_name) {
   MsName name = MS_NAME_EMPTY;
   return ms_names_find(e->program->names, ms_span_of_text(method_name), &name) ? name : MS_NAME_EMPTY;
@@ -258,40 +290,9 @@ static void note_implicit_method(Effects *e, MsTy ty, MsName name, MsPos pos) {
     ms_check_method_targets(e->program, ty, name, note_target, &(Target){e, pos, false});
   }
 }
-MS_LIST_DEFINE(DefIdList, def_id_list, uint32_t)
-
-static void note_structural_method_walk(Effects *e, MsTy ty, MsName name, MsPos pos, DefIdList *seen_defs) {
-  if (ty == MS_TY_NONE || name == MS_NAME_EMPTY) return;
-  const MsTy raw = ms_ty_unref(&e->program->types, ty);
-  const size_t before = e->edges.len;
-  note_implicit_method(e, raw, name, pos);
-  const bool has_explicit = e->edges.len > before;
-  const MsTyTable *types = &e->program->types;
-  const MsTyRow *row = ms_ty_row(types, raw);
-  if (row->kind == MS_TY_PRIMITIVE || row->kind == MS_TY_INVALID || row->kind == MS_TY_VARIABLE || row->kind == MS_TY_FUNCTION) return;
-  if (row->builtin == (uint8_t)MS_BUILTIN_Ptr || row->builtin == (uint8_t)MS_BUILTIN_ConstPtr || row->builtin == (uint8_t)MS_BUILTIN_CFn) return;
-  for (size_t i = 0; i < row->arg_count; i++) {
-    note_structural_method_walk(e, types->args_pool.ptr[row->args_at + i], name, pos, seen_defs);
-  }
-  if (!has_explicit && (row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE) && row->def != 0) {
-    for (size_t i = 0; i < seen_defs->len; i++) if (seen_defs->ptr[i] == row->def) return;
-    def_id_list_push(seen_defs, row->def);
-    const MsDef *def = ms_defs_get(&e->program->defs, row->def);
-    if (def == NULL) return;
-    for (size_t i = 0; i < def->fields.len; i++) {
-      note_structural_method_walk(e, def->fields.ptr[i].ty, name, pos, seen_defs);
-    }
-    for (size_t c = 0; c < def->cases.len; c++) {
-      for (size_t f = 0; f < def->cases.ptr[c].fields.len; f++) {
-        note_structural_method_walk(e, def->cases.ptr[c].fields.ptr[f].ty, name, pos, seen_defs);
-      }
-    }
-  }
-}
-static void note_structural_method(Effects *e, MsTy ty, MsName name, MsPos pos) {
-  DefIdList seen_defs = {0};
-  note_structural_method_walk(e, ty, name, pos, &seen_defs);
-  def_id_list_free(&seen_defs);
+static bool note_structural_method(Effects *e, MsTy ty, MsName name, MsPos pos) {
+  if (ty == MS_TY_NONE || name == MS_NAME_EMPTY) return false;
+  return ms_check_structural_method_targets(e->program, ty, name, note_target, &(Target){e, pos, false});
 }
 static void note_implicit_cleanup(Effects *e, MsTy ty, MsPos pos) {
   if (ty != MS_TY_NONE) ms_check_cleanup_targets(e->program, ty, note_cleanup_target, &(Target){e, pos, true});
@@ -354,7 +355,53 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
       if (cr->kind == MS_REF_FUNCTION || cr->kind == MS_REF_METHOD || cr->kind == MS_REF_TYPE || cr->kind == MS_REF_CONSTANT || cr->kind == MS_REF_NATIVE) {
         note_target(&(Target){e, expr->pos, false}, cr->decl.module, cr->decl.node);
       }
+      if (cr->kind == MS_REF_NATIVE) {
+        const uint64_t key = decl_key(cr->decl.module, cr->decl.node);
+        if (e->has_json_stringify && key == e->json_stringify_key) e->nodes.ptr[e->holder].generic_hooks |= HOOK_TO_JSON;
+        if (e->has_test_repr && key == e->test_repr_key) e->nodes.ptr[e->holder].generic_hooks |= HOOK_TO_STRING;
+      }
+      if (cr->kind == MS_REF_FUNCTION || cr->kind == MS_REF_METHOD) {
+        const uint32_t *callee = node_index_get(&e->by_decl, decl_key(cr->decl.module, cr->decl.node));
+        if (callee != NULL) {
+          const MsPos call_pos = e->use_override_pos ? e->override_pos : expr->pos;
+          if (call->type_arg_count > 0) {
+            bool has_var = false;
+            for (uint32_t a = 0; a < call->type_arg_count && !has_var; a++) {
+              has_var = call->type_args[a] != MS_TY_NONE && ms_ty_has_variable(&e->program->types, call->type_args[a]);
+            }
+            generic_call_list_push(&e->generic_calls,
+                                   (GenericCall){.caller = e->holder, .callee = *callee, .type_args = call->type_args,
+                                                 .type_arg_count = call->type_arg_count, .pos = call_pos, .has_var = has_var});
+          }
+          if (cr->kind == MS_REF_METHOD && cr->owner != MS_TY_NONE) {
+            const MsTy raw_owner = ms_ty_unref(&e->program->types, cr->owner);
+            const size_t recv_count = ms_ty_arg_count(&e->program->types, raw_owner);
+            if (recv_count > 0) {
+              const MsTy *recv_args = ms_ty_args(&e->program->types, raw_owner);
+              bool has_var = false;
+              for (size_t a = 0; a < recv_count && !has_var; a++) {
+                has_var = recv_args[a] != MS_TY_NONE && ms_ty_has_variable(&e->program->types, recv_args[a]);
+              }
+              generic_call_list_push(&e->generic_calls,
+                                     (GenericCall){.caller = e->holder, .callee = *callee, .type_args = recv_args,
+                                                   .type_arg_count = (uint32_t)recv_count, .pos = call_pos, .has_var = has_var});
+            }
+          }
+        }
+      }
       ms_check_instantiation_targets(e->program, call, note_cleanup_target, &(Target){e, expr->pos, false});
+      if ((cr->kind == MS_REF_NATIVE || cr->kind == MS_REF_OPERATION) && expr->u.call.callee->kind == MS_E_MEMBER &&
+          expr->u.call.callee->u.member.left != NULL && expr->u.call.callee->u.member.left->id < facts->node_count) {
+        const MsName mname = expr->u.call.callee->u.member.name;
+        const MsTy raw_recv = ms_ty_unref(&e->program->types, ms_facts_type(facts, expr->u.call.callee->u.member.left->id));
+        if (mname == e->to_string) {
+          if (note_structural_method(e, raw_recv, e->to_string, expr->pos)) e->nodes.ptr[e->holder].generic_hooks |= HOOK_TO_STRING;
+        } else if (mname == e->equals || mname == e->hash || mname == e->clone) {
+          (void)note_structural_method(e, raw_recv, mname, expr->pos);
+        } else if (mname == e->compare) {
+          note_implicit_method(e, raw_recv, mname, expr->pos);
+        }
+      }
       if (cr->kind == MS_REF_OPERATION || cr->kind == MS_REF_LOCAL || cr->kind == MS_REF_PARAM || cr->kind == MS_REF_FIELD || cr->kind == MS_REF_NONE) {
         e->nodes.ptr[e->holder].indirect_call = true;
       }
@@ -398,16 +445,20 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   } else if (expr->kind == MS_E_BINARY) {
     if (expr->u.bin.left->id < facts->node_count) {
       const MsTy lty = ms_facts_type(facts, expr->u.bin.left->id);
-      if (expr->op == MS_B_EQ || expr->op == MS_B_NE) note_structural_method(e, lty, e->equals, expr->pos);
+      if (expr->op == MS_B_EQ || expr->op == MS_B_NE) (void)note_structural_method(e, lty, e->equals, expr->pos);
       else note_implicit_method(e, lty, binary_hook_name(e, (MsBinaryOp)expr->op), expr->pos);
     }
     if (is_owned_temp(expr->u.bin.left)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.left->id), expr->pos);
     if (is_owned_temp(expr->u.bin.right)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.bin.right->id), expr->pos);
   } else if (expr->kind == MS_E_TEXT) {
     for (uint32_t i = 0; i < expr->u.text.len; i++) {
-      if (expr->u.text.ptr[i].expr != NULL) {
-        note_implicit_method(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), e->to_string, expr->u.text.ptr[i].expr->pos);
-        if (is_owned_temp(expr->u.text.ptr[i].expr)) note_implicit_cleanup(e, ms_facts_type(facts, expr->u.text.ptr[i].expr->id), expr->u.text.ptr[i].expr->pos);
+      if (expr->u.text.ptr[i].expr != NULL && expr->u.text.ptr[i].expr->id < facts->node_count) {
+        const MsTy part_ty = ms_facts_type(facts, expr->u.text.ptr[i].expr->id);
+        const MsTy raw_part = ms_ty_unref(&e->program->types, part_ty);
+        if (note_structural_method(e, raw_part, e->to_string, expr->u.text.ptr[i].expr->pos)) {
+          e->nodes.ptr[e->holder].generic_hooks |= HOOK_TO_STRING;
+        }
+        if (is_owned_temp(expr->u.text.ptr[i].expr)) note_implicit_cleanup(e, part_ty, expr->u.text.ptr[i].expr->pos);
       }
     }
   } else {
@@ -423,7 +474,14 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
     note_target(&(Target){e, expr->pos, false}, ref->decl.module, ref->decl.node);
   }
   const MsConversion *conv = ms_facts_conversion(facts, expr->id);
-  if (conv != NULL && conv->kind == MS_CONV_INTERFACE_VIEW) ms_check_view_targets(e->program, conv, note_cleanup_target, &(Target){e, expr->pos, false});
+  if (conv != NULL && conv->kind == MS_CONV_INTERFACE_VIEW) {
+    const bool has_var = ms_ty_has_variable(&e->program->types, conv->from);
+    const MsTargetFn view_cb = has_var ? note_generic_view_target : note_cleanup_target;
+    ms_check_view_targets(e->program, conv, view_cb, &(Target){e, expr->pos, false});
+    if (has_var && note_structural_method(e, conv->from, e->to_string, expr->pos)) {
+      e->nodes.ptr[e->holder].generic_hooks |= HOOK_TO_STRING;
+    }
+  }
 }
 
 static void visit_stmt(void *ctx, const MsStmt *stmt) {
@@ -725,11 +783,13 @@ static void link_type_cleanup(Effects *e, uint32_t module, const MsDecl *decl) {
 
 MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
   Effects e = {.program = program, .arena = arena};
-  add_nodes(&e);
   e.equals = implicit_name(&e, "equals"); e.compare = implicit_name(&e, "compare"); e.to_string = implicit_name(&e, "to_string");
-  e.next = implicit_name(&e, "next"); e.hash = implicit_name(&e, "hash");
+  e.to_json = implicit_name(&e, "to_json"); e.clone = implicit_name(&e, "clone"); e.next = implicit_name(&e, "next");
+  e.hash = implicit_name(&e, "hash"); e.json_stringify = implicit_name(&e, "msstd_json_stringify");
+  e.test_repr = implicit_name(&e, "msstd_test_repr");
   e.add = implicit_name(&e, "add"); e.subtract = implicit_name(&e, "subtract"); e.multiply = implicit_name(&e, "multiply");
   e.divide = implicit_name(&e, "divide"); e.remainder = implicit_name(&e, "remainder"); e.negate = implicit_name(&e, "negate");
+  add_nodes(&e);
   const MsVisitor visitor = {.ctx = &e, .expr = visit_expr, .stmt = visit_stmt};
   for (uint32_t node = 0; node < e.nodes.len; node++) {
     e.holder = node; e.module = e.nodes.ptr[node].module;
@@ -758,31 +818,63 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
       link_type_cleanup(&e, e.module, decl);
     }
   }
-  /* `last_holder[callee]` is the holder + 1 that last took an edge to it; `last_slot[callee]` is its slot in `edges`. */
-  uint32_t *last_holder = MS_ARENA_NEW_ARRAY(e.arena, uint32_t, e.nodes.len + 1);
-  uint32_t *last_slot = MS_ARENA_NEW_ARRAY(e.arena, uint32_t, e.nodes.len + 1);
-  for (size_t i = 0; i < e.edges.len;) {
+  if (e.generic_calls.len > 0) {
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (size_t i = 0; i < e.generic_calls.len; i++) {
+        const GenericCall *gc = &e.generic_calls.ptr[i];
+        if (!gc->has_var) continue;
+        const uint8_t add = e.nodes.ptr[gc->callee].generic_hooks & ~e.nodes.ptr[gc->caller].generic_hooks;
+        if (add != 0) { e.nodes.ptr[gc->caller].generic_hooks |= add; changed = true; }
+      }
+    }
+    e.use_override_pos = false;
+    for (size_t i = 0; i < e.generic_calls.len; i++) {
+      const GenericCall *gc = &e.generic_calls.ptr[i];
+      const uint8_t hooks = e.nodes.ptr[gc->callee].generic_hooks;
+      if (hooks == 0 || gc->type_arg_count == 0) continue;
+      e.holder = gc->caller;
+      for (uint32_t a = 0; a < gc->type_arg_count; a++) {
+        if ((hooks & HOOK_TO_STRING) != 0) note_structural_method(&e, gc->type_args[a], e.to_string, gc->pos);
+        if ((hooks & HOOK_TO_JSON) != 0) note_structural_method(&e, gc->type_args[a], e.to_json, gc->pos);
+      }
+    }
+  }
+  /* Bucket edges by caller node so edges appended after the main walk deduplicate cleanly in O(N + E). */
+  const uint32_t nnodes = (uint32_t)e.nodes.len;
+  uint32_t *estart = MS_ARENA_NEW_ARRAY(e.arena, uint32_t, (size_t)nnodes + 2);
+  uint32_t *efill = MS_ARENA_NEW_ARRAY(e.arena, uint32_t, (size_t)nnodes + 1);
+  for (size_t i = 0; i < e.edges.len; i++) estart[e.edges.ptr[i].node + 1]++;
+  for (uint32_t node = 0; node < nnodes; node++) estart[node + 1] += estart[node];
+  ScanEdge *grouped = MS_ARENA_NEW_ARRAY(e.arena, ScanEdge, e.edges.len + 1);
+  for (size_t i = 0; i < e.edges.len; i++) {
     const uint32_t node = e.edges.ptr[i].node;
-    size_t end = i;
-    while (end < e.edges.len && e.edges.ptr[end].node == node) end++;
-    ReachEdge *edges = MS_ARENA_NEW_ARRAY(e.arena, ReachEdge, end - i);
+    grouped[estart[node] + efill[node]++] = e.edges.ptr[i];
+  }
+  /* `last_holder[callee]` is the holder + 1 that last took an edge to it; `last_slot[callee]` is its slot in `edges`. */
+  uint32_t *last_holder = MS_ARENA_NEW_ARRAY(e.arena, uint32_t, (size_t)nnodes + 1);
+  uint32_t *last_slot = MS_ARENA_NEW_ARRAY(e.arena, uint32_t, (size_t)nnodes + 1);
+  for (uint32_t node = 0; node < nnodes; node++) {
+    const uint32_t begin = estart[node], end = estart[node + 1];
+    if (begin == end) continue;
+    ReachEdge *edges = MS_ARENA_NEW_ARRAY(e.arena, ReachEdge, end - begin);
     uint32_t count = 0;
-    for (size_t at = i; at < end; at++) {
-      const uint32_t callee = e.edges.ptr[at].callee;
+    for (uint32_t at = begin; at < end; at++) {
+      const uint32_t callee = grouped[at].callee;
       if (last_holder[callee] == node + 1) {
         ReachEdge *prev = &edges[last_slot[callee]];
-        if (prev->implicit && !e.edges.ptr[at].implicit) {
-          prev->pos = e.edges.ptr[at].pos;
+        if (prev->implicit && !grouped[at].implicit) {
+          prev->pos = grouped[at].pos;
           prev->implicit = false;
         }
         continue;
       }
       last_holder[callee] = node + 1;
       last_slot[callee] = count;
-      edges[count++] = (ReachEdge){.callee = callee, .pos = e.edges.ptr[at].pos, .implicit = e.edges.ptr[at].implicit};
+      edges[count++] = (ReachEdge){.callee = callee, .pos = grouped[at].pos, .implicit = grouped[at].implicit};
     }
     e.nodes.ptr[node].edges = edges; e.nodes.ptr[node].edge_count = count;
-    i = end;
   }
   MsReach reach = {0};
   resolve_effects(&e, &reach);
@@ -793,7 +885,7 @@ MsReach ms_check_effects(const MsCheckProgram *program, MsArena *arena) {
   }
   for (uint32_t m = 0; m < program->modules.len; m++) if (e.headers_loaded[m]) ms_directives_free(&e.headers[m]);
   node_list_free(&e.nodes); node_index_free(&e.by_decl); node_index_free(&e.cleanup_by_decl); default_map_free(&e.defaults);
-  edge_list_free(&e.edges); issue_list_free(&e.issues);
+  edge_list_free(&e.edges); generic_call_list_free(&e.generic_calls); issue_list_free(&e.issues);
   return reach;
 }
 
