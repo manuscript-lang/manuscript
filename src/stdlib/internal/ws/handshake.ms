@@ -273,9 +273,10 @@ fn origin_allowed(
 ) Bool {
 	origins := fields.get_all_bytes("Origin")
 	if origins == null or origins.is_empty() { return true }
+	if origins.length() > 1 { return false }
 
 	origin := origins[0]
-	if origin.is_empty() { return true }
+	if origin.is_empty() { return false }
 
 	return origin_matches(origin, host, tls, allowed)
 }

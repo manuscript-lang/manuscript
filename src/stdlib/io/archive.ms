@@ -9,7 +9,7 @@ import (
 	ZlibDecoder, ZlibEncoder, zlib_compress, zlib_decoder_inactive, zlib_decoder_new,
 	zlib_decompress, zlib_encoder_inactive,
 	zlib_encoder_new from "@std/internal/archive/compress.ms",
-	TarItem, TarType, is_extension_header, is_header_only, is_zero_block,
+	MAX_SPECIAL, TarItem, TarType, is_extension_header, is_header_only, is_zero_block,
 	tar_header_size, tar_next, tar_pax_size, tar_reader_new,
 	tar_type from "@std/internal/archive/tar.ms",
 	tar_finish, tar_write_entry from "@std/internal/archive/tar_write.ms",
@@ -313,20 +313,32 @@ fn check_tar_totals(tar &TarEntries) Void! {
 	}
 }
 
+// Validates `declared` and applies any PAX `override` to a real member.
+fn resolve_tar_size(extension Bool, declared UInt, override UInt?) UInt! {
+	if declared >= MAX_MEMBER_BYTES {
+		return error(Error("invalid archive", kind: "EBADMSG"))
+	}
+	if extension and declared > MAX_SPECIAL {
+		return error(Error("invalid archive", kind: "EBADMSG"))
+	}
+
+	var size = declared
+	if not extension and override != null { size = override }
+	if size >= MAX_MEMBER_BYTES {
+		return error(Error("invalid archive", kind: "EBADMSG"))
+	}
+
+	return ok(size)
+}
+
 // The header block at `at`, with `override` (a PAX size, or null) applied to a real
 // member.
 fn read_tar_header(tar &TarEntries, at UInt, override UInt?) TarHeader! {
 	block := tar.buffer.slice(at, at + 512)?
 	kind := tar_type(block.get_or(156, 0).to_int())
 	declared := tar_header_size(block)?
-	if declared >= MAX_MEMBER_BYTES {
-		return error(Error("invalid archive", kind: "EBADMSG"))
-	}
-
-	var size = declared
 	extension := is_extension_header(kind)
-	if not extension and override != null { size = override }
-
+	size := resolve_tar_size(extension, declared, override)?
 	var padded = (size + 511) / 512 * 512
 
 	// Refuse a member that is over a limit from its header, before any of its data is

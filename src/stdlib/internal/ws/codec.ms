@@ -367,7 +367,7 @@ fn var WsDecoder.step_header() WsPoll? {
 	if avail < total { return WsPoll.Wait }
 
 	length := self.read_length(short_len)
-	if length == null { return self.fail_limit() }
+	if length == null { return self.fail_text("payload length MSB set") }
 	if not minimal_length(short_len, length) {
 		return self.fail_text("nonminimal payload length")
 	}
