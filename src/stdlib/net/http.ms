@@ -355,7 +355,7 @@ export interface HttpExchange {
 	// bytes. A body over `max_body_bytes` returns `EOVERFLOW`, and `limit` also bounds
 	// it when given. A body that arrives in one chunk is not copied. Use `read` instead
 	// to stream a body piece by piece.
-	var fn body(limit UInt?) &Bytes!
+	var hold fn body(limit UInt?) &Bytes!
 	// Sends a whole response: the status line, `headers`, and `body` with its length
 	// known, so the response carries `Content-Length` rather than chunked framing.
 	// Requests with HEAD and statuses without a body get the head alone. The rules of

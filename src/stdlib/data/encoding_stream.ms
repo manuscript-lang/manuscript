@@ -48,7 +48,7 @@ export fn base64_encoded(
 // group.
 type Base64Decoding {
 	url_safe Bool
-	tail String
+	tail Bytes
 	ended Bool = false
 }
 
@@ -57,12 +57,14 @@ fn var Base64Decoding.step(value String, var out &List[Bytes]) Void! {
 		return error(invalid_data())
 	}
 
-	text := self.tail.concat(value)
-	whole := text.length() - text.length() % 4
-	self.tail = text.slice(whole, text.length())
+	raw := self.tail.concat(value.view_bytes())
+	whole := raw.length() - raw.length() % 4
+	self.tail = raw.slice(whole, raw.length())?
 	if whole == 0 { return ok() }
 
-	part := text.slice(0, whole)
+	part := raw.slice(0, whole)?.decode_utf8()
+	if part == null { return error(invalid_data()) }
+
 	decoded := base64_decode(part, self.url_safe)?
 
 	// Every complete group decodes to three bytes unless the last group has
@@ -71,7 +73,7 @@ fn var Base64Decoding.step(value String, var out &List[Bytes]) Void! {
 		self.ended = true
 
 		if not self.tail.is_empty() {
-			self.tail = ""
+			self.tail = Bytes()
 			return error(invalid_data())
 		}
 	}
@@ -81,10 +83,13 @@ fn var Base64Decoding.step(value String, var out &List[Bytes]) Void! {
 
 fn var Base64Decoding.finish(var out &List[Bytes]) Void! {
 	last := self.tail
-	self.tail = ""
-	if last == "" { return ok() }
+	self.tail = Bytes()
+	if last.is_empty() { return ok() }
 
-	out.append(base64_decode(last, self.url_safe)?)
+	chunk := last.decode_utf8()
+	if chunk == null { return error(invalid_data()) }
+
+	out.append(base64_decode(chunk, self.url_safe)?)
 }
 
 // Decodes Base64 text chunks into bytes. Malformed text fails the read with `EBADMSG`;
@@ -93,7 +98,9 @@ fn var Base64Decoding.finish(var out &List[Bytes]) Void! {
 export fn base64_decoded(
 	input ReadStream[String], url_safe Bool = false
 ) ReadStream[Bytes] {
-	return through[String, Bytes](input, Base64Decoding(url_safe: url_safe, tail: ""))
+	return through[String, Bytes](
+		input, Base64Decoding(url_safe: url_safe, tail: Bytes())
+	)
 }
 
 type HexEncoding {

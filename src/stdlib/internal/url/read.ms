@@ -444,7 +444,10 @@ fn read_endpoint(authority &Bytes) Endpoint? {
 		return null
 	}
 
-	text := lower_host(name.decode_utf8() or "")
+	decoded := name.decode_utf8()
+	if decoded == null { return null }
+
+	text := lower_host(decoded)
 	return Endpoint(text, if split.port_at < joined.length() { port } else { null })
 }
 
