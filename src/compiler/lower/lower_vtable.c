@@ -262,7 +262,7 @@ static bool literal_bits(const ConstEval *ev, const MsExpr *expr, MirTy ty, bool
   const MsSpan text = ms_names_span(ev->cx->program->names, expr->u.sym);
   if (ty == MIR_FLOAT || ty == MIR_FLOAT32) {
     double v = 0;
-    const bool ok = lower_parse_float_lit(text, false, neg, &v);
+    const bool ok = lower_parse_float_lit(text, ty == MIR_FLOAT32, neg, &v);
     __builtin_memcpy(bits, &v, sizeof *bits);
     return ok;
   }

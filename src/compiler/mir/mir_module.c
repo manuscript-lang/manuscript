@@ -288,7 +288,7 @@ static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen) {
   const uint8_t cached = atomic_load_explicit(&data->drop_cache, memory_order_relaxed);
   if (cached != 0) return cached == 2;
   bool result = false;
-  if (data->kind == MK_ARRAY) result = needs_drop_in(module, data->elem, seen);
+  if (data->kind == MK_ARRAY) result = true;
   else if (seen_contains(seen, type)) return true;
   else {
     if (seen->len < DROP_SEEN_INLINE) seen->inline_buf[seen->len++] = type; else { mir_tylist_push(&seen->spill, type); seen->len++; }

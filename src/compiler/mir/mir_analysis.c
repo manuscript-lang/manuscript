@@ -72,9 +72,6 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
     } else if (mir_call_ind(inst) && count > 0) {
       const MirTyData *d = mir_ty_data(module, mir_value_ty(func, inst->args[0]));
       owned = d->kind == MK_FN ? d->owned : 0;
-      if (d->kind == MK_FN && mir_ty_data(module, d->elem)->kind == MK_ARRAY &&
-          (inst->res == MIR_NONE || mir_value_ty(func, inst->res) == MIR_VOID))
-        owned <<= 1;
     }
     fill_modes(out, count, MM_BORROW);
     if (count > 0 && consumes) out[0] = MM_MOVE;
@@ -548,7 +545,6 @@ static void mv_check_block(Mv *v, const MvDef *defs, const MirDomTree *dom, MirB
 
 static void mv_function(MirVerifyErrors *errs, const MirModule *m, const MirFunc *f, const bool *drops, bool require_locs) {
   Mv v = {.errs = errs, .m = m, .f = f, .drops = drops, .require_locs = require_locs, .first = (uint32_t)errs->errors.len};
-  if (mir_ty_data(m, f->ret)->kind == MK_ARRAY) mv_err(&v, 0, "array return not supported");
   if (f->blocks.len == 0) { if (f->linkage != ML_IMPORT) mv_err(&v, MIR_NONE, "function has no blocks"); return; }
   const MirBlockData *entry = &f->blocks.ptr[0];
   if (entry->params.len != f->nparams) { mv_err(&v, 0, "entry block params mismatch signature"); return; }

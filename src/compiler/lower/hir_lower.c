@@ -250,14 +250,6 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
   MirTy ty = MIR_VOID;
   const MirValue addr = hl_place_addr(hl, pid, &ty);
   if (ty == MIR_VOID || addr == MIR_NONE) return;
-  const MirTyData *td = mir_ty_data(hl->cx->module, ty);
-  if (p.proj_len > 0 && td != NULL && td->kind == MK_ARRAY) {
-    const uint32_t bytes = lower_type_mem(hl->cx->module, td->elem).size * td->id;
-    const MirValue mc[3] = {mir_b_load(hl->b, addr, ty), val, mir_b_iconst(hl->b, (int64_t)bytes)};
-    (void)mir_b_emit(hl->b, MOP_MemCopy, mc, 3, mir_imm_none(), MIR_NONE);
-    mir_b_forget(hl->b, val);
-    return;
-  }
   const bool owns = mir_needs_drop(hl->cx->module, ty) &&
                     (p.proj_len > 0 || hl->borrowed_local == NULL || hl->borrowed_local[p.root] == 0);
   mir_b_store_or_put(hl->b, addr, val, owns);
