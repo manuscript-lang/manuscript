@@ -202,7 +202,7 @@ static int selection_option(Parser *p, const Selection *s, bool inline_value, Ms
     if (!ms_duration_parse(value, &number) || number < s->least) {
       return usage(p, s->invalid, ms_invocation_quote(p->arena, value), (MsSpan){0});
     }
-    number /= NANOS_PER_MS;
+    number = number > 0 && number < NANOS_PER_MS ? 1 : number / NANOS_PER_MS;
     __builtin_memcpy(fields + s->at, &number, sizeof number);
   } else if (!ms_invocation_parse_int(value, &number) || (s->kind != K_SEED && number <= 0)) {
     return usage(p, s->kind == K_SEED ? "invalid %S; use an integer seed" : "invalid %S; use a positive integer", flag,
@@ -352,8 +352,9 @@ static int expand_workspaces(MsArena *arena, MsInvocation *invocation) {
     MsProjectError error = {0};
     bool root = false;
     if (!ms_project_workspace_members(arena, invocation->targets.ptr[i], &members, &root, &error)) {
-      (void)fprintf(stderr, "ms %.*s: %s\n", (int)invocation->command.len, (const char *)invocation->command.ptr,
-                    (const char *)ms_project_error_text(arena, &error).ptr);
+      const MsSpan msg = ms_project_error_text(arena, &error);
+      (void)fprintf(stderr, "ms %.*s: %.*s\n", (int)invocation->command.len, (const char *)invocation->command.ptr,
+                    (int)msg.len, (const char *)msg.ptr);
       ms_span_list_free(&targets);
       return STATUS_FAILED;
     }
