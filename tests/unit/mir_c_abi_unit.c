@@ -188,6 +188,25 @@ int main(void) {
     ms_free(apple.params);
   }
 
+  /* Indirect CFn calls carry the callee pointer at params[0]; classification and operand order must skip it. */
+  {
+    const MirTy params[] = {MIR_PTR, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, t_pair64};
+    MirExtern def = make_extern(&m, params, 8, t_pair64);
+    def.indirect = true;
+    MirCSig sysv_sig, arm_sig;
+    check_classify(&layouts, &def, MIR_CABI_SYSV, &sysv_sig);
+    check_classify(&layouts, &def, MIR_CABI_AAPCS64, &arm_sig);
+    CHECK(sysv_sig.indirect && !sysv_sig.params[6].memory && sysv_sig.params[7].memory);
+    CHECK(arm_sig.indirect && !arm_sig.params[6].memory && !arm_sig.params[7].memory);
+    uint32_t order[10];
+    const uint32_t n_sysv = mir_c_operand_order(&sysv_sig, def.nparams, order);
+    CHECK(n_sysv == 8 && order[0] == 1 && order[5] == 6 && order[6] == MIR_C_FILLERS && order[7] == 7);
+    const uint32_t n_arm = mir_c_operand_order(&arm_sig, def.nparams, order);
+    CHECK(n_arm == 7 && order[0] == 1 && order[6] == 7);
+    mir_c_sig_free(&sysv_sig);
+    mir_c_sig_free(&arm_sig);
+  }
+
   mir_layouts_free(&layouts);
   mir_module_free(&m);
   return failures == 0 ? 0 : 1;

@@ -398,7 +398,8 @@ bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
   const MsSpan obj_dir = ms_path_parent(ms_string_span(&object));
   if (objects_share_dir(job->request, obj_dir)) {
     link_job_push_text(job, "-oso_prefix");
-    link_job_push(job, obj_dir.len == 0 ? obj_dir : ms_span_of(obj_dir.ptr, obj_dir.len + 1));
+    const bool has_sep = obj_dir.len > 0 && obj_dir.ptr[obj_dir.len - 1] == '/';
+    link_job_push(job, obj_dir.len == 0 || has_sep ? obj_dir : ms_span_of(obj_dir.ptr, obj_dir.len + 1));
   }
   link_job_push_text(job, "-o"); link_job_push(job, ms_string_span(&output)); link_job_push(job, ms_string_span(&object));
   for (size_t i = 0; i < job->request->input_count; i++) {
