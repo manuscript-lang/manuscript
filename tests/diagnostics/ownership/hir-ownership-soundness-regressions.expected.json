@@ -1,0 +1,104 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`xs` was already moved; clone it before moving, borrow it instead, or stop using it after the move",
+        "position": {
+          "file": "hir-ownership-soundness-regressions.ms",
+          "line": 36,
+          "column": 17,
+          "offset": 549
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot move `s` while a borrow of it is still live; finish using the borrow first, or clone before moving",
+        "position": {
+          "file": "hir-ownership-soundness-regressions.ms",
+          "line": 42,
+          "column": 5,
+          "offset": 639
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot move `s` while a borrow of it is still live; finish using the borrow first, or clone before moving",
+        "position": {
+          "file": "hir-ownership-soundness-regressions.ms",
+          "line": 51,
+          "column": 5,
+          "offset": 772
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "borrow `views` outlives its owner `inner`; declare `inner` in an outer scope or clone before storing",
+        "position": {
+          "file": "hir-ownership-soundness-regressions.ms",
+          "line": 58,
+          "column": 5,
+          "offset": 870
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "callable argument mutates `s` which is also borrowed in the same call; avoid mutating `s` during the call",
+        "position": {
+          "file": "hir-ownership-soundness-regressions.ms",
+          "line": 71,
+          "column": 5,
+          "offset": 1090
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "callable argument mutates `xs` which is also borrowed in the same call; avoid mutating `xs` during the call",
+        "position": {
+          "file": "hir-ownership-soundness-regressions.ms",
+          "line": 80,
+          "column": 5,
+          "offset": 1211
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`f` was already moved; clone it before moving, borrow it instead, or stop using it after the move",
+        "position": {
+          "file": "hir-ownership-soundness-regressions.ms",
+          "line": 89,
+          "column": 14,
+          "offset": 1345
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`s` was already moved; clone it before moving, borrow it instead, or stop using it after the move",
+        "position": {
+          "file": "hir-ownership-soundness-regressions.ms",
+          "line": 95,
+          "column": 5,
+          "offset": 1423
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/hir-ownership-soundness-regressions.ms:36:17: type: `xs` was already moved; clone it before moving, borrow it instead, or stop using it after the move\n    |\n 36 |     print(f\"{xs.length()}\")\n    |                 ^\n<DIR>/hir-ownership-soundness-regressions.ms:42:5: type: cannot move `s` while a borrow of it is still live; finish using the borrow first, or clone before moving\n    |\n 42 |     take_str(s)\n    |     ^\n<DIR>/hir-ownership-soundness-regressions.ms:51:5: type: cannot move `s` while a borrow of it is still live; finish using the borrow first, or clone before moving\n    |\n 51 |     take_str(s)\n    |     ^\n<DIR>/hir-ownership-soundness-regressions.ms:58:5: type: borrow `views` outlives its owner `inner`; declare `inner` in an outer scope or clone before storing\n    |\n 58 |     if flag {\n    |     ^\n<DIR>/hir-ownership-soundness-regressions.ms:71:5: type: callable argument mutates `s` which is also borrowed in the same call; avoid mutating `s` during the call\n    |\n 71 |     apply_view(f, v)\n    |     ^\n<DIR>/hir-ownership-soundness-regressions.ms:80:5: type: callable argument mutates `xs` which is also borrowed in the same call; avoid mutating `xs` during the call\n    |\n 80 |     apply_list(f, xs)\n    |     ^\n<DIR>/hir-ownership-soundness-regressions.ms:89:14: type: `f` was already moved; clone it before moving, borrow it instead, or stop using it after the move\n    |\n 89 |     print(f\"{f()}\")\n    |              ^\n<DIR>/hir-ownership-soundness-regressions.ms:95:5: type: `s` was already moved; clone it before moving, borrow it instead, or stop using it after the move\n    |\n 95 |     f := fn() UInt {\n    |     ^\n8 errors; fix them and re-run\n"
+    }
+  }
+}

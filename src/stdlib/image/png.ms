@@ -521,7 +521,10 @@ export fn decode_png(data &Bytes, max_pixels UInt?) Image! {
 	expected := png_raw_size(info.width, info.height, bits_per_pixel, info.interlaced)
 
 	// The inflate budget is the size the header implies, so a bomb stops at that bound.
-	raw := decompress(info.idat.build(), CompressionFormat.Zlib, expected)?
+	idat := info.idat
+	info.idat = BytesBuilder()
+
+	raw := decompress(idat.build(), CompressionFormat.Zlib, expected)?
 	if raw.length() != expected {
 		return error(
 			bad(
