@@ -513,23 +513,19 @@ static void consume_op(const MsCheckProgram *prog, const HirFunc *fn, const HirP
                        const uint64_t *live_out_bi, const uint32_t *pslot, bool emit, MsPos pos, HirOwnStats *stats,
                        HirDiagList *diags) {
   if (op.place == HIR_NO_PLACE || op.place >= nplaces) return;
-  if (op.mode != HIR_MOVE) {
-    if (emit && ms->st[op.place] == HSTATE_MOVED) {
-      if (stats != NULL) stats->move_errors++;
-      record_diag(diags, HDIAG_USE_AFTER_MOVE, fn->module, pos, op.ast, op.place, (MsPos){0}, 0);
-    }
-    return;
-  }
   const HirPlace p = fn->places.ptr[op.place];
-  if (!pix->needs_drop[op.place]) return;
   if (emit) {
-    if (has_partial_child(fn, pix, p.root, op.place, ms->st)) {
+    if (pix->needs_drop[op.place] && has_partial_child(fn, pix, p.root, op.place, ms->st)) {
       if (stats != NULL) stats->move_errors++;
       record_diag(diags, HDIAG_PARTIAL_MOVE, fn->module, pos, op.ast, op.place, (MsPos){0}, 0);
-    } else if (ms->st[op.place] == HSTATE_MOVED || ms->st[op.place] == HSTATE_MAYBE) {
+    } else if (ms->st[op.place] == HSTATE_MOVED || (pix->needs_drop[op.place] && ms->st[op.place] == HSTATE_MAYBE)) {
       if (stats != NULL) stats->move_errors++;
       record_diag(diags, HDIAG_USE_AFTER_MOVE, fn->module, pos, op.ast, op.place, (MsPos){0}, 0);
     }
+  }
+  if (op.mode != HIR_MOVE || !pix->needs_drop[op.place]) return;
+  for (uint32_t k = 0; k < p.proj_len; k++) if (fn->projs.ptr[p.proj_at + k].kind == HP_INDEX) return;
+  if (emit) {
     check_borrow_conflict(fn, pix, sites, cur_borrows, bi, si, live_out_bi, pslot, nplaces, op.place, false, pos,
                           op.ast, stats, diags);
   }
@@ -616,6 +612,8 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
     }
     if (s.kind == HS_ASSIGN) {
       if (s.rvalue.kind == HRV_ADDR_OF) {
+        consume_op(prog, fn, pix, (HirOperand){.place = s.rvalue.a.place, .mode = HIR_BORROW, .ast = s.rvalue.a.ast},
+                   ms, nplaces, &out, flags, sites, cur_borrows, bi, si, live_out_bi, pslot, emit, s.pos, stats, diags);
         if (emit && s.rvalue.a.place != HIR_NO_PLACE && s.rvalue.flag) {
           check_borrow_conflict(fn, pix, sites, cur_borrows, bi, si, live_out_bi, pslot, nplaces,
                                 s.rvalue.a.place, true, s.pos, s.ast, stats, diags);
@@ -624,11 +622,11 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
         const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
         for (size_t k = 0; k < child->captures.len; k++) {
           const HirCapture cap = child->captures.ptr[k];
-          if (!cap.moves || cap.outer_local >= pix->nlocals) continue;
+          if (cap.outer_local >= pix->nlocals) continue;
           const HirPlaceId rp = pix->root[cap.outer_local];
           if (rp != HIR_NO_PLACE) {
-            consume_op(prog, fn, pix, (HirOperand){.place = rp, .mode = HIR_MOVE, .ast = s.ast}, ms, nplaces, &out,
-                       flags, sites, cur_borrows, bi, si, live_out_bi, pslot, emit, s.pos, stats, diags);
+            consume_op(prog, fn, pix, (HirOperand){.place = rp, .mode = cap.moves ? HIR_MOVE : HIR_BORROW, .ast = s.ast},
+                       ms, nplaces, &out, flags, sites, cur_borrows, bi, si, live_out_bi, pslot, emit, s.pos, stats, diags);
           }
         }
       } else {
@@ -761,6 +759,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
   if (t->kind == HT_RETURN) {
     consume_op(prog, fn, pix, t->value, ms, nplaces, &out, flags, sites, cur_borrows, bi, end_si, live_out_bi, pslot, emit, t->pos, stats, diags);
   } else if (t->kind == HT_CALL) {
+    consume_op(prog, fn, pix, t->value, ms, nplaces, &out, flags, sites, cur_borrows, bi, end_si, live_out_bi, pslot, emit, t->pos, stats, diags);
     for (uint32_t i = 0; i < t->nargs; i++) {
       consume_op(prog, fn, pix, t->args[i], ms, nplaces, &out, flags, sites, cur_borrows, bi, end_si, live_out_bi, pslot, emit, t->pos, stats, diags);
     }
