@@ -37,7 +37,7 @@ ms_library(ms_check compiler/check
     bodies.c exprs.c exprs_ops.c calls.c diagnose.c
   LINK ms_base ms_syntax ms_project)
 ms_library(ms_hir compiler/hir SOURCES hir_build.c hir_verify.c hir_own.c hir_query.c hir_own_diag.c hir_own_check.c LINK ms_base ms_syntax ms_project ms_check)
-ms_library(ms_opt compiler/opt SOURCES opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfast.c LINK ms_mir ms_base m)
+ms_library(ms_opt compiler/opt SOURCES opt_loop.c opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfast.c LINK ms_mir ms_base m)
 ms_library(ms_lower compiler/lower
   SOURCES
     lower_types.c lower_vtable.c lower_func.c lower_close.c lower_util.c lower_verify.c
