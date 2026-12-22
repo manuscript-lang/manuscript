@@ -768,7 +768,7 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     if (pat != NULL) {
       for (uint32_t i = t0; i < (uint32_t)b->fn->locals.len; i++) {
         const uint16_t fl = b->fn->locals.ptr[i].flags;
-        if ((fl & HIR_LF_TEMP) != 0 && (fl & (HIR_LF_FLAG | HIR_LF_INT)) == 0) hir_local_id_list_push(&b->scope_locals, i);
+        if ((fl & HIR_LF_TEMP) != 0 && (fl & (HIR_LF_FLAG | HIR_LF_INT)) == 0) { b->fn->locals.ptr[i].flags &= (uint16_t)~HIR_LF_TEMP; hir_local_id_list_push(&b->scope_locals, i); }
       }
     }
     const HirBlock then_bb = hb_new_block(b);

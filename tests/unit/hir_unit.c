@@ -412,6 +412,8 @@ int main(void) {
         "fn bad() &String {\n\tm := {\"a\": \"hello\"}\n\tfor e in m.entries() { return e.key }\n\treturn \"\"\n}\n",
         "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\nfn bad(m Map[String, Res]) Void {\n\tfor e in m {\n\t\tr := e.value\n\t\tvoid r.close()\n\t}\n}\n",
         "type Res { id Int }\nfn move Res.close() Void! { return ok(void) }\nfn bad(r &Res) fn() Int {\n\tinner := fn() Int => r.id\n\treturn fn() Int => inner()\n}\n",
+        "fn bad(xs &List[Int]) &Int { return xs[0] }\n",
+        "type Box { s String }\nfn move Box.close() Void! { return ok(void) }\ntype Holder { b Box }\nfn hold Holder.get() &Box? { return self.b }\nfn make_holder() Holder { return Holder(b: Box(s: \"hi\")) }\nfn bad() Void {\n\tv := make_holder().get()\n\tvoid v\n}\n",
     };
     for (size_t ci = 0; ci < sizeof(BAD_CASES) / sizeof(BAD_CASES[0]); ci++) {
       MsArena arena = ms_arena_new();
