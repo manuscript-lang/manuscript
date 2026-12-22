@@ -12,7 +12,8 @@ import (
 
 	msrt_shared_free_shell, msrt_shared_new, msrt_shared_release, msrt_shared_retain,
 	msrt_shared_unique from "@std/internal/abi/runtime.ms",
-	buf_slot_at, buf_take_slot, buf_view_at from "@std/internal/runtime/buf.ms",
+	buf_slot_at, buf_view_at from "@std/internal/runtime/buf.ms",
+	ptr_take from "@std/internal/runtime/mem.ms",
 )
 
 // A value with many owners. Read it with `get()`, change it with `edit()`
@@ -73,7 +74,7 @@ fn move Shared[T].take() T {
 		s.cell = null
 
 		slot Ptr[T]? := cell
-		inner := buf_take_slot[T](buf_slot_at[T](slot, 1, 0))
+		inner := ptr_take[T](buf_slot_at[T](slot, 1, 0))
 		msrt_shared_free_shell(cell)
 		return inner
 	}

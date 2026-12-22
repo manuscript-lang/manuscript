@@ -18,8 +18,8 @@ import (
 	sh_opt_ptr_field, sh_ptr_field, sh_root,
 	sh_shape from "@std/internal/json/shape.ms",
 	member_offset from "@std/internal/json/write.ms",
-	buf_put_slot from "@std/internal/runtime/buf.ms",
 	I64_MAX from "@std/internal/runtime/errors.ms",
+	ptr_init from "@std/internal/runtime/mem.ms",
 )
 
 // Decodes a parsed `JsonValue` into a typed value laid out by a shape table.
@@ -677,7 +677,7 @@ fn decode_with(var dc &Dec, idx UInt, val &JsonValue, slot Ptr[Void], depth Int)
 
 	if (sp.flags & jshape.SH_FLAG_JSON_TREE) != 0 {
 		dst Ptr[JsonValue] := slot
-		buf_put_slot[JsonValue](dst, val.clone())
+		ptr_init[JsonValue](dst, val.clone())
 		return true
 	}
 
@@ -758,7 +758,7 @@ fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
 	if res.status != MS_STATUS_OK { return to_u8(res.status) }
 
 	dst Ptr[JsonValue] := sh_ptr_field(req, READ_OUT)
-	buf_put_slot[JsonValue](dst, res.value)
+	ptr_init[JsonValue](dst, res.value)
 	return to_u8(MS_STATUS_OK)
 }
 

@@ -29,7 +29,7 @@ import (
 	headers_from_head from "@std/internal/http/serve_ex.ms",
 	http_detect_content_type, http_target_parse, http_target_scan_fast,
 	http_valid_authority from "@std/internal/http/wire.ms",
-	buf_alloc_slot, buf_free_slot, buf_slot_ref from "@std/internal/runtime/buf.ms",
+	box_new, ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
 fn write_h1_headers(var out &BytesBuilder, hold fields &HttpHeaders) Void {
@@ -554,7 +554,7 @@ fn run_h1_staged(
 	).to_int()
 	void ms_serve_rt_conn_slot(rt_conn, false)
 
-	var done = buf_slot_ref[ServeEx](slot)
+	var done = ptr_ref[ServeEx](slot)
 	return H1Try.Served(finish_h1_request(done, failure))
 }
 
@@ -567,7 +567,7 @@ fn try_h1_unread(
 
 	ms_serve_rt_conn_set(rt_conn, CONN_SET_IDLE, 0)
 
-	var ex = buf_slot_ref[ServeEx](slot)
+	var ex = ptr_ref[ServeEx](slot)
 	if pres.state == HeadParse.Bad {
 		return reject_h1_unread(ex, 0, pres.bad_status, pres.bad_reason)
 	}
@@ -605,7 +605,7 @@ fn wait_for_input(slot Ptr[ServeEx], rt_conn Ptr[ServeConn], ulen, deadline Int)
 	if fst == MS_STATUS_OK { return true }
 
 	if fst == MS_STATUS_TIMED_OUT and ulen > 0 {
-		var ex = buf_slot_ref[ServeEx](slot)
+		var ex = ptr_ref[ServeEx](slot)
 		void try_write_h1_error(ex, 408, "request timeout", false)
 	}
 
@@ -641,10 +641,10 @@ export fn serve_h1_conn(rt_conn Ptr[ServeConn]) Void {
 		max_body: ms_serve_rt_conn_get(rt_conn, CONN_MAX_BODY),
 		timeout_ns: ms_serve_rt_conn_get(rt_conn, CONN_TIMEOUT_NS)
 	)
-	slot := buf_alloc_slot(new_serve_ex(rt_conn, null, lim.max_body, lim.max_hdr, -1))
+	owner := box_new(new_serve_ex(rt_conn, null, lim.max_body, lim.max_hdr, -1))
+	slot := owner.raw()
 	var head = BytesBuilder()
 	while ms_serve_rt_conn_get(rt_conn, CONN_IS_CLOSING) == 0 {
 		if not serve_next_h1_request(slot, rt_conn, lim, head) { break }
 	}
-	buf_free_slot[ServeEx](slot)
 }

@@ -9,12 +9,11 @@ import (
 	panic from "@std/core.ms",
 
 	ms_token_free, ms_token_new, ms_token_park, ms_token_post_remote,
-	msrt_cancel_deliver, msrt_cancel_point, msrt_free, msrt_spin_free, msrt_spin_lock,
+	msrt_cancel_deliver, msrt_cancel_point, msrt_spin_free, msrt_spin_lock,
 	msrt_spin_new, msrt_spin_unlock from "@std/internal/abi/runtime.ms",
 	MsSpin from "@std/internal/abi/types.ms",
-	buf_alloc_slot, buf_put_slot, buf_slot_ref,
-	buf_take_slot from "@std/internal/runtime/buf.ms",
 	timed_out from "@std/internal/runtime/errors.ms",
+	mem_replace, ptr_alloc, ptr_free, ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
 TOKEN_REMOTE UInt32 := 1
@@ -67,7 +66,7 @@ fn remove_token(var tokens &List[UInt64], target UInt64) Void {
 
 export fn pipe_new[T](capacity UInt) PipeHandle[T] {
 	lock := msrt_spin_new()
-	cell := buf_alloc_slot(
+	cell := ptr_alloc(
 		PipeCell[T](refs: 1, writers: 0, reader_open: true, capacity: capacity)
 	)
 	return PipeHandle[T](lock: lock, cell: cell)
@@ -76,7 +75,7 @@ export fn pipe_new[T](capacity UInt) PipeHandle[T] {
 export fn pipe_add_reader[T](h &PipeHandle[T]) Void {
 	msrt_spin_lock(h.lock)
 
-	var s = buf_slot_ref[PipeCell[T]](h.cell)
+	var s = ptr_ref[PipeCell[T]](h.cell)
 	s.refs += 1
 	msrt_spin_unlock(h.lock)
 }
@@ -84,7 +83,7 @@ export fn pipe_add_reader[T](h &PipeHandle[T]) Void {
 export fn pipe_add_writer[T](h &PipeHandle[T]) Void {
 	msrt_spin_lock(h.lock)
 
-	var s = buf_slot_ref[PipeCell[T]](h.cell)
+	var s = ptr_ref[PipeCell[T]](h.cell)
 	s.refs += 1
 	s.writers += 1
 	msrt_spin_unlock(h.lock)
@@ -95,7 +94,7 @@ export fn pipe_add_writer[T](h &PipeHandle[T]) Void {
 export fn pipe_release[T](h &PipeHandle[T], close_reader, close_writer Bool) Void {
 	msrt_spin_lock(h.lock)
 
-	var s = buf_take_slot[PipeCell[T]](h.cell)
+	var s = ptr_ref[PipeCell[T]](h.cell)
 	var dropped = Deque[T]()
 	var flushes List[UInt64] = []
 	var rtok UInt64 = 0
@@ -103,10 +102,8 @@ export fn pipe_release[T](h &PipeHandle[T], close_reader, close_writer Bool) Voi
 	if close_reader and s.reader_open {
 		s.reader_open = false
 		rtok = take_reader_token[T](s)
-		dropped = s.queue
-		s.queue = Deque[T]()
-		flushes = s.flushes
-		s.flushes = []
+		dropped = mem_replace(s.queue, Deque[T]())
+		flushes = mem_replace(s.flushes, [])
 	}
 
 	if close_writer and s.writers > 0 {
@@ -117,22 +114,21 @@ export fn pipe_release[T](h &PipeHandle[T], close_reader, close_writer Bool) Voi
 	s.refs -= 1
 
 	rem := s.refs
-	if rem != 0 { buf_put_slot[PipeCell[T]](h.cell, s) }
 	msrt_spin_unlock(h.lock)
 	if rtok != 0 { ms_token_post_remote(rtok) }
 	wake_all(flushes)
 	void dropped
 
 	if rem == 0 {
+		ptr_free[PipeCell[T]](h.cell)
 		msrt_spin_free(h.lock)
-		msrt_free(h.cell)
 	}
 }
 
 export fn pipe_flush[T](h &PipeHandle[T]) Void! {
 	msrt_spin_lock(h.lock)
 
-	var s = buf_slot_ref[PipeCell[T]](h.cell)
+	var s = ptr_ref[PipeCell[T]](h.cell)
 
 	if not s.reader_open or s.queue.length() <= s.capacity {
 		msrt_spin_unlock(h.lock)
@@ -146,7 +142,7 @@ export fn pipe_flush[T](h &PipeHandle[T]) Void! {
 	res := ms_token_park(tok, -1)
 	msrt_spin_lock(h.lock)
 
-	var after = buf_slot_ref[PipeCell[T]](h.cell)
+	var after = ptr_ref[PipeCell[T]](h.cell)
 	remove_token(after.flushes, tok)
 	msrt_spin_unlock(h.lock)
 	ms_token_free(tok)
@@ -158,7 +154,7 @@ export fn pipe_flush[T](h &PipeHandle[T]) Void! {
 export fn pipe_write[T](h &PipeHandle[T], value T) Void! {
 	msrt_spin_lock(h.lock)
 
-	var s = buf_slot_ref[PipeCell[T]](h.cell)
+	var s = ptr_ref[PipeCell[T]](h.cell)
 
 	if not s.reader_open {
 		msrt_spin_unlock(h.lock)
@@ -180,7 +176,7 @@ fn pipe_park_reader[T](h &PipeHandle[T], tok UInt64) Void! {
 	res := ms_token_park(tok, -1)
 	msrt_spin_lock(h.lock)
 
-	var after = buf_slot_ref[PipeCell[T]](h.cell)
+	var after = ptr_ref[PipeCell[T]](h.cell)
 	if after.reader_token == tok { after.reader_token = 0 }
 	msrt_spin_unlock(h.lock)
 	ms_token_free(tok)
@@ -193,7 +189,7 @@ export fn pipe_next[T](h &PipeHandle[T]) T?! {
 	while true {
 		msrt_spin_lock(h.lock)
 
-		var s = buf_slot_ref[PipeCell[T]](h.cell)
+		var s = ptr_ref[PipeCell[T]](h.cell)
 
 		if not s.queue.is_empty() {
 			item := s.queue.pop_front()

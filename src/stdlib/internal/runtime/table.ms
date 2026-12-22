@@ -11,8 +11,8 @@ import (
 	memmove, memset, ms_alloc_zeroed, ms_free from "@std/internal/abi/c.ms",
 	msrt_bits_wrapping_add, msrt_bits_wrapping_subtract, msrt_post_fault,
 	msrt_realloc from "@std/internal/abi/runtime.ms",
-	buf_elem_size, buf_put_slot, buf_slot_at, buf_slot_hash, buf_take_slot,
-	buf_view_at from "@std/internal/runtime/buf.ms",
+	buf_slot_at, buf_slot_hash, buf_view_at from "@std/internal/runtime/buf.ms",
+	mem_size, ptr_init, ptr_take from "@std/internal/runtime/mem.ms",
 )
 
 // Top bit set on live entries' leading `UInt64` hash word.
@@ -159,7 +159,7 @@ fn move Table[E].drop() Void {
 
 		slot := buf_slot_at[E](self.slots, self.used, i)
 		if (buf_slot_hash[E](slot) & TABLE_LIVE_BIT) != 0 {
-			gone := buf_take_slot[E](slot)
+			gone := ptr_take[E](slot)
 		}
 	}
 
@@ -261,7 +261,7 @@ fn var Table[E].insert_entry(hash UInt64, entry E, bucket UInt?) Void {
 
 	num := self.used
 	slot := buf_slot_at[E](self.slots, self.cap, num)
-	buf_put_slot[E](slot, entry)
+	ptr_init[E](slot, entry)
 
 	word := table_index_word(hash, num)
 	la := link_at
@@ -290,7 +290,7 @@ fn var Table[E].insert_entry(hash UInt64, entry E, bucket UInt?) Void {
 // Drops entry `slot_num`, unlinks it from the index, and compacts if mostly holes.
 fn var Table[E].remove_slot(hash UInt64, slot_num UInt) Void {
 	slot := buf_slot_at[E](self.slots, self.used, slot_num)
-	gone := buf_take_slot[E](slot)
+	gone := ptr_take[E](slot)
 	target := table_index_word(hash, slot_num)
 	var pos = table_home(hash, self.mask)
 	while buf_view_at[UInt64](self.index, self.mask + 1, pos) != target {
@@ -320,7 +320,7 @@ fn var Table[E].clear() Void {
 		slot := buf_slot_at[E](self.slots, self.cap, at)
 
 		if (buf_slot_hash[E](slot) & TABLE_LIVE_BIT) != 0 {
-			gone := buf_take_slot[E](slot)
+			gone := ptr_take[E](slot)
 			self.used = at
 			self.len -= 1
 		} else {
@@ -354,7 +354,7 @@ fn var Table[E].reserve(extra UInt) Void {
 }
 
 fn put_bucket[E](var t &Table[E], pos UInt, word UInt64) Void {
-	buf_put_slot[UInt64](buf_slot_at[UInt64](t.index, t.mask + 1, pos), word)
+	ptr_init[UInt64](buf_slot_at[UInt64](t.index, t.mask + 1, pos), word)
 }
 
 fn next_pow2(n UInt) UInt {
@@ -366,7 +366,7 @@ fn next_pow2(n UInt) UInt {
 }
 
 fn resize_slots[E](var t &Table[E], capacity UInt) Void {
-	sz := buf_elem_size[E]()
+	sz := mem_size[E]()
 	bytes UInt := if sz == 0 { 1 } else { capacity * sz }
 	fresh Ptr[E]? := msrt_realloc(t.slots, bytes)
 	t.slots = fresh
@@ -404,7 +404,7 @@ fn rebuild_index[E](var t &Table[E], index_size UInt) Void {
 }
 
 fn compact[E](var t &Table[E]) Void {
-	sz := buf_elem_size[E]()
+	sz := mem_size[E]()
 	var kept UInt = 0
 	var i UInt = 0
 
