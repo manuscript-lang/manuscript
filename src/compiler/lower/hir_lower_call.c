@@ -390,7 +390,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
           bool is_view = ret_view && !recv_temp && !recv_moves;
           if (mir_b_ty(hl->b, res) != dst_ty && lower_result_def(hl->cx->module, mir_b_ty(hl->b, res), NULL) &&
               lower_result_def(hl->cx->module, dst_ty, NULL)) {
-            res = hl_convert_result_alt(hl, res, dst_ty);
+            res = hl_convert_result_alt(hl, res, dst_ty, !ret_view);
             is_view = false;
           } else if (ret_view && !is_view && !recv_moves && mir_needs_drop(hl->cx->module, dst_ty)) {
             res = mir_b_clone(hl->b, res, dst_ty);
@@ -660,10 +660,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     const bool recv_moves = hl_call_recv_moves(hl, t);
     const HirLocal rroot = t->nargs > 0 ? hl_root_local(hl, t->args[0].place) : HIR_NO_LOCAL;
     const bool recv_temp = hl_local_is_temp(hl, rroot);
-    const bool ret_is_borrowed =
-        cf->ret_borrowed ||
-        (!lower_ty_is_view(hl->cx->module, cf->ret) &&
-         hir_declared_view_result(hl->cx->program, &call->callee) && !mir_ty_is_list(hl->cx->module, cf->ret, NULL));
+    const bool ret_is_borrowed = cf->ret_borrowed;
     const HirLocal droot = hl_root_local(hl, t->dst);
     const bool dst_temp = hl_local_is_temp(hl, droot);
     const bool dst_res = droot != HIR_NO_LOCAL && hl->res_live != NULL && hl->res_live[droot] != MIR_NONE;

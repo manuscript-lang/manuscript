@@ -275,7 +275,7 @@ bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   return false;
 }
 
-MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty) {
+MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool ret_owned) {
   MirBuilder *b = hl->b;
   const MirTy rty = mir_b_ty(b, rv);
   const MirTyData *sd = mir_ty_data(hl->cx->module, rty);
@@ -293,23 +293,24 @@ MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty) {
   if (!same_ok) {
     MirValue err = mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
     if (mir_needs_drop(hl->cx->module, ety)) err = mir_b_clone(b, err, ety);
-    if (mir_needs_drop(hl->cx->module, rty)) mir_b_drop(b, rv);
+    if (ret_owned && mir_needs_drop(hl->cx->module, rty)) mir_b_drop(b, rv);
     return mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), ret_ty);
   }
   const LowerPick pk = lower_pick_begin(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), ret_ty, MM_MOVE);
   MirValue ok_res = MIR_NONE;
   if (sa->cases[0].nfields == 1) {
     const MirValue v = mir_b_alt_get(b, rv, sd->id, 0, 0, sa->cases[0].fields[0].ty);
-    mir_b_forget(b, rv);
+    if (ret_owned) mir_b_forget(b, rv);
     ok_res = mir_b_emit(b, MOP_AltNew, &v, 1, mir_imm_case(dd->id, 0), ret_ty);
   } else {
-    mir_b_forget(b, rv);
+    if (ret_owned) mir_b_forget(b, rv);
     ok_res = mir_b_emit(b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), ret_ty);
   }
   lower_pick_else(b, &pk, ok_res);
   const MirValue err = mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
-  mir_b_forget(b, rv);
-  return lower_pick_end(b, &pk, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), ret_ty));
+  if (ret_owned) mir_b_forget(b, rv);
+  const uint32_t err_case = !ret_owned && da->ncases == 3 && mir_owns(da->borrowed, 2) ? 2u : 1u;
+  return lower_pick_end(b, &pk, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, err_case), ret_ty));
 }
 
 bool hl_ty_is_float(MirTy ty) { return ty == MIR_FLOAT || ty == MIR_FLOAT32; }
