@@ -197,7 +197,8 @@ bool ms_promise_end(MsPromise id) {
   if (!promise_is_foreign(id)) {
     const size_t row = promise_new_row(id);
     if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0) (void)promise_claim_queued(row);
-    if ((meta_flags(cell_meta(cell)) & FLAG_DEFERRED) != 0) (void)pwait_drop_closure_local(id, cell);
+    if ((meta_flags(cell_meta(cell)) & FLAG_DEFERRED) != 0 && pwait_drop_closure_local(id, cell))
+      pwait_set_cancelled_local(id);
     m = cell_meta(cell);
     if ((meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE)) != 0) {
       if (meta_state(m) == STATE_PENDING) promise_request_cancel(id);

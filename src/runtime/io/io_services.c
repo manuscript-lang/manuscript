@@ -229,7 +229,6 @@ bool ms_service_on_thread(void) {
 }
 static void svc_op_unref(MsServiceOp *op) {
   if (atomic_fetch_sub(&op->references, 1) != 1) return;
-  if (op->token != 0) ms_token_free(op->token);
   ms_free(op);
 }
 void ms_service_op_done(MsServiceOp *op, int status) {
@@ -322,10 +321,12 @@ void ms_service_post(MsServiceOp *op) {
 }
 int ms_service_run_sync(MsServiceOp *op) {
   if (ms_sched_can_park()) {
-    op->token = ms_token_new(MS_TOKEN_REMOTE);
-    if (op->token != 0) {
+    const uint64_t tok = ms_token_new(MS_TOKEN_REMOTE);
+    if (tok != 0) {
+      op->token = tok;
       svc_enqueue(op);
-      ms_token_park_shielded(op->token);
+      ms_token_park_shielded(tok);
+      ms_token_free(tok);
       const int status = op->status;
       svc_op_unref(op);
       return status;

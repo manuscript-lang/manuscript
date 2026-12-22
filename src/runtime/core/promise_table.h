@@ -212,7 +212,7 @@ static inline MS_ALWAYS_INLINE MsPromise promise_make_id(size_t row) {
 
 static inline MS_ALWAYS_INLINE bool promise_cell_settled(const MsPromiseCell *cell, uint64_t m) {
   return meta_state(m) != STATE_PENDING &&
-         (meta_flags(m) & (FLAG_QUEUED | FLAG_DEFERRED | FLAG_REMOTE | FLAG_RUNNING)) == 0 &&
+         (meta_flags(m) & (FLAG_QUEUED | FLAG_DEFERRED | FLAG_REMOTE | FLAG_RUNNING | FLAG_LISTENING)) == 0 &&
          atomic_load_explicit(&cell->cancel, memory_order_acquire) == 0;
 }
 

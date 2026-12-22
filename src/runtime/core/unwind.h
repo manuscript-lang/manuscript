@@ -27,6 +27,7 @@ typedef struct MsUnwind {
   MsTaskHdr hdr;
   uint64_t started;
   uintptr_t stack_low, stack_high, stack_chain;
+  uint32_t shield_base;
   uint8_t task_cancel;
   MsFaultText pending;
   bool reporting, held_unwinding;

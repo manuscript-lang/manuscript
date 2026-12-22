@@ -386,6 +386,7 @@ static void can_unlink(uint32_t row) {
   cell_clear_flags(cell, FLAG_LISTENING);
   cell->cancel_next = 0;
   cell->cancel_prev = 0;
+  promise_wake((size_t)(row - 1));
 }
 
 static void can_add_listener(CanSwitch *item, MsPromise promise) {
