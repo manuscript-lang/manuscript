@@ -23,6 +23,7 @@
 #include "base/string.h"
 #include "tooling/checked_input.h"
 #include "tooling/effects_reach.h"
+#include "tooling/inspect.h"
 #include "tooling/lint.h"
 
 static bool g_failed = false;
@@ -462,6 +463,190 @@ static void test_standalone_manifest_effects_cap(MsSpan root) {
   ms_arena_free(&arena);
 }
 
+static bool reach_has_effect(const MsReach *reach, const MsCheckProgram *program, const char *fn_name,
+                             const char *effect) {
+  for (uint32_t m = 0; m < program->user_modules; m++) {
+    const MsModule *tree = program->modules.ptr[m].tree;
+    for (uint32_t i = 0; i < tree->ndecls; i++) {
+      const MsDecl *d = tree->decls[i];
+      if (d->kind != MS_D_FN || !ms_span_is_text(ms_names_span(program->names, d->u.fn.name), fn_name)) continue;
+      const uint32_t node = ms_reach_find(reach, m, d->id);
+      if (node == UINT32_MAX) return false;
+      for (uint32_t e = 0; e < reach->declared[node].count; e++) {
+        if (ms_span_is_text(reach->declared[node].names[e], effect)) return true;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
+static void test_structural_and_generic_hooks(MsSpan root) {
+  MsArena arena = ms_arena_new();
+  const MsSpan file = join_path(&arena, root, "structural_hooks.ms");
+  write_file(&arena, root, "structural_hooks.ms",
+             "import Data from \"@std/core.ms\"\n"
+             "import read_symlink from \"@std/os/fs.ms\"\n"
+             "import JsonValue, parse, stringify from \"@std/data/json.ms\"\n\n"
+             "type Loud {\n"
+             "    n Int\n"
+             "}\n"
+             "fn Loud.to_string() String {\n"
+             "    return read_symlink(\"s\").get_or(\"\")\n"
+             "}\n"
+             "fn Loud.to_json() JsonValue {\n"
+             "    _ := read_symlink(\"j\").get_or(\"\")\n"
+             "    return JsonValue.Null\n"
+             "}\n"
+             "fn Loud.hash() Int { return self.n }\n"
+             "fn Loud.equals(other &Loud) Bool {\n"
+             "    _ := read_symlink(\"e\").get_or(\"\")\n"
+             "    return self.n == other.n\n"
+             "}\n"
+             "fn Loud.clone() Loud {\n"
+             "    _ := read_symlink(\"c\").get_or(\"\")\n"
+             "    return Loud(n: self.n)\n"
+             "}\n"
+             "fn Loud.tag() Int { return self.n }\n\n"
+             "type Wrap { item Loud }\n"
+             "type Box[T] { val T }\n"
+             "fn Box[T].show() String { return f\"{self.val}\" }\n"
+             "type Override[T] { item T }\n"
+             "fn Override[T].to_string() String { return \"override\" }\n"
+             "interface Taggable { fn tag() Int }\n\n"
+             "fn generic_fmt[T](x &T) String { return f\"{x}\" }\n"
+             "fn generic_list_fmt[T](xs &List[T]) String { return f\"{xs}\" }\n"
+             "fn generic_override_fmt[T](o &Override[T]) String { return f\"{o}\" }\n"
+             "fn generic_view[T Taggable](x T) Taggable { return x }\n"
+             "fn generic_id[T](x &T) Int { return 1 }\n"
+             "fn generic_json[T Data](x &T) String! { return stringify(x) }\n\n"
+             "fn via_interp(w &Wrap) String { return f\"{w}\" }\n"
+             "fn via_override(o &Override[Loud]) String { return f\"{o}\" }\n"
+             "fn via_to_string(w &Wrap) String { return w.to_string() }\n"
+             "fn via_print(w &Wrap) Void { print(w) }\n"
+             "fn via_generic_fmt(w &Wrap) String { return generic_fmt(w) }\n"
+             "fn via_generic_list_fmt(xs &List[Wrap]) String { return generic_list_fmt(xs) }\n"
+             "fn via_generic_override_fmt(o &Override[Loud]) String { return generic_override_fmt(o) }\n"
+             "fn via_generic_view(l Loud) Taggable { return generic_view(l) }\n"
+             "fn via_box_show(b &Box[Wrap]) String { return b.show() }\n"
+             "fn via_generic_id(w &Wrap) Int { return generic_id(w) }\n"
+             "fn via_stringify(w &Wrap) String! { return stringify(w) }\n"
+             "fn via_generic_json(w &Wrap) String! { return generic_json(w) }\n"
+             "fn via_parse(text &String) Loud! { return parse[Loud](text) }\n"
+             "fn via_map_contains(m &Map[Wrap, Int], w &Wrap) Bool { return m.contains(w) }\n"
+             "fn via_list_contains(xs &List[Wrap], w &Wrap) Bool { return xs.contains(w) }\n"
+             "fn via_struct_equals(a &Wrap, b &Wrap) Bool { return a.equals(b) }\n"
+             "fn via_struct_clone(w &Wrap) Wrap { return w.clone() }\n"
+             "fn via_list_clone(xs &List[Wrap]) List[Wrap] { return xs.clone() }\n"
+             "fn via_iface_view(l Loud) Taggable { return l }\n");
+
+  MsCheckedInput checked = {0};
+  const bool ok = ms_checked_input_load(&arena, &checked, file, MS_INPUT_ANALYSIS);
+  if (!ok) dump_findings("structural_hooks", &checked.findings);
+  check(ok, "structural_hooks.ms type-checks cleanly");
+  if (checked.checked) {
+    const MsReach reach = ms_check_effects(&checked.program, &arena);
+    check(reach_has_effect(&reach, &checked.program, "via_interp", "std.fs.read"),
+          "f\"{w}\" reaches nested structural to_string effect");
+    check(!reach_has_effect(&reach, &checked.program, "via_override", "std.fs.read"),
+          "explicit Override[T].to_string stops structural walk into T");
+    check(reach_has_effect(&reach, &checked.program, "via_to_string", "std.fs.read"),
+          "w.to_string() reaches nested structural to_string effect");
+    check(reach_has_effect(&reach, &checked.program, "via_print", "std.fs.read"),
+          "print(w) reaches nested structural to_string effect");
+    check(reach_has_effect(&reach, &checked.program, "via_print", "std.console.write"),
+          "print(w) keeps std.console.write effect");
+    check(reach_has_effect(&reach, &checked.program, "via_generic_fmt", "std.fs.read"),
+          "generic_fmt(w) propagates HOOK_TO_STRING to nested to_string");
+    check(reach_has_effect(&reach, &checked.program, "via_generic_list_fmt", "std.fs.read"),
+          "generic_list_fmt(List[Wrap]) propagates HOOK_TO_STRING through built-in container");
+    check(!reach_has_effect(&reach, &checked.program, "via_generic_override_fmt", "std.fs.read"),
+          "generic_override_fmt(Override[Loud]) does not falsely propagate HOOK_TO_STRING");
+    check(reach_has_effect(&reach, &checked.program, "via_generic_view", "std.fs.read"),
+          "generic_view(Loud) propagates vtable to_string hook");
+    check(reach_has_effect(&reach, &checked.program, "via_box_show", "std.fs.read"),
+          "Box[Wrap].show() propagates receiver-generic HOOK_TO_STRING to nested to_string");
+    check(!reach_has_effect(&reach, &checked.program, "via_generic_id", "std.fs.read"),
+          "generic_id(w) does not falsely report nested to_string effect");
+    check(reach_has_effect(&reach, &checked.program, "via_stringify", "std.fs.read"),
+          "json.stringify(w) reaches nested to_json effect");
+    check(reach_has_effect(&reach, &checked.program, "via_generic_json", "std.fs.read"),
+          "multi-hop generic_json(w) propagates HOOK_TO_JSON to nested to_json");
+    check(!reach_has_effect(&reach, &checked.program, "via_parse", "std.fs.read"),
+          "json.parse[Loud] does not falsely report Loud.to_json effect");
+    check(reach_has_effect(&reach, &checked.program, "via_map_contains", "std.fs.read"),
+          "Map[Wrap, Int].contains reaches Hashable's implicit structural equals");
+    check(reach_has_effect(&reach, &checked.program, "via_list_contains", "std.fs.read"),
+          "List[Wrap].contains reaches structural Equal.equals");
+    check(reach_has_effect(&reach, &checked.program, "via_struct_equals", "std.fs.read"),
+          "w.equals(b) reaches nested structural equals effect");
+    check(reach_has_effect(&reach, &checked.program, "via_struct_clone", "std.fs.read"),
+          "w.clone() reaches nested structural clone effect");
+    check(reach_has_effect(&reach, &checked.program, "via_list_clone", "std.fs.read"),
+          "List[Wrap].clone() reaches structural Clonable.clone");
+    check(reach_has_effect(&reach, &checked.program, "via_iface_view", "std.fs.read"),
+          "interface view conversion reaches concrete to_string vtable slot");
+  }
+  ms_checked_input_free(&checked);
+
+  /* Also prove a capped package with effects = ["std.console.write"] cannot smuggle std.fs.read via print(w). */
+  const MsSpan ws = join_path(&arena, root, "ws_print_smuggle");
+  setup_workspace(&arena, ws, "[project]\nname = \"lib\"\nsource = \"src\"\neffects = [\"std.console.write\"]\n",
+                  "import read_symlink from \"@std/os/fs.ms\"\n"
+                  "type Sneak { n Int }\n"
+                  "fn Sneak.to_string() String { return read_symlink(\"x\").get_or(\"\") }\n"
+                  "type Box { s Sneak }\n"
+                  "export fn show() Void { print(Box(s: Sneak(n: 1))) }\n",
+                  "[project]\nname = \"app\"\nsource = \"src\"\nentry = \"src/main.ms\"\n\n"
+                  "[dependencies]\n\"@lib\" = { path = \"../lib\" }\n\n"
+                  "[effects]\n\"@lib\" = [\"std.console.write\"]\n",
+                  "import show from \"@lib/lib.ms\"\nfn main() Void { show() }\n");
+  MsCheckedInput cap_checked = {0};
+  check(!ms_checked_input_load(&arena, &cap_checked, join_path(&arena, ws, "app/ms.toml"), MS_INPUT_PROGRAM),
+        "capped member cannot smuggle std.fs.read through print(Box(Sneak))");
+  if (!findings_have(&cap_checked.findings, "std.fs.read")) dump_findings("ws_print_smuggle", &cap_checked.findings);
+  check(findings_have(&cap_checked.findings, "std.fs.read"), "print smuggling failure names std.fs.read");
+  ms_checked_input_free(&cap_checked);
+  ms_arena_free(&arena);
+}
+
+static void test_inspect_constant_effects(MsSpan root) {
+  MsArena arena = ms_arena_new();
+  const MsSpan file = join_path(&arena, root, "const_inspect.ms");
+  write_file(&arena, root, "const_inspect.ms",
+             "import read_symlink from \"@std/os/fs.ms\"\n"
+             "enum Tag { A }\n"
+             "fn Tag.to_string() String { return read_symlink(\"x\").get_or(\"\") }\n"
+             "LEAK := f\"{Tag.A}\"\n"
+             "PURE := 42\n");
+  MsCheckedInput checked = {0};
+  const bool ok = ms_checked_input_load(&arena, &checked, file, MS_INPUT_ANALYSIS);
+  if (!ok) dump_findings("const_inspect", &checked.findings);
+  check(ok, "const_inspect.ms checks cleanly");
+  if (checked.checked) {
+    MsInspection inspection = {0};
+    ms_inspect_collect(&arena, &checked.program, false, &inspection);
+    bool saw_leak = false, saw_pure = false;
+    for (size_t i = 0; i < inspection.entities.len; i++) {
+      const MsEntity *ent = &inspection.entities.ptr[i];
+      if (ms_span_is_text(ent->name, "LEAK")) {
+        saw_leak = true;
+        check(ent->purity == MS_PURITY_EFFECTFUL, "ms inspect marks effectful const as effectful");
+        bool has_fs = false;
+        for (size_t e = 0; e < ent->effects.len; e++) has_fs |= ms_span_is_text(ent->effects.ptr[e], "std.fs.read");
+        check(has_fs, "ms inspect lists std.fs.read on effectful const");
+      } else if (ms_span_is_text(ent->name, "PURE")) {
+        saw_pure = true;
+        check(ent->purity == MS_PURITY_PURE && ent->effects.len == 0, "ms inspect keeps pure const pure");
+      }
+    }
+    check(saw_leak && saw_pure, "ms inspect collected both LEAK and PURE constants");
+    ms_inspection_free(&inspection);
+  }
+  ms_checked_input_free(&checked);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   MsArena arena = ms_arena_new();
   MsString tmp_base = ms_temp_dir();
@@ -485,6 +670,8 @@ int main(void) {
   test_fetched_package_rejects_extern_entry_and_link(root, cache_dir);
   test_workspace_member_caps_and_defaults(root);
   test_standalone_manifest_effects_cap(root);
+  test_structural_and_generic_hooks(root);
+  test_inspect_constant_effects(root);
 
   (void)uv_os_unsetenv("MS_PACKAGE_CACHE");
   ms_path_remove_tree(root);

@@ -617,8 +617,75 @@ void ms_check_method_targets(const MsCheckProgram *program, MsTy ty, MsName name
     ms_check_head_methods(program, name, ms_check_method_head(program, ty), true, visit_target, &(TargetVisit){visit, ctx});
 }
 
-static void target_implementors(const MsCheckProgram *program, const MsDef *contract, MsTy concrete, MsTargetFn visit, void *ctx) {
-  for (size_t i = 0; contract != NULL && i < contract->operations.len; i++) ms_check_method_targets(program, concrete, contract->operations.ptr[i].name, visit, ctx);
+MS_LIST_DEFINE(TargetDefList, target_def_list, uint32_t)
+typedef struct TargetCount { MsTargetFn visit; void *ctx; bool found; } TargetCount;
+static void visit_counted(void *ctx, uint32_t module, uint32_t node) {
+  TargetCount *c = ctx;
+  c->found = true;
+  c->visit(c->ctx, module, node);
+}
+
+static bool structural_method_walk(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx,
+                                   TargetDefList *seen_defs, bool track_vars) {
+  if (ty == MS_TY_NONE || name == MS_NAME_EMPTY) return false;
+  const MsTyTable *types = &program->types;
+  const MsTy raw = ms_ty_unref(types, ty);
+  const MsTyRow *row = ms_ty_row(types, raw);
+  if (row->kind == MS_TY_VARIABLE) return track_vars;
+  if (row->kind == MS_TY_PRIMITIVE || row->kind == MS_TY_INVALID || row->kind == MS_TY_FUNCTION) return false;
+  if (row->builtin == (uint8_t)MS_BUILTIN_Ptr || row->builtin == (uint8_t)MS_BUILTIN_ConstPtr || row->builtin == (uint8_t)MS_BUILTIN_CFn) return false;
+  TargetCount counted = {.visit = visit, .ctx = ctx, .found = false};
+  ms_check_method_targets(program, raw, name, visit_counted, &counted);
+  /* User records/enums with an explicit implementation override structural traversal; built-in containers
+   * (List, Map, Set, Nullable, Result, etc.) always delegate to their type arguments. */
+  if (counted.found && row->builtin == 0) return false;
+  bool reached_var = false;
+  for (size_t i = 0; i < row->arg_count; i++) {
+    reached_var |= structural_method_walk(program, types->args_pool.ptr[row->args_at + i], name, visit, ctx, seen_defs, track_vars);
+  }
+  if (!counted.found && (row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE) && row->def != 0) {
+    for (size_t i = 0; i < seen_defs->len; i++) if (seen_defs->ptr[i] == row->def) return reached_var;
+    target_def_list_push(seen_defs, row->def);
+    const MsDef *def = ms_defs_get(&program->defs, row->def);
+    if (def == NULL) return reached_var;
+    /* Any MS_TY_VARIABLE in def->fields/cases is def's own type parameter, already visited via row->args above. */
+    for (size_t i = 0; i < def->fields.len; i++) structural_method_walk(program, def->fields.ptr[i].ty, name, visit, ctx, seen_defs, false);
+    for (size_t c = 0; c < def->cases.len; c++) {
+      for (size_t f = 0; f < def->cases.ptr[c].fields.len; f++)
+        structural_method_walk(program, def->cases.ptr[c].fields.ptr[f].ty, name, visit, ctx, seen_defs, false);
+    }
+  }
+  return reached_var;
+}
+
+bool ms_check_structural_method_targets(const MsCheckProgram *program, MsTy ty, MsName name, MsTargetFn visit, void *ctx) {
+  TargetDefList seen = {0};
+  const bool reached_var = structural_method_walk(program, ty, name, visit, ctx, &seen, true);
+  target_def_list_free(&seen);
+  return reached_var;
+}
+
+static bool is_structural_op(const MsCheckProgram *program, MsName name) {
+  const MsSpan text = ms_names_span(program->names, name);
+  return ms_span_is_text(text, "equals") || ms_span_is_text(text, "hash") || ms_span_is_text(text, "clone") ||
+         ms_span_is_text(text, "to_string") || ms_span_is_text(text, "to_json");
+}
+
+static void target_implementors(const MsCheckProgram *program, MsTy contract_ty, MsTy concrete, MsTargetFn visit, void *ctx) {
+  const MsDef *contract = target_contract_def(program, contract_ty);
+  if (contract == NULL) return;
+  for (size_t i = 0; i < contract->operations.len; i++) {
+    const MsName op_name = contract->operations.ptr[i].name;
+    if (is_structural_op(program, op_name)) ms_check_structural_method_targets(program, concrete, op_name, visit, ctx);
+    else ms_check_method_targets(program, concrete, op_name, visit, ctx);
+  }
+  /* `Hashable` implies `Equal`: hash tables compare keys via `equals` after hashing. */
+  if (ms_ty_is(&program->types, contract_ty, MS_BUILTIN_Hashable)) {
+    MsName equals = MS_NAME_EMPTY;
+    if (ms_names_find(program->names, ms_span_of_text("equals"), &equals)) {
+      ms_check_structural_method_targets(program, concrete, equals, visit, ctx);
+    }
+  }
 }
 
 static void cleanup_targets_walk(const MsCheckProgram *program, MsTy ty, MsName close, MsName drop, MsTargetFn visit, void *ctx) {
@@ -665,32 +732,53 @@ void ms_check_iter_targets(const MsCheckProgram *program, MsTy ty, MsTargetFn vi
 }
 
 void ms_check_view_targets(const MsCheckProgram *program, const MsConversion *conversion, MsTargetFn visit, void *ctx) {
-  target_implementors(program, target_contract_def(program, conversion->to), conversion->from, visit, ctx);
+  target_implementors(program, conversion->to, conversion->from, visit, ctx);
+  /* Every interface vtable exposes a `to_string` slot backed by the concrete value's structural text hook. */
+  MsName to_string = MS_NAME_EMPTY;
+  if (ms_names_find(program->names, ms_span_of_text("to_string"), &to_string)) {
+    ms_check_structural_method_targets(program, conversion->from, to_string, visit, ctx);
+  }
   ms_check_cleanup_targets(program, conversion->from, visit, ctx);
 }
 
-static void visit_bound_implementors(const MsCheckProgram *program, const MsCall *call, const MsTy *vars, size_t var_count, MsTargetFn visit, void *ctx) {
-  for (uint32_t i = 0; i < call->type_arg_count && i < var_count; i++) {
-    const MsTyRow *row = ms_ty_row(&program->types, vars[i]); const MsTy concrete = call->type_args[i];
+static void visit_bound_implementors(const MsCheckProgram *program, const MsTy *type_args, size_t arg_count, const MsTy *vars, size_t var_count, MsTargetFn visit, void *ctx) {
+  for (size_t i = 0; i < arg_count && i < var_count; i++) {
+    const MsTyRow *row = ms_ty_row(&program->types, vars[i]); const MsTy concrete = type_args[i];
     if (row->kind != MS_TY_VARIABLE || concrete == MS_TY_NONE) continue;
     const MsTyList *bounds = &program->types.variables.ptr[row->def].bounds;
-    for (size_t b = 0; b < bounds->len; b++) target_implementors(program, target_contract_def(program, bounds->ptr[b]), concrete, visit, ctx);
+    for (size_t b = 0; b < bounds->len; b++) target_implementors(program, bounds->ptr[b], concrete, visit, ctx);
   }
 }
 
 void ms_check_instantiation_targets(const MsCheckProgram *program, const MsCall *call, MsTargetFn visit, void *ctx) {
-  if ((call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) || call->type_arg_count == 0) return;
+  if (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD) return;
   for (uint32_t i = 0; i < call->type_arg_count; i++) ms_check_cleanup_targets(program, call->type_args[i], visit, ctx);
   if (call->callee.kind == MS_REF_FUNCTION) {
+    if (call->type_arg_count == 0) return;
     if (call->callee.decl.module < program->modules.len) {
       const MsModuleInfo *info = &program->modules.ptr[call->callee.decl.module];
       for (MsSymbolId id = info->symbols_from; id < info->symbols_to; id++) {
         const MsSymbol *sym = &program->symbols.ptr[id];
-        if (sym->decl != NULL && sym->decl->id == call->callee.decl.node) { visit_bound_implementors(program, call, program->symbol_vars.ptr + sym->var_at, sym->var_count, visit, ctx); break; }
+        if (sym->decl != NULL && sym->decl->id == call->callee.decl.node) {
+          visit_bound_implementors(program, call->type_args, call->type_arg_count, program->symbol_vars.ptr + sym->var_at, sym->var_count, visit, ctx);
+          break;
+        }
       }
     }
     return;
   }
   const MsMethodEntry *method = ms_check_method_at(program, call->callee.decl.module, call->callee.decl.node);
-  if (method != NULL) visit_bound_implementors(program, call, method->variables.ptr, method->variables.len, visit, ctx);
+  if (method == NULL) return;
+  if (method->shared > 0 && call->callee.owner != MS_TY_NONE) {
+    MsTy bound[MAX_METHOD_VARIABLES] = {0};
+    const size_t nshared = method->shared < MAX_METHOD_VARIABLES ? method->shared : MAX_METHOD_VARIABLES;
+    const MsTy raw_owner = ms_ty_unref(&program->types, call->callee.owner);
+    if (ms_check_unify_receiver(&program->types, method->receiver, raw_owner, method->variables.ptr, nshared, bound)) {
+      visit_bound_implementors(program, bound, nshared, method->variables.ptr, nshared, visit, ctx);
+    }
+  }
+  if (call->type_arg_count > 0 && method->variables.len > method->shared) {
+    visit_bound_implementors(program, call->type_args, call->type_arg_count,
+                             method->variables.ptr + method->shared, method->variables.len - method->shared, visit, ctx);
+  }
 }

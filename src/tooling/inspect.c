@@ -123,7 +123,7 @@ static void collect_decl(Collect *c, const MsDecl *decl) {
   MsPurity purity = MS_PURITY_PURE;
   const MsEffectNames *effects = NULL;
   const MsEffectNames *permits = NULL;
-  if (decl->kind == MS_D_FN) {
+  if (decl->kind == MS_D_FN || decl->kind == MS_D_CONST) {
     const uint32_t index = ms_reach_find(c->reach, c->module, decl->id);
     if (index != UINT32_MAX) {
       effects = &c->reach->declared[index];
