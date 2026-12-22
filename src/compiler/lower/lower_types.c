@@ -142,6 +142,8 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     const uint32_t total = (max_size + word_size - 1) / word_size * word_size;
     cx->module->type_defs.ptr[id].c_struct = true;
     cx->module->type_defs.ptr[id].c_union = true;
+    cx->module->type_defs.ptr[id].union_members = fields;
+    cx->module->type_defs.ptr[id].nunion_members = (uint32_t)def->fields.len;
     lower_set_uniform_fields(cx->module, id, "w", word_ty, total / word_size);
     return result;
   }

@@ -47,6 +47,69 @@ static void check_classify(MirLayouts *layouts, const MirExtern *def, MirCAbi ab
   CHECK(mir_c_classify(layouts, def, abi, false, sig));
 }
 
+static MirTy add_c_union(MirModule *m, MirLayouts *layouts, const char *name, const MirTy *member_tys, uint32_t nmembers) {
+  MirField *members = ms_arena_alloc(&m->arena, sizeof(MirField) * nmembers, _Alignof(MirField));
+  uint32_t max_size = 1, max_align = 1;
+  for (uint32_t i = 0; i < nmembers; i++) {
+    char fname[16];
+    (void)snprintf(fname, sizeof fname, "m%u", i);
+    members[i] = (MirField){.name = mir_name(m, ms_span_of_text(fname)), .ty = member_tys[i]};
+    const MirMemLayout fl = mir_c_layout(layouts, member_tys[i], NULL);
+    if (fl.size > max_size) max_size = fl.size;
+    if (fl.align > max_align) max_align = fl.align;
+  }
+  const uint32_t ws = max_align >= 8 ? 8 : max_align >= 4 ? 4 : max_align >= 2 ? 2 : 1;
+  const MirTy wty = ws == 8 ? MIR_UINT64 : ws == 4 ? MIR_UINT32 : ws == 2 ? MIR_UINT16 : MIR_UINT8;
+  const uint32_t nw = (max_size + ws - 1) / ws;
+  MirField *words = ms_arena_alloc(&m->arena, sizeof(MirField) * nw, _Alignof(MirField));
+  for (uint32_t i = 0; i < nw; i++) words[i] = (MirField){.name = mir_name(m, ms_span_of_text("w")), .ty = wty};
+  const uint32_t id = (uint32_t)m->type_defs.len;
+  mir_type_def_list_push(&m->type_defs, (MirTypeDef){.name = mir_name(m, ms_span_of_text(name)),
+                                                     .fields = words,
+                                                     .nfields = nw,
+                                                     .union_members = members,
+                                                     .nunion_members = nmembers,
+                                                     .c_struct = true,
+                                                     .c_union = true});
+  return mir_ty_type(m, id);
+}
+
+static void check_union_abi(MirModule *m, MirLayouts *layouts) {
+  const MirTy t_pair_f32 = add_c_struct(m, "PairF32", (MirTy[]){MIR_FLOAT32, MIR_FLOAT32}, 2);
+  const MirTy u_f32_f64 = add_c_union(m, layouts, "UFloatDouble", (MirTy[]){MIR_FLOAT32, MIR_FLOAT}, 2);
+  const MirTy u_f32_f32 = add_c_union(m, layouts, "UPairF32", (MirTy[]){MIR_FLOAT32, MIR_FLOAT32}, 2);
+  const MirTy u_f32_arr = add_c_union(m, layouts, "UF32OrPair", (MirTy[]){MIR_FLOAT32, t_pair_f32}, 2);
+  const MirTy u_i64_f64 = add_c_union(m, layouts, "UIntDouble", (MirTy[]){MIR_INT, MIR_FLOAT}, 2);
+  const MirTy u_f64_f64 = add_c_union(m, layouts, "UDoubleDouble", (MirTy[]){MIR_FLOAT, MIR_FLOAT}, 2);
+  const MirTy s_nested_u = add_c_struct(m, "NestedU", (MirTy[]){u_f32_f64, MIR_INT}, 2);
+  const MirTy params[] = {u_f32_f64, u_f32_f32, u_f32_arr, u_i64_f64, u_f64_f64, s_nested_u};
+  const MirExtern def = make_extern(m, params, 6, u_f32_f64);
+  MirCSig sysv_sig, arm_sig;
+  check_classify(layouts, &def, MIR_CABI_SYSV, &sysv_sig);
+  check_classify(layouts, &def, MIR_CABI_AAPCS64, &arm_sig);
+  /* SysV AMD64: pure-FP unions classify as SSE (f32 if <= 4 bytes, f64 if <= 8); mixed int+fp classifies as INTEGER. */
+  CHECK(sysv_sig.params[0].nparts == 1 && sysv_sig.params[0].parts[0].kind == MIR_CPART_F64);
+  CHECK(sysv_sig.params[1].nparts == 1 && sysv_sig.params[1].parts[0].kind == MIR_CPART_F32);
+  CHECK(sysv_sig.params[2].nparts == 1 && sysv_sig.params[2].parts[0].kind == MIR_CPART_F64);
+  CHECK(sysv_sig.params[3].nparts == 1 && sysv_sig.params[3].parts[0].kind == MIR_CPART_I64);
+  CHECK(sysv_sig.params[4].nparts == 1 && sysv_sig.params[4].parts[0].kind == MIR_CPART_F64);
+  CHECK(sysv_sig.params[5].nparts == 2 && sysv_sig.params[5].parts[0].kind == MIR_CPART_F64 &&
+        sysv_sig.params[5].parts[1].kind == MIR_CPART_I64);
+  CHECK(sysv_sig.ret.nparts == 1 && sysv_sig.ret.parts[0].kind == MIR_CPART_F64);
+  /* AAPCS64: homogeneous FP unions are HFAs; mixed f32/f64 or int/f64 unions pass in integer registers. */
+  CHECK(arm_sig.params[0].nparts == 1 && arm_sig.params[0].parts[0].kind == MIR_CPART_I64);
+  CHECK(arm_sig.params[1].nparts == 1 && arm_sig.params[1].parts[0].kind == MIR_CPART_F32);
+  CHECK(arm_sig.params[2].nparts == 2 && arm_sig.params[2].parts[0].kind == MIR_CPART_F32 &&
+        arm_sig.params[2].parts[1].kind == MIR_CPART_F32 && arm_sig.params[2].parts[1].offset == 4);
+  CHECK(arm_sig.params[3].nparts == 1 && arm_sig.params[3].parts[0].kind == MIR_CPART_I64);
+  CHECK(arm_sig.params[4].nparts == 1 && arm_sig.params[4].parts[0].kind == MIR_CPART_F64);
+  CHECK(arm_sig.params[5].nparts == 2 && arm_sig.params[5].parts[0].kind == MIR_CPART_I64 &&
+        arm_sig.params[5].parts[1].kind == MIR_CPART_I64);
+  CHECK(arm_sig.ret.nparts == 1 && arm_sig.ret.parts[0].kind == MIR_CPART_I64);
+  mir_c_sig_free(&sysv_sig);
+  mir_c_sig_free(&arm_sig);
+}
+
 int main(void) {
   MirModule m;
   mir_module_init(&m);
@@ -206,6 +269,8 @@ int main(void) {
     mir_c_sig_free(&sysv_sig);
     mir_c_sig_free(&arm_sig);
   }
+
+  check_union_abi(&m, &layouts);
 
   mir_layouts_free(&layouts);
   mir_module_free(&m);

@@ -437,8 +437,33 @@ static MirMemLayout c_layout_at(MirLayouts *layouts, MirTy ty, uint32_t *offsets
 MirMemLayout mir_c_layout(MirLayouts *layouts, MirTy ty, uint32_t *offsets) { uint32_t leaf = 0; return c_layout_at(layouts, ty, offsets, &leaf); }
 static bool float_leaf(MirLeaf leaf) { return leaf == MIR_LEAF_F64 || leaf == MIR_LEAF_F32; }
 
+typedef struct CLeaf { MirLeaf leaf; uint32_t offset; } CLeaf;
+MS_LIST_DEFINE(CLeafList, c_leaf_list, CLeaf)
 typedef struct CRegs { uint32_t ints, floats, used_ints, used_floats; } CRegs;
-typedef struct CStruct { MsSpan leaves; uint32_t *offsets; MirMemLayout layout; } CStruct;
+typedef struct CStruct { CLeafList leaves; MirMemLayout layout; } CStruct;
+
+static void c_abi_leaves_at(MirLayouts *layouts, MirTy ty, uint32_t base, CLeafList *out) {
+  const MirModule *module = layouts->module;
+  if (!mir_is_c_struct(module, ty)) {
+    const MsSpan leaves = mir_leaves(layouts, ty);
+    uint32_t *offs = ms_alloc(sizeof(uint32_t) * (leaves.len + 1u));
+    (void)mir_type_layout(layouts, ty, offs);
+    for (size_t i = 0; i < leaves.len; i++) c_leaf_list_push(out, (CLeaf){(MirLeaf)leaves.ptr[i], base + offs[i]});
+    ms_free(offs);
+    return;
+  }
+  const MirTypeDef *def = &module->type_defs.ptr[mir_ty_data(module, ty)->id];
+  if (def->c_union && def->nunion_members > 0) {
+    for (uint32_t m = 0; m < def->nunion_members; m++) c_abi_leaves_at(layouts, def->union_members[m].ty, base, out);
+    return;
+  }
+  AbiCAgg agg = abi_c_agg(def->c_packed ? ABI_C_PACKED : ABI_C_STRUCT);
+  for (uint32_t field = 0; field < def->nfields; field++) {
+    const MirMemLayout inner = mir_c_layout(layouts, def->fields[field].ty, NULL);
+    const uint32_t at = abi_c_field(&agg, inner.size, inner.align);
+    c_abi_leaves_at(layouts, def->fields[field].ty, base + at, out);
+  }
+}
 
 static void c_take(CRegs *regs, uint32_t ints, uint32_t floats) { regs->ints -= ints; regs->floats -= floats; regs->used_ints += ints; regs->used_floats += floats; }
 static uint8_t int_part(uint32_t bytes) { return bytes <= 1 ? MIR_CPART_I8 : bytes <= 2 ? MIR_CPART_I16 : bytes <= 4 ? MIR_CPART_I32 : MIR_CPART_I64; }
@@ -450,8 +475,8 @@ static void to_memory(const CStruct *s, MirCArg *arg) {
 
 static void sysv(const CStruct *s, MirCArg *arg, CRegs *regs, bool result) {
   for (size_t at = 0; at < s->leaves.len; at++) {
-    const uint32_t sz = mir_leaf_size(s->leaves.ptr[at]);
-    if (sz > 1 && (s->offsets[at] % sz) != 0) {
+    const uint32_t sz = mir_leaf_size(s->leaves.ptr[at].leaf);
+    if (sz > 1 && (s->leaves.ptr[at].offset % sz) != 0) {
       if (result) { arg->pass = MIR_CPASS_SRET; c_take(regs, 1, 0); }
       else to_memory(s, arg);
       return;
@@ -459,16 +484,16 @@ static void sysv(const CStruct *s, MirCArg *arg, CRegs *regs, bool result) {
   }
   const uint32_t count = (s->layout.size + 7) / 8; uint32_t ints = 0, floats = 0;
   for (uint32_t eight = 0; eight < count; eight++) {
-    bool integer = false; uint32_t end = 0, nfloat = 0;
+    bool integer = false; uint32_t end = 0;
     for (size_t at = 0; at < s->leaves.len; at++) {
-      const uint32_t lo = s->offsets[at], hi = lo + mir_leaf_size(s->leaves.ptr[at]);
+      const uint32_t lo = s->leaves.ptr[at].offset, hi = lo + mir_leaf_size(s->leaves.ptr[at].leaf);
       if (hi <= eight * 8 || lo >= (eight + 1) * 8) continue;
-      integer = integer || !float_leaf(s->leaves.ptr[at]); nfloat += float_leaf(s->leaves.ptr[at]);
+      integer = integer || !float_leaf(s->leaves.ptr[at].leaf);
       const uint32_t le = hi > (eight + 1) * 8 ? 8 : hi - eight * 8;
       if (le > end) end = le;
     }
     MirCPart *part = &arg->parts[arg->nparts++]; part->offset = eight * 8;
-    if (integer) { part->kind = int_part(end); ints++; } else { part->kind = end <= 4 && nfloat == 1 ? MIR_CPART_F32 : MIR_CPART_F64; floats++; }
+    if (integer) { part->kind = int_part(end); ints++; } else { part->kind = end <= 4 ? MIR_CPART_F32 : MIR_CPART_F64; floats++; }
   }
   arg->pass = MIR_CPASS_PARTS;
   if (result) return;
@@ -476,15 +501,22 @@ static void sysv(const CStruct *s, MirCArg *arg, CRegs *regs, bool result) {
 }
 
 static void aapcs64(const CStruct *s, MirCArg *arg, CRegs *regs, bool result, bool apple) {
-  bool hfa = s->leaves.len >= 1 && s->leaves.len <= 4 && float_leaf(s->leaves.ptr[0]);
-  for (size_t at = 1; hfa && at < s->leaves.len; at++) hfa = s->leaves.ptr[at] == s->leaves.ptr[0];
+  const MirLeaf base = s->leaves.len > 0 ? s->leaves.ptr[0].leaf : MIR_LEAF_I64;
+  const uint32_t fsz = float_leaf(base) ? mir_leaf_size(base) : 0;
+  const uint32_t hfa_count = fsz > 0 && s->layout.size > 0 && (s->layout.size % fsz) == 0 ? s->layout.size / fsz : 0;
+  bool hfa = fsz > 0 && s->layout.align >= fsz && hfa_count >= 1 && hfa_count <= 4;
+  uint32_t covered = 0;
+  for (size_t at = 0; hfa && at < s->leaves.len; at++) {
+    if (s->leaves.ptr[at].leaf != base || (s->leaves.ptr[at].offset % fsz) != 0) { hfa = false; break; }
+    covered |= 1u << (s->leaves.ptr[at].offset / fsz);
+  }
+  hfa = hfa && covered == ((1u << hfa_count) - 1u);
   arg->pass = MIR_CPASS_PARTS;
   if (hfa) {
-    const uint32_t count = (uint32_t)s->leaves.len;
-    for (uint32_t at = 0; at < count; at++) arg->parts[arg->nparts++] = (MirCPart){s->leaves.ptr[at] == MIR_LEAF_F32 ? MIR_CPART_F32 : MIR_CPART_F64, s->offsets[at]};
+    for (uint32_t at = 0; at < hfa_count; at++) arg->parts[arg->nparts++] = (MirCPart){base == MIR_LEAF_F32 ? MIR_CPART_F32 : MIR_CPART_F64, at * fsz};
     if (result) return;
-    if (count > regs->floats) { regs->floats = 0; if (apple) arg->memory = true; else to_memory(s, arg); return; }
-    c_take(regs, 0, count); return;
+    if (hfa_count > regs->floats) { regs->floats = 0; if (apple) arg->memory = true; else to_memory(s, arg); return; }
+    c_take(regs, 0, hfa_count); return;
   }
   const uint32_t count = (s->layout.size + 7) / 8;
   for (uint32_t eight = 0; eight < count; eight++) arg->parts[arg->nparts++] = (MirCPart){MIR_CPART_I64, eight * 8};
@@ -499,13 +531,13 @@ static void win64(const CStruct *s, MirCArg *arg, bool result) {
 }
 
 static void classify_struct(MirLayouts *layouts, MirTy ty, MirCAbi abi, MirCArg *arg, CRegs *regs, bool result) {
-  const MsSpan leaves = mir_leaves(layouts, ty); uint32_t *offsets = ms_alloc(sizeof(uint32_t) * (leaves.len + 1u));
-  const CStruct s = {leaves, offsets, mir_c_layout(layouts, ty, offsets)};
+  CStruct s = {.layout = mir_c_layout(layouts, ty, NULL)};
+  c_abi_leaves_at(layouts, ty, 0, &s.leaves);
   *arg = (MirCArg){.size = s.layout.size, .align = s.layout.align};
   if (abi == MIR_CABI_SYSV) sysv(&s, arg, regs, result);
   else if (abi == MIR_CABI_WIN64) win64(&s, arg, result);
   else aapcs64(&s, arg, regs, result, abi == MIR_CABI_APPLE_ARM64);
-  ms_free(offsets);
+  c_leaf_list_free(&s.leaves);
 }
 
 static bool take_plain(MirLayouts *layouts, MirTy ty, bool floats_in_ints, CRegs *regs) {
