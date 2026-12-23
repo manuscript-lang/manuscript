@@ -208,7 +208,7 @@ static uint8_t digest_sign(EVP_PKEY *key, const EVP_MD *md, MsPkScheme scheme, M
   size_t n = (size_t)max;
   EVP_PKEY_CTX *pctx = NULL;
   const bool ok = EVP_DigestSignInit(ctx, &pctx, md, NULL, key) == 1 && set_rsa_sig_params(pctx, md, scheme) &&
-                  EVP_DigestSign(ctx, sig, &n, data.ptr, data.len) == 1;
+                  EVP_DigestSign(ctx, sig, &n, crypto_non_null(data), data.len) == 1;
   EVP_MD_CTX_free(ctx);
   if (!ok) {
     ms_free(sig);
@@ -222,7 +222,7 @@ static bool digest_verify(EVP_PKEY *key, const EVP_MD *md, MsPkScheme scheme, Ms
   if (ctx == NULL) return false;
   EVP_PKEY_CTX *pctx = NULL;
   const bool ok = EVP_DigestVerifyInit(ctx, &pctx, md, NULL, key) == 1 && set_rsa_sig_params(pctx, md, scheme) &&
-                  EVP_DigestVerify(ctx, sig.ptr, sig.len, data.ptr, data.len) == 1;
+                  EVP_DigestVerify(ctx, crypto_non_null(sig), sig.len, crypto_non_null(data), data.len) == 1;
   EVP_MD_CTX_free(ctx);
   return ok;
 }
