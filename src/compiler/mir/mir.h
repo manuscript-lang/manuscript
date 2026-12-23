@@ -362,6 +362,9 @@ static inline bool mir_ty_is_set(const MirModule *m, MirTy type, MirTy *key_out)
 static inline bool mir_tydata_is_alt(const MirTyData *d) { return d->kind == MK_ALTERNATIVE && !d->is_opt; }
 static inline MirTy mir_opt_elem(const MirModule *m, MirTy opt) { return mir_ty_data(m, opt)->elem; }
 bool mir_needs_drop(const MirModule *module, MirTy type);
+bool mir_needs_clone(const MirModule *module, MirTy type);
+bool mir_clone_is_pure(const MirModule *module, MirTy type);
+bool mir_clone_can_unwind(const MirModule *module, MirTy type);
 
 enum { MIR_FN_VAR_SHIFT = 32 };
 static inline bool mir_owns(uint64_t owned, uint32_t i) { return i < 32 && ((owned >> i) & 1) != 0; }

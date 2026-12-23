@@ -291,7 +291,7 @@ bool hir_is_copy_ty(MsCheckProgram *prog, MsTy ty) {
   if (ty == MS_TY_NONE) return true;
   if (hir_is_look_or_ref(prog, ty)) return false;
   if (ms_ty_kind(&prog->types, ty) == MS_TY_NATIVE && !ms_check_holds_resource(prog, ty)) return true;
-  return !hir_ty_needs_drop(prog, ty);
+  return !hir_ty_needs_clone(prog, ty);
 }
 
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...) {
@@ -984,9 +984,9 @@ bool hir_stmt_may_unwind(const HirFunc *fn, const HirStmt *s) {
   if (s->kind == HS_DROP) return true;
   if (s->kind != HS_ASSIGN) return false;
   switch ((HirRvalueKind)s->rvalue.kind) {
-  case HRV_BINARY: case HRV_UNARY: case HRV_MAKE_TEXT: case HRV_CONVERT:
-  case HRV_MAKE_MAP: case HRV_REF: case HRV_PROBE: case HRV_ITER_INIT: case HRV_ITER_NEXT:
-    return true;
+  case HRV_BINARY: case HRV_UNARY: case HRV_MAKE_TEXT: case HRV_CONVERT: case HRV_MAKE_LIST: case HRV_MAKE_CLOSURE:
+  case HRV_MAKE_MAP: case HRV_REF: case HRV_PROBE: case HRV_ITER_INIT: case HRV_ITER_NEXT: return true;
+  case HRV_USE: if (s->rvalue.a.mode != HIR_MOVE) return true; break;
   default: break;
   }
   if (hir_place_has_proj(fn, s->dst) || hir_place_has_proj(fn, s->rvalue.a.place) ||

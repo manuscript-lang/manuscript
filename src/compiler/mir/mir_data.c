@@ -472,8 +472,11 @@ static void plan_shape(const MirModule *module, MirLayouts *layouts, MirTy ty, M
   else if (mir_ty_is_set(module, ty, &k)) { plan->kind = MIR_DESC_SET; plan->inner[0] = k; }
   else if (coll && data->nargs > 1) { plan->kind = MIR_DESC_MAP; plan->inner[0] = arg_or_none(data, 0); plan->inner[1] = arg_or_none(data, 1); }
   else if (coll) { plan->kind = MIR_DESC_SET; plan->inner[0] = arg_or_none(data, 0); }
-  else if (data->kind == MK_OBJ || data->kind == MK_FN || (data->is_opt && mir_opt_is_nullable(layouts, mir_opt_elem(module, ty)))) plan->kind = MIR_DESC_SHARED;
-  else if (!mir_needs_drop(module, ty)) plan->kind = MIR_DESC_POD;
+  else if (!mir_needs_drop(module, ty) && !mir_needs_clone(module, ty)) plan->kind = MIR_DESC_POD;
+  else if (data->kind == MK_OBJ || data->kind == MK_FN ||
+           (data->is_opt && mir_opt_is_nullable(layouts, mir_opt_elem(module, ty)) &&
+            !mir_layouts_opt_boxed(layouts, mir_opt_elem(module, ty))))
+    plan->kind = MIR_DESC_SHARED;
   else { plan->kind = MIR_DESC_CUSTOM; plan->slot_glue = ty; }
 }
 

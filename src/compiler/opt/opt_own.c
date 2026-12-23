@@ -251,7 +251,8 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
       const MirInst *inst = &f->blocks.ptr[b].insts.ptr[i];
       if (inst->op == MOP_Clone && inst->res != MIR_NONE && root[inst->args[0]] != MIR_NONE &&
-          mir_is_plain_memory(m, mir_value_ty(f, inst->res), false))
+          mir_is_plain_memory(m, mir_value_ty(f, inst->res), false) &&
+          mir_clone_is_pure(m, mir_value_ty(f, inst->res)))
         opt_subst_set(&alias, inst->res, inst->args[0]);
     }
   if (alias.count == 0) return false;
@@ -341,7 +342,7 @@ static bool cpe_move_across(MsArena *arena, const MirModule *m, MirFunc *f) {
   for (uint32_t bc = 0; bc < f->blocks.len; bc++) {
     for (uint32_t i = 0; i < f->blocks.ptr[bc].insts.len; i++) {
       const MirInst *inst = &f->blocks.ptr[bc].insts.ptr[i];
-      if (inst->op != MOP_Clone || inst->res == MIR_NONE) continue;
+      if (inst->op != MOP_Clone || inst->res == MIR_NONE || !mir_clone_is_pure(m, mir_value_ty(f, inst->res))) continue;
       const MirValue c = inst->res, v = inst->args[0];
       if (!mir_bits_test(&fl.owned, v) || fl.tainted[v] || touched[v] || touched[c]) continue;
       opt_borrow_hold(&fl.borrows, v, (uint32_t)f->values.len, held, stack);
@@ -386,7 +387,7 @@ static bool cpe_unbox_dead_sources(MsArena *arena, MirModule *m, MirFunc *f) {
         if (get->imm.c >= 32 || mir_owns(alt_def->borrowed, get->imm.b) ||
             alt_def->cases[get->imm.b].fields[get->imm.c].borrowed) continue;
         const MirValue p = get->res, v = get->args[0];
-        if (mir_ty_data(m, f->values.ptr[p])->kind == MK_ARRAY) continue;
+        if (mir_ty_data(m, f->values.ptr[p])->kind == MK_ARRAY || !mir_clone_is_pure(m, f->values.ptr[p])) continue;
         uint32_t ci = 0, di = 0;
         if (uses[p] != 1 || !nd[p] || tainted[v] || !cpe_first_after(b, p, gi, MOP_Clone, &ci) ||
             !cpe_first_after(b, v, ci, MOP_Drop, &di) || !mir_drop_plain(&b->insts.ptr[di]) ||
@@ -470,7 +471,8 @@ static bool cpe_take_type_fields(MsArena *arena, MirModule *m, MirFunc *f, const
       uint32_t n = 0;
       for (uint32_t g = 0; g < ngets; g++) {
         const uint32_t gi = gets[g]; const MirInst *get = &b->insts.ptr[gi]; const MirValue p = get->res; uint32_t ci = 0;
-        if (p == MIR_NONE || uses[p] != 1 || !nd[p] || !cpe_first_after(b, p, gi, MOP_Clone, &ci) || ci >= di || get->imm.tag != MI_FIELD) continue;
+        if (p == MIR_NONE || uses[p] != 1 || !nd[p] || !mir_clone_is_pure(m, f->values.ptr[p]) ||
+            !cpe_first_after(b, p, gi, MOP_Clone, &ci) || ci >= di || get->imm.tag != MI_FIELD) continue;
         if (get->imm.b >= td->nfields || td->fields[get->imm.b].borrowed || mir_ty_data(m, f->values.ptr[p])->kind == MK_ARRAY) continue;
         uint32_t same = 0;
         for (uint32_t h = 0; h < ngets; h++) same += b->insts.ptr[gets[h]].imm.tag == MI_FIELD && b->insts.ptr[gets[h]].imm.b == get->imm.b;
@@ -861,6 +863,94 @@ static bool lu_candidate(LuCtx *x, MirValue v, uint32_t db, uint32_t di) {
   return true;
 }
 
+static bool lu_unw_reaches_drop(const LuCtx *x, MirValue v, uint32_t db, uint32_t start) {
+  const uint32_t nb = (uint32_t)x->f->blocks.len;
+  const LuList *u = &x->val[v].uses;
+  bool any_drop = false;
+  for (uint32_t k = 0; k < u->n; k++) {
+    const uint32_t bi = lu_blk(u->v[k]), ii = lu_idx(u->v[k]);
+    if (lu_live(x, bi, ii) && mir_drop_plain(&x->f->blocks.ptr[bi].insts.ptr[ii])) { any_drop = true; break; }
+  }
+  if (!any_drop || start == db) return false;
+  MsArena tmp = ms_arena_new();
+  bool *vis = MS_ARENA_NEW_ARRAY(&tmp, bool, nb + 1);
+  uint32_t *stk = MS_ARENA_NEW_ARRAY_UNINIT(&tmp, uint32_t, nb + 1), top = 0;
+  vis[db] = true; vis[start] = true; stk[top++] = start;
+  while (top > 0) {
+    const uint32_t bi = stk[--top];
+    const MirTerm *t = &x->f->blocks.ptr[bi].term;
+    for (uint32_t s = 0; s < mir_term_ntargets(t); s++) {
+      const uint32_t to = mir_term_target_const(t, s)->block;
+      if (to < nb && !vis[to]) { vis[to] = true; stk[top++] = to; }
+    }
+  }
+  bool reaches = false;
+  for (uint32_t k = 0; k < u->n && !reaches; k++) {
+    const uint32_t bi = lu_blk(u->v[k]), ii = lu_idx(u->v[k]);
+    if (bi < nb && vis[bi] && bi != db && lu_live(x, bi, ii) && mir_drop_plain(&x->f->blocks.ptr[bi].insts.ptr[ii])) {
+      reaches = true;
+    }
+  }
+  ms_arena_free(&tmp);
+  return reaches;
+}
+
+static bool lu_inst_may_unwind(const MirModule *m, const MirFunc *f, const MirInst *in) {
+  if (in->op == MOP_Chk) return true;
+  if (in->op == MOP_Clone) return in->res != MIR_NONE && mir_clone_can_unwind(m, f->values.ptr[in->res]);
+  if (in->op != MOP_Call) return false;
+  if (mir_call_ext(in)) {
+    const MirExtern *e = &m->externs.ptr[in->imm.a];
+    return e->role != MR_UNWINDING && !e->leaf && !e->noreturn;
+  }
+  return true;
+}
+
+static bool lu_adjust_unwind_cand(const LuCtx *x, MirValue v, uint32_t *db, uint32_t *di) {
+  const MirBlockData *b = &x->f->blocks.ptr[*db];
+  if (*di == MIR_NONE) {
+    /* An inlined call's join block carries its return value in a block param
+     * before checking msrt_unwinding(); skip if undef on the unwind branch. */
+    for (uint32_t k = 0; k < b->insts.len; k++) {
+      const MirInst *in = &b->insts.ptr[k];
+      if ((mir_call_ext(in) && x->m->externs.ptr[in->imm.a].role == MR_UNWINDING) || in->op == MOP_FaultSite) {
+        if (b->term.kind == MT_CONDBR && b->term.value == in->res && lu_unw_reaches_drop(x, v, *db, b->term.a.block)) {
+          return true;
+        }
+        return false;
+      }
+      if (lu_inst_may_unwind(x->m, x->f, in)) break;
+    }
+    return true;
+  }
+  const MirInst *def = &b->insts.ptr[*di];
+  if (!lu_inst_may_unwind(x->m, x->f, def)) return true;
+  bool saw_unw = false, matches_term = false, used_in_blk = false;
+  for (uint32_t k = *di + 1; k < b->insts.len; k++) {
+    const MirInst *in = &b->insts.ptr[k];
+    if ((mir_call_ext(in) && x->m->externs.ptr[in->imm.a].role == MR_UNWINDING) || in->op == MOP_FaultSite) {
+      saw_unw = true;
+      if (b->term.kind == MT_CONDBR && b->term.value == in->res) matches_term = true;
+    } else if (!saw_unw && lu_inst_may_unwind(x->m, x->f, in)) {
+      return true;
+    }
+    for (uint32_t a = 0; a < in->nargs; a++) used_in_blk |= in->args[a] == v;
+  }
+  if (!saw_unw) return true;
+  if (matches_term && lu_unw_reaches_drop(x, v, *db, b->term.a.block)) return true;
+  if (!matches_term || used_in_blk) return false;
+  if (b->term.value == v) return false;
+  for (uint32_t s = 0; s < mir_term_ntargets(&b->term); s++) {
+    const MirTarget *tg = mir_term_target_const(&b->term, s);
+    for (uint32_t a = 0; a < tg->nargs; a++) if (tg->args[a] == v) return false;
+  }
+  const uint32_t ok_blk = b->term.b.block;
+  if (ok_blk == *db || x->blk[ok_blk].preds.n != 1 || x->f->blocks.ptr[ok_blk].params.len != 0) return false;
+  *db = ok_blk;
+  *di = MIR_NONE;
+  return true;
+}
+
 bool opt_lastuse_func(MirModule *m, MirFunc *f) {
   if (f->blocks.len == 0) return false;
   MsArena arena = ms_arena_new();
@@ -876,7 +966,9 @@ bool opt_lastuse_func(MirModule *m, MirFunc *f) {
     }
     for (uint32_t ii = 0; ii < b->insts.len; ii++) {
       const MirInst *inst = &b->insts.ptr[ii]; MirMode mode = MM_BORROW;
-      if (inst->res == MIR_NONE || !dropped[inst->res] || !mir_result_mode(m, f, inst, &mode) || mode != MM_MOVE) continue;
+      if (inst->res == MIR_NONE || !dropped[inst->res] ||
+          (inst->op == MOP_Const && inst->imm.tag == MI_NONE && inst->imm.a != 0) ||
+          !mir_result_mode(m, f, inst, &mode) || mode != MM_MOVE) continue;
       const MirTy t = f->values.ptr[inst->res];
       if (mir_is_plain_memory(m, t, false) && mir_needs_drop(m, t)) OPT_PUSH(&arena, cands, n, cap, LuCand, ((LuCand){inst->res, bi, ii}));
     }
@@ -884,7 +976,10 @@ bool opt_lastuse_func(MirModule *m, MirFunc *f) {
   if (n > 0) {
     LuCtx x = {.m = m, .f = f, .arena = &arena};
     lu_index(&x);
-    for (uint32_t k = n; k-- > 0;) changed |= lu_candidate(&x, cands[k].v, cands[k].block, cands[k].inst);
+    for (uint32_t k = n; k-- > 0;) {
+      uint32_t db = cands[k].block, di = cands[k].inst;
+      if (lu_adjust_unwind_cand(&x, cands[k].v, &db, &di)) changed |= lu_candidate(&x, cands[k].v, db, di);
+    }
     lu_apply(&x);
   }
   ms_arena_free(&arena);

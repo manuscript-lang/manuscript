@@ -245,11 +245,11 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
                                               want ? MM_MOVE : MM_BORROW);
         lower_pick_else(hl->b, &pk, mir_b_opt_none(hl->b, dst_ty));
         MirValue ld = mir_b_load(hl->b, val, dd->elem);
-        if (want && mir_needs_drop(hl->cx->module, dd->elem)) ld = mir_b_clone(hl->b, ld, dd->elem);
+        if (want && mir_needs_clone(hl->cx->module, dd->elem)) ld = hl_emit_clone(hl, ld, dd->elem);
         val = lower_pick_end(hl->b, &pk, want ? mir_b_opt_some(hl->b, ld, dst_ty) : mir_b_opt_view(hl->b, ld, dst_ty));
       } else {
         val = mir_b_load(hl->b, val, dst_ty);
-        if (want && mir_needs_drop(hl->cx->module, dst_ty)) val = mir_b_clone(hl->b, val, dst_ty);
+        if (want && mir_needs_clone(hl->cx->module, dst_ty)) val = hl_emit_clone(hl, val, dst_ty);
       }
     } else if (vd != NULL && vd->is_opt && (dst_ty == vd->elem || (dd != NULL && dd->kind == MK_REF && dd->elem == vd->elem))) {
       val = mir_b_opt_get(hl->b, val, vd->elem);
@@ -257,8 +257,8 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
         const MirValue tmp = mir_b_slot(hl->b, vd->elem);
         mir_b_store(hl->b, tmp, val);
         val = mir_b_emit1(hl->b, MOP_Conv, tmp, mir_imm_none(), dst_ty);
-      } else if (want && rv->a.mode != HIR_MOVE && mir_needs_drop(hl->cx->module, vd->elem)) {
-        val = mir_b_clone(hl->b, val, vd->elem);
+      } else if (want && rv->a.mode != HIR_MOVE && mir_needs_clone(hl->cx->module, vd->elem)) {
+        val = hl_emit_clone(hl, val, vd->elem);
       }
     } else if (dd != NULL && dd->is_opt && vty == dd->elem) {
       val = want ? mir_b_opt_some(hl->b, val, dst_ty) : mir_b_opt_view(hl->b, val, dst_ty);
@@ -333,7 +333,10 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       const uint32_t fi = hl_member_field_index(hl->cx, bty, rv->expr->u.member.name);
       const MirTy fty = hl->cx->module->type_defs.ptr[bd->id].fields[fi].ty;
       out = mir_b_type_get(hl->b, base, bd->id, fi, fty);
-      if (mir_needs_drop(hl->cx->module, fty)) out = mir_b_clone(hl->b, out, fty);
+      if (mir_needs_clone(hl->cx->module, fty)) {
+        const MirValue bd_val = moves ? raw_base : MIR_NONE;
+        out = hl_emit_clone_dropping(hl, out, fty, &bd_val, NULL, bd_val != MIR_NONE ? 1u : 0u);
+      }
       if (moves && mir_needs_drop(hl->cx->module, raw_bty)) mir_b_drop(hl->b, raw_base);
     } else if (ref != NULL && ref->kind == MS_REF_CASE) {
       const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);

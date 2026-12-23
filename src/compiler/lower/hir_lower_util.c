@@ -180,6 +180,17 @@ void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v) {
 
 void hl_emit_unwind_check(HirLowerCtx *hl) { hl_emit_unwind_check_dropping_list(hl, NULL, NULL, 0); }
 
+MirValue hl_emit_clone_dropping(HirLowerCtx *hl, MirValue v, MirTy ty, const MirValue *vals, const bool *drop,
+                                uint32_t count) {
+  const MirValue c = mir_b_clone(hl->b, v, ty);
+  if (mir_clone_can_unwind(hl->cx->module, ty)) hl_emit_unwind_check_dropping_list(hl, vals, drop, count);
+  return c;
+}
+
+MirValue hl_emit_clone(HirLowerCtx *hl, MirValue v, MirTy ty) {
+  return hl_emit_clone_dropping(hl, v, ty, NULL, NULL, 0);
+}
+
 MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
   HirProgram *hir = ms_hir_attach(hl->cx->program);
   const HirFunc *child = &hir->funcs.ptr[child_id];
@@ -190,10 +201,15 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
   LowerCapture *caps = ncaps <= 16 ? scaps : ms_alloc((ncaps + 1u) * sizeof *caps);
   MirValue svals[16];
   MirValue *cvals = ncaps <= 16 ? svals : ms_alloc((ncaps + 1u) * sizeof *cvals);
+  bool sdrop[16];
+  bool *cap_drop = ncaps <= 16 ? sdrop : ms_alloc((ncaps + 1u) * sizeof *cap_drop);
+  HirLocal sres_clear[16];
+  uint32_t nres_clear = 0;
   MirCaptureCloser *closers =
       ncaps > 0 ? MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirCaptureCloser, ncaps) : NULL;
   uint32_t nclosers = 0;
   for (uint32_t k = 0; k < ncaps; k++) {
+    cap_drop[k] = false;
     const HirCapture cap = child->captures.ptr[k];
     const HirLocal ol = cap.outer_local;
     const HirLocal il = cap.inner_local;
@@ -210,32 +226,55 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
     MirValue cv = hl_read_local(hl, ol);
     if (oty == MIR_PTR && ity != MIR_PTR) {
       cv = mir_b_load(hl->b, cv, ity);
-      if (escapes && mir_needs_drop(hl->cx->module, ity)) cv = mir_b_clone(hl->b, cv, ity);
+      if (escapes && mir_needs_clone(hl->cx->module, ity)) {
+        cv = hl_emit_clone_dropping(hl, cv, ity, cvals, cap_drop, k);
+      }
     } else {
-      cv = hl_coerce_ref(hl, cv, ity, escapes);
+      const MirTy cvty = mir_b_ty(hl->b, cv);
+      const MirTyData *cvd = cvty != MIR_NONE ? mir_ty_data(hl->cx->module, cvty) : NULL;
+      if (cvd != NULL && cvd->kind == MK_REF && ity == cvd->elem) {
+        cv = mir_b_load(hl->b, cv, cvd->elem);
+        if (escapes && mir_needs_clone(hl->cx->module, cvd->elem)) {
+          cv = hl_emit_clone_dropping(hl, cv, cvd->elem, cvals, cap_drop, k);
+        }
+      } else {
+        cv = hl_coerce_ref(hl, cv, ity, escapes);
+      }
     }
     const MsTy raw_cap = hl->hfn->locals.ptr[ol].ty;
     const MsTy cap_ct = raw_cap != MS_TY_NONE ? ms_ty_subst(&hl->cx->program->types, raw_cap, hl->subst->vars, hl->subst->args, hl->subst->count) : MS_TY_NONE;
     const bool is_res = cap_ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, cap_ct);
-    const bool owns_cap = mir_needs_drop(hl->cx->module, ity) || is_res;
+    const bool owns_cap = mir_needs_clone(hl->cx->module, ity) || is_res;
     if (owns_cap && !escapes) {
       borrows = true;
     } else if (cap.moves) {
-      if (hl->res_live != NULL && hl->res_live[ol] != MIR_NONE) {
-        mir_b_store(hl->b, hl->res_live[ol], mir_b_bconst(hl->b, false));
-      }
-      if (hl->res_field_mask != NULL && hl->res_field_mask[ol] != MIR_NONE) {
-        mir_b_store(hl->b, hl->res_field_mask[ol], mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
-      }
       if (is_res) {
+        if (nres_clear < 16) sres_clear[nres_clear++] = ol;
         const uint32_t cl = lower_resource_closer(hl->cx, cap_ct, ity);
         if (cl != MIR_NONE) closers[nclosers++] = (MirCaptureCloser){k, cl};
+      } else if (hl->res_live != NULL && hl->res_live[ol] != MIR_NONE) {
+        if (nres_clear < 16) sres_clear[nres_clear++] = ol;
+      } else if (escapes && mir_needs_drop(hl->cx->module, ity)) {
+        cap_drop[k] = true;
       }
-    } else if (oty == ity && mir_needs_drop(hl->cx->module, ity)) {
-      cv = mir_b_clone(hl->b, cv, ity);
+    } else if (escapes && oty == ity && mir_needs_clone(hl->cx->module, ity)) {
+      cv = hl_emit_clone_dropping(hl, cv, ity, cvals, cap_drop, k);
+      cap_drop[k] = mir_needs_drop(hl->cx->module, ity);
+    } else if (escapes && mir_needs_drop(hl->cx->module, ity)) {
+      cap_drop[k] = true;
     }
     cvals[k] = cv;
   }
+  for (uint32_t r = 0; r < nres_clear; r++) {
+    const HirLocal ol = sres_clear[r];
+    if (hl->res_live != NULL && hl->res_live[ol] != MIR_NONE) {
+      mir_b_store(hl->b, hl->res_live[ol], mir_b_bconst(hl->b, false));
+    }
+    if (hl->res_field_mask != NULL && hl->res_field_mask[ol] != MIR_NONE) {
+      mir_b_store(hl->b, hl->res_field_mask[ol], mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
+    }
+  }
+  if (cap_drop != sdrop) ms_free(cap_drop);
   const uint32_t slot = lower_closure_func(hl->cx, fn_ty, caps, ncaps);
   MirFunc stub = hl->cx->module->funcs.ptr[slot];
   stub.scoped = borrows;
@@ -769,15 +808,38 @@ MirValue hl_emit_array_init(HirLowerCtx *hl, MirTy dst_ty, const HirOperand *ops
   }
   const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
   const bool drops = mir_needs_drop(hl->cx->module, elem);
+  const bool clones = mir_needs_clone(hl->cx->module, elem);
   const MirValue orig = fill ? hl_eval_op(hl, ops[0], elem, true) : MIR_NONE;
   if (d->kind != MK_ARRAY) {
-    MirValue svals[16], *vals = len <= 16 ? svals : ms_alloc(len * sizeof *vals);
+    MirValue svals[16], *vals = len <= 16 ? svals : ms_alloc((len + 1u) * sizeof *vals);
     for (uint32_t i = 0; i < len; i++) {
-      vals[i] = fill ? ((drops && i + 1 < len) ? mir_b_clone(hl->b, orig, elem) : orig) : hl_eval_op(hl, ops[i], elem, false);
+      if (fill) {
+        if (clones && i + 1 < len) {
+          vals[i] = orig;
+          vals[i] = hl_emit_clone_dropping(hl, orig, elem, vals, NULL, i + 1u);
+        } else {
+          vals[i] = orig;
+        }
+      } else {
+        vals[i] = hl_eval_op(hl, ops[i], elem, false);
+      }
     }
     const MirValue res = mir_b_emit(hl->b, MOP_TypeNew, vals, len, mir_imm_type(d->id), dst_ty);
     if (vals != svals) ms_free(vals);
     return res;
+  }
+  MirValue svals[16], *vals = len <= 16 ? svals : ms_alloc((len + 1u) * sizeof *vals);
+  for (uint32_t i = 0; i < len; i++) {
+    if (fill) {
+      if (clones && i + 1 < len) {
+        vals[i] = orig;
+        vals[i] = hl_emit_clone_dropping(hl, orig, elem, vals, NULL, i + 1u);
+      } else {
+        vals[i] = orig;
+      }
+    } else {
+      vals[i] = hl_eval_op(hl, ops[i], elem, true);
+    }
   }
   const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, elem).size;
   const int64_t bytes = stride * (int64_t)len;
@@ -786,9 +848,9 @@ MirValue hl_emit_array_init(HirLowerCtx *hl, MirTy dst_ty, const HirOperand *ops
   const MirValue sz = mir_b_iconst(hl->b, bytes > 0 ? bytes : 1);
   const MirValue slot = mir_b_emit(hl->b, MOP_Call, &sz, 1, mir_imm_ext(alloc), dst_ty);
   for (uint32_t i = 0; i < len; i++) {
-    const MirValue ev = fill ? ((drops && i + 1 < len) ? mir_b_clone(hl->b, orig, elem) : orig) : hl_eval_op(hl, ops[i], elem, true);
-    mir_b_store_or_put(hl->b, mir_b_emit2(hl->b, MOP_PtrAdd, slot, mir_b_iconst(hl->b, (int64_t)i * stride), mir_imm_none(), MIR_PTR), ev, drops);
+    mir_b_store_or_put(hl->b, mir_b_emit2(hl->b, MOP_PtrAdd, slot, mir_b_iconst(hl->b, (int64_t)i * stride), mir_imm_none(), MIR_PTR), vals[i], drops);
   }
+  if (vals != svals) ms_free(vals);
   return slot;
 }
 
@@ -852,14 +914,14 @@ MirValue hl_coerce_ref(HirLowerCtx *hl, MirValue v, MirTy expected_ty, bool want
   const MirTyData *vd = vty != MIR_NONE ? mir_ty_data(hl->cx->module, vty) : NULL;
   if (vd != NULL && vd->kind == MK_REF && expected_ty == vd->elem) {
     v = mir_b_load(hl->b, v, vd->elem);
-    if (want_owned && mir_needs_drop(hl->cx->module, vd->elem)) v = mir_b_clone(hl->b, v, vd->elem);
+    if (want_owned && mir_needs_clone(hl->cx->module, vd->elem)) v = hl_emit_clone(hl, v, vd->elem);
   } else if (vty == MIR_PTR && expected_ty != MIR_PTR && expected_ty != MIR_NONE) {
     const MirTyData *ed = mir_ty_data(hl->cx->module, expected_ty);
     if (ed != NULL && ed->kind == MK_REF) {
       v = mir_b_emit1(hl->b, MOP_Conv, v, mir_imm_none(), expected_ty);
     } else if (ed == NULL || !ed->is_opt) {
       v = mir_b_load(hl->b, v, expected_ty);
-      if (want_owned && mir_needs_drop(hl->cx->module, expected_ty)) v = mir_b_clone(hl->b, v, expected_ty);
+      if (want_owned && mir_needs_clone(hl->cx->module, expected_ty)) v = hl_emit_clone(hl, v, expected_ty);
     }
   }
   return v;

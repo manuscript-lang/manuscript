@@ -319,6 +319,114 @@ bool mir_needs_drop(const MirModule *module, MirTy type) {
   return result;
 }
 
+static void seen_push(DropSeen *seen, MirTy type) {
+  if (seen->len < DROP_SEEN_INLINE) seen->inline_buf[seen->len++] = type;
+  else { mir_tylist_push(&seen->spill, type); seen->len++; }
+}
+static void seen_pop(DropSeen *seen) {
+  if (--seen->len >= DROP_SEEN_INLINE) mir_tylist_truncate(&seen->spill, seen->spill.len - 1);
+}
+
+static bool needs_clone_in(const MirModule *module, MirTy type, DropSeen *seen);
+
+static bool fields_need_clone(const MirModule *module, const MirField *fields, uint32_t count, DropSeen *seen) {
+  for (uint32_t i = 0; i < count; i++) {
+    if (!fields[i].borrowed && needs_clone_in(module, fields[i].ty, seen)) return true;
+  }
+  return false;
+}
+
+static bool needs_clone_in(const MirModule *module, MirTy type, DropSeen *seen) {
+  if (type == MIR_NONE) return false;
+  type = mir_ty_unscoped(type);
+  if (mir_needs_drop(module, type)) return true;
+  const MirTyData *data = module->types.kinds.ptr[type];
+  if (data->kind != MK_TYPE && data->kind != MK_ALTERNATIVE) return false;
+  if (seen_contains(seen, type)) return false;
+  seen_push(seen, type);
+  bool result = false;
+  if (data->kind == MK_TYPE) {
+    const MirTypeDef *td = &module->type_defs.ptr[data->id];
+    result = td->clone_fn1 != 0 || fields_need_clone(module, td->fields, td->nfields, seen);
+  } else {
+    const MirAltDef *alt = &module->alts.ptr[data->id];
+    for (uint32_t i = 0; i < alt->ncases && !result; i++) {
+      if (!mir_owns(alt->borrowed, i)) result = fields_need_clone(module, alt->cases[i].fields, alt->cases[i].nfields, seen);
+    }
+  }
+  seen_pop(seen);
+  return result;
+}
+
+bool mir_needs_clone(const MirModule *module, MirTy type) {
+  if (type == MIR_NONE) return false;
+  if (mir_needs_drop(module, type)) return true;
+  DropSeen seen = {0}; const bool result = needs_clone_in(module, type, &seen);
+  if (seen.spill.ptr != NULL) mir_tylist_free(&seen.spill);
+  return result;
+}
+
+static bool clone_is_pure_in(const MirModule *module, MirTy type, DropSeen *seen) {
+  if (type == MIR_NONE) return true;
+  type = mir_ty_unscoped(type);
+  const MirTyData *data = module->types.kinds.ptr[type];
+  switch ((MirTyKind)data->kind) {
+  case MK_IFACE: case MK_FN: return false;
+  case MK_OBJ: {
+    if (data->obj_class != MIR_OBJ_COLLECTION) return true;
+    if (data->nargs == 0) return false;
+    if (seen_contains(seen, type)) return true;
+    seen_push(seen, type);
+    bool pure = true;
+    for (uint32_t i = 0; i < data->nargs && pure; i++) pure = clone_is_pure_in(module, data->args[i], seen);
+    seen_pop(seen);
+    return pure;
+  }
+  case MK_ARRAY: return clone_is_pure_in(module, data->elem, seen);
+  case MK_TYPE: {
+    if (seen_contains(seen, type)) return true;
+    seen_push(seen, type);
+    const MirTypeDef *td = &module->type_defs.ptr[data->id];
+    bool pure = true;
+    if (td->bytes || td->shared_elem1 != 0 || td->decimal) pure = true;
+    else if (td->seq_elem1 != 0) pure = clone_is_pure_in(module, td->seq_elem1 - 1, seen);
+    else if (td->map_key1 != 0) {
+      pure = clone_is_pure_in(module, td->map_key1 - 1, seen) &&
+             (td->map_val1 == 0 || clone_is_pure_in(module, td->map_val1 - 1, seen));
+    } else if (td->clone_fn1 != 0) pure = false;
+    else {
+      for (uint32_t i = 0; i < td->nfields && pure; i++)
+        if (!td->fields[i].borrowed) pure = clone_is_pure_in(module, td->fields[i].ty, seen);
+    }
+    seen_pop(seen);
+    return pure;
+  }
+  case MK_ALTERNATIVE: {
+    if (seen_contains(seen, type)) return true;
+    seen_push(seen, type);
+    const MirAltDef *alt = &module->alts.ptr[data->id];
+    bool pure = true;
+    for (uint32_t c = 0; c < alt->ncases && pure; c++) {
+      if (mir_owns(alt->borrowed, c)) continue;
+      for (uint32_t f = 0; f < alt->cases[c].nfields && pure; f++)
+        if (!alt->cases[c].fields[f].borrowed) pure = clone_is_pure_in(module, alt->cases[c].fields[f].ty, seen);
+    }
+    seen_pop(seen);
+    return pure;
+  }
+  default: return true;
+  }
+}
+
+bool mir_clone_is_pure(const MirModule *module, MirTy type) {
+  if (type == MIR_NONE) return true;
+  DropSeen seen = {0}; const bool result = clone_is_pure_in(module, type, &seen);
+  if (seen.spill.ptr != NULL) mir_tylist_free(&seen.spill);
+  return result;
+}
+
+bool mir_clone_can_unwind(const MirModule *module, MirTy type) { return !mir_clone_is_pure(module, type); }
+
 /* ---- shared pass helpers ---- */
 
 uint32_t mir_extern_get(MirModule *module, MsSpan name, const MirTy *params, uint32_t nparams, MirTy ret, bool leaf, MirRole role) {

@@ -129,7 +129,7 @@ static void mark_op_if_dead(const MsCheckProgram *prog, const HirFunc *fn, const
     if (stats != NULL) stats->moves_marked++;
     return;
   }
-  if (!pix->needs_drop[op->place]) {
+  if (!pix->needs_clone[op->place]) {
     op->mode = HIR_COPY;
     return;
   }
@@ -777,7 +777,8 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
     }
   }
   if (emit && hir != NULL && (t->kind == HT_RETURN || t->kind == HT_SWITCH || t->kind == HT_BRANCH) &&
-      t->value.place < nplaces && fn->places.ptr[t->value.place].proj_len > 0)
+      t->value.place < nplaces &&
+      (fn->places.ptr[t->value.place].proj_len > 0 || (t->kind == HT_RETURN && t->value.mode != HIR_MOVE)))
     hir_collect_unwind_drops(hir, fn, pix->unwind_cand, ms->st, ms->active, ms->n_active, HIR_NO_PLACE, &bb->term.unwind_drops, &bb->term.nunwind_drops);
   if (emit) { hir_stmt_list_free(&bb->stmts); bb->stmts = out; }
 }
