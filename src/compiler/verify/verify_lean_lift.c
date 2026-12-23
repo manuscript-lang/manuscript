@@ -682,7 +682,10 @@ void ms_verify_lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *
     case MOP_IfaceNew:
       if (!ms_verify_lift_iface_new(c, in, &expr, &set_res)) c->failed = true;
       break;
-    case MOP_Clone: ms_strbuild_append(&expr, val_expr(c, in->args[0])); break;
+    case MOP_Clone:
+      if (!mir_clone_is_pure(c->m, rty)) { c->failed = true; break; }
+      ms_strbuild_append(&expr, val_expr(c, in->args[0]));
+      break;
     case MOP_Drop: case MOP_Release: case MOP_FaultSite: case MOP_StackNear:
       if (in->res != MIR_NONE) {
         ms_strbuild_append_text(&expr, "false");

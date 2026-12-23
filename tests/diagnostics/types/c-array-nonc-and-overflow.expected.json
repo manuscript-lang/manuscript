@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "extern parameter x has type Array, which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, Lists of them, and functions of them",
+        "position": {
+          "file": "c-array-nonc-and-overflow.ms",
+          "line": 4,
+          "column": 19,
+          "offset": 78
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "extern fn overflow_arr passes parameter x as C struct Array by value, but it is 4294967295 bytes; a C struct crosses by value only up to 16 bytes, and a bigger one goes through a Ptr[Array]",
+        "position": {
+          "file": "c-array-nonc-and-overflow.ms",
+          "line": 6,
+          "column": 24,
+          "offset": 127
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/c-array-nonc-and-overflow.ms:4:19: type: extern parameter x has type Array, which cannot cross the native boundary; an extern takes sized numbers, Bool, String, Bytes, Ptr, extern types this program declares, Lists of them, and functions of them\n   |\n 4 | extern fn bad_arr(x Array[String, 1]) Void\n   |                   ^\n<DIR>/c-array-nonc-and-overflow.ms:6:24: type: extern fn overflow_arr passes parameter x as C struct Array by value, but it is 4294967295 bytes; a C struct crosses by value only up to 16 bytes, and a bigger one goes through a Ptr[Array]\n   |\n 6 | extern fn overflow_arr(x Array[Array[Int, 65536], 8192]) Void\n   |                        ^\n2 errors; fix them and re-run\n"
+    }
+  }
+}

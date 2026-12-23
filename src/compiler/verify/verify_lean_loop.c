@@ -516,7 +516,8 @@ static void lift_hdr_insts(LiftCx *c, const MirBlockData *blk, uint8_t *hdr_dep,
       set_res = coll_set;
       ms_strbuild_free(&hdr_side);
     } else if (in->op == MOP_Clone) {
-      ms_strbuild_append(&expr, ms_verify_lift_val_expr(c, in->args[0]));
+      if (!mir_clone_is_pure(c->m, rty)) c->failed = true;
+      else ms_strbuild_append(&expr, ms_verify_lift_val_expr(c, in->args[0]));
     } else if (in->op == MOP_Drop || in->op == MOP_Release) {
       set_res = false;
     } else {

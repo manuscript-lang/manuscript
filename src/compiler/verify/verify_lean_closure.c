@@ -5,6 +5,54 @@
 
 #include <stdio.h>
 
+static void emit_cv_bytes(MsStrBuild *out, MsSpan s) {
+  ms_strbuild_append_byte(out, '[');
+  for (size_t i = 0; i < s.len; i++) {
+    if (i > 0) ms_strbuild_append_text(out, ", ");
+    ms_strbuild_printf(out, "%u", (unsigned)s.ptr[i]);
+  }
+  ms_strbuild_append_byte(out, ']');
+}
+
+void ms_verify_emit_const_view(const MirModule *m, const MirListConst *lc, MsStrBuild *out) {
+  MirTy elem = MIR_NONE;
+  if (lc == NULL || lc->words == 0 || !mir_ty_is_list(m, lc->ty, &elem)) {
+    ms_strbuild_append_text(out, ".const .void");
+    return;
+  }
+  const uint32_t cnt = mir_const_view_count(lc);
+  const MirTyKind ek = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(elem))->kind;
+  const bool is_int = ek == MK_INT || ek == MK_INT8 || ek == MK_INT16 || ek == MK_INT32 || ek == MK_UINT8 ||
+                      ek == MK_UINT16 || ek == MK_UINT32 || ek == MK_UINT64;
+  if (!(is_int || ek == MK_BOOL || ek == MK_FLOAT || ek == MK_FLOAT32 || ek == MK_STR) || lc->words < cnt + 1) {
+    ms_strbuild_append_text(out, ".const .void");
+    return;
+  }
+  const char *ekind = ms_lean_ty_kind(m, elem);
+  ms_strbuild_append_text(out, ".const (.constView [");
+  for (uint32_t k = 0; k < cnt; k++) {
+    if (k > 0) ms_strbuild_append_text(out, ", ");
+    const int64_t w = lc->recipe[k + 1];
+    if (ek == MK_BOOL) {
+      ms_strbuild_printf(out, ".bool %s", w != 0 ? "true" : "false");
+    } else if (ek == MK_FLOAT || ek == MK_FLOAT32) {
+      const uint64_t bits = (uint64_t)w;
+      ms_strbuild_printf(out, ".float %s %llu (Float.ofBits %llu)", ek == MK_FLOAT32 ? "true" : "false",
+                         (unsigned long long)bits, (unsigned long long)bits);
+    } else if (ek == MK_STR) {
+      ms_strbuild_append_text(out, ".str ");
+      emit_cv_bytes(out, ms_names_span(&m->strings, (MsName)w));
+    } else if (ek == MK_UINT64) {
+      ms_strbuild_printf(out, ".int %s %llu", ekind, (unsigned long long)(uint64_t)w);
+    } else {
+      ms_strbuild_printf(out, ".int %s ", ekind);
+      if (w < 0) { ms_strbuild_append_byte(out, '('); ms_strbuild_append_i64(out, w); ms_strbuild_append_byte(out, ')'); }
+      else ms_strbuild_append_i64(out, w);
+    }
+  }
+  ms_strbuild_append_text(out, "])");
+}
+
 uint32_t ms_verify_unwrap_vtable_thunk(const MirModule *m, uint32_t thunk_fid) {
   if (thunk_fid >= m->funcs.len) return MIR_NONE;
   const MirFunc *tf = &m->funcs.ptr[thunk_fid];
@@ -34,7 +82,8 @@ uint32_t ms_verify_unwrap_vtable_thunk(const MirModule *m, uint32_t thunk_fid) {
       if (!args_ok) return MIR_NONE;
       target_fid = in->imm.a;
       call_res = in->res;
-    } else if (in->op == MOP_Drop || in->op == MOP_Release || in->op == MOP_Clone) {
+    } else if (in->op == MOP_Drop || in->op == MOP_Release ||
+               (in->op == MOP_Clone && (in->res == MIR_NONE || mir_clone_is_pure(m, mir_value_ty(tf, in->res))))) {
       continue;
     } else {
       return MIR_NONE;

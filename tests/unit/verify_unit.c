@@ -984,6 +984,55 @@ static void test_verify_soundness_hardening(void) {
   ms_arena_free(&arena);
 }
 
+static void test_impure_clone_and_typed_const_view(void) {
+  static const char SRC[] =
+      "import panic from \"@std/core.ms\"\n"
+      "\n"
+      "type BadClone {\n"
+      "  n Int\n"
+      "}\n"
+      "\n"
+      "fn BadClone.clone() BadClone {\n"
+      "  if self.n < 0 { panic(\"bad clone\") }\n"
+      "  return BadClone(n: self.n + 1)\n"
+      "}\n"
+      "\n"
+      "fn uses_bad_clone(x BadClone) Int {\n"
+      "  y := x.clone()\n"
+      "  return y.n\n"
+      "}\n"
+      "\n"
+      "TAGS := [\"a\", \"b\"]\n"
+      "\n"
+      "fn tag_count() UInt64 {\n"
+      "  return TAGS.length()\n"
+      "}\n"
+      "\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC, &arena, &names, &graph, &prog);
+
+  MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+  const MsSpan out = ms_strbuild_span(&lean);
+  CHECK(!span_contains(out, "theorem faultFree_uses_bad_clone_"));
+  CHECK(!span_contains(out, "theorem faultFree_BadClone_clone_"));
+  CHECK(span_contains(out, ".const (.constView [.str [97], .str [98]])"));
+
+  ms_strbuild_free(&lean);
+  ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
@@ -994,6 +1043,7 @@ int main(void) {
   test_closures_interfaces_and_rich_loops();
   test_nested_mutating_loops_and_remaining_ops();
   test_verify_soundness_hardening();
+  test_impure_clone_and_typed_const_view();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

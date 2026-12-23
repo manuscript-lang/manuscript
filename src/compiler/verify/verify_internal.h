@@ -195,6 +195,7 @@ bool ms_verify_lift_coll_load(LiftCx *c, const MirInst *in, MsStrBuild *expr, bo
 bool ms_verify_lift_coll_store(LiftCx *c, const MirInst *in, bool *out_set_res);
 
 /* Closure & closed-world interface lifting (`verify_lean_closure.c`). */
+void ms_verify_emit_const_view(const MirModule *m, const MirListConst *lc, MsStrBuild *out);
 uint32_t ms_verify_unwrap_vtable_thunk(const MirModule *m, uint32_t thunk_fid);
 void ms_verify_collect_closures(const MirModule *m, bool *is_closure_fn);
 bool ms_verify_emit_iface_dispatchers(const MirModule *m, const bool *lifted_fn, const bool *mut_recv_fn,

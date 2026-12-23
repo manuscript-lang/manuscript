@@ -435,19 +435,32 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
       if (mir_needs_drop(cx->module, iface_ty)) cap_drop = self_val;
     }
     args[0] = self_val;
+    const bool place_read = msig->ret == MIR_PTR && stub.ret != MIR_PTR;
+    const MsTy fn_raw = place_read ? ms_facts_type(hl->facts, rv->ref_id) : MS_TY_NONE;
+    const MsTy fn_ms = fn_raw != MS_TY_NONE
+                           ? ms_ty_subst(&cx->program->types, fn_raw, hl->subst->vars, hl->subst->args, hl->subst->count)
+                           : MS_TY_NONE;
     for (uint32_t i = 0; i < d->nargs; i++) {
       uint32_t dmod = ref->decl.module;
       const MsExpr *def = hl_iface_op_default(cx, hl->facts, hl->subst, mem, ref, mid, i, &dmod);
       const MirMode want_mode = mir_owns(msig->owned, i) ? MM_MOVE : MM_BORROW;
+      MirTy want_ty = msig->params[i];
+      if (place_read && want_ty == MIR_PTR) {
+        const MirTy pty = mir_b_ty(&b, pvals[i + 1]);
+        const MirTyData *pd = mir_ty_data(cx->module, pty);
+        const bool lifted = fn_ms != MS_TY_NONE && i < ms_ty_param_count(&cx->program->types, fn_ms) &&
+                            (ms_ty_params(&cx->program->types, fn_ms)[i].flags & MS_PARAM_LIFTED) != 0;
+        want_ty = lifted && pd != NULL && pd->is_opt ? pd->elem : pty;
+      }
       const HlUnliftCtx uc = {&stub, NULL, msig, 1, cap_drop, pvals, args, drop_flags, i};
-      args[i + 1] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], msig->params[i], want_mode, dmod, (MsParams){0}, MS_TY_NONE,
+      args[i + 1] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], want_ty, want_mode, dmod, (MsParams){0}, MS_TY_NONE,
                                       def, args, &drop_flags[i], &uc);
     }
-    if (msig->ret == MIR_PTR && stub.ret != MIR_PTR) {
+    if (place_read) {
       MirTy stack_g[17];
       MirTy *given = d->nargs + 1 <= 17 ? stack_g : ms_alloc((d->nargs + 1u) * sizeof *given);
       given[0] = iface_ty;
-      for (uint32_t i = 0; i < d->nargs; i++) given[i + 1] = msig->params[i];
+      for (uint32_t i = 0; i < d->nargs; i++) given[i + 1] = mir_b_ty(&b, args[i + 1]);
       const uint32_t reader = lower_operation_reader(cx, iface_ty, mid, mir_ty_data(cx->module, stub.ret)->is_opt,
                                                      given, d->nargs + 1, stub.ret);
       if (given != stack_g) ms_free(given);
@@ -858,7 +871,7 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
         if (fms != MS_TY_NONE && ms_check_holds_resource(cx->program, fms)) {
           const uint32_t closer = lower_resource_closer(cx, fms, fty);
           if (closer != MIR_NONE) {
-            const MirValue fslot = mir_b_slot_with(hl->b, fty, pv, false);
+            const MirValue fslot = mir_b_slot_with(hl->b, fty, pv, mir_needs_drop(cx->module, fty));
             hl_call_void_rt(hl, "msrt_shield_enter");
             (void)mir_b_call1(hl->b, closer, fslot);
             hl_call_void_rt(hl, "msrt_shield_exit");
