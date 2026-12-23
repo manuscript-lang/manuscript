@@ -781,9 +781,12 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
           else info[fi].has_indirect = true;
         } else if (in->op == MOP_Clone && in->res != MIR_NONE && !mir_clone_is_pure(m, mir_value_ty(fn, in->res))) {
           const MirTyData *cd = mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, in->res)));
-          if (cd != NULL && cd->kind == MK_TYPE && m->type_defs.ptr[cd->id].clone_fn1 != 0 &&
-              m->type_defs.ptr[cd->id].clone_fn1 - 1 < nf) {
-            push_call_edge(&edge_arena, extra_edges, fi, m->type_defs.ptr[cd->id].clone_fn1 - 1);
+          const uint32_t cfn1 = cd == NULL ? 0
+                                : cd->kind == MK_TYPE ? m->type_defs.ptr[cd->id].clone_fn1
+                                : (cd->kind == MK_ALTERNATIVE && !cd->is_opt) ? m->alts.ptr[cd->id].clone_fn1
+                                : 0;
+          if (cfn1 != 0 && cfn1 - 1 < nf) {
+            push_call_edge(&edge_arena, extra_edges, fi, cfn1 - 1);
           } else {
             info[fi].has_fault_sites = true;
           }

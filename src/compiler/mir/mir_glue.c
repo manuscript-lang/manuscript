@@ -260,13 +260,18 @@ static uint32_t clone_type(const GlCx *cx) {
   MirValue *fields = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, def->nfields);
   for (uint32_t i = 0; i < def->nfields; i++) {
     const MirTy fty = def->fields[i].ty; const MirValue got = mir_b_type_get(&b, value, id, i, fty);
-    fields[i] = def->fields[i].borrowed ? got : mir_b_clone(&b, got, fty);
+    const bool iface_box = def->fields[i].borrowed && mir_ty_data(module, fty)->kind == MK_IFACE;
+    fields[i] = iface_box ? mir_b_emit1(&b, MOP_IfaceNew, got, mir_imm_none(), fty)
+                          : (def->fields[i].borrowed ? got : mir_b_clone(&b, got, fty));
     if (!def->fields[i].borrowed && mir_clone_can_unwind(module, fty)) {
       const MirBlock unw_b = mir_b_new_block(&b), ok_b = mir_b_new_block(&b);
       mir_b_cond(&b, mir_b_call_rt(&b, gl_unwinding(module), NULL, 0), unw_b, ok_b);
       mir_b_switch_to(&b, unw_b);
-      for (uint32_t j = 0; j < i; j++)
-        if (!def->fields[j].borrowed && mir_needs_drop(module, def->fields[j].ty)) mir_b_drop(&b, fields[j]);
+      for (uint32_t j = 0; j < i; j++) {
+        const MirTy jty = def->fields[j].ty;
+        const bool j_box = def->fields[j].borrowed && mir_ty_data(module, jty)->kind == MK_IFACE;
+        if (j_box || (!def->fields[j].borrowed && mir_needs_drop(module, jty))) mir_b_drop(&b, fields[j]);
+      }
       mir_b_ret(&b, mir_b_emit0(&b, MOP_Const, (MirImm){.tag = MI_NONE, .a = 1u}, cx->ty));
       mir_b_switch_to(&b, ok_b);
     }
@@ -289,6 +294,10 @@ static uint32_t clone_obj(const GlCx *cx) {
 static uint32_t clone_alt(const GlCx *cx) {
   MirModule *module = cx->module; const uint32_t alt = cx->data->id;
   const MirAltDef *def = &module->alts.ptr[alt]; const uint32_t ncases = def->ncases;
+  if (def->clone_fn1 != 0) {
+    MirBuilder b; MirValue first; gl_begin(&b, module, cx->name, &cx->param, 1, cx->ty, &first);
+    return gl_ret(&b, mir_b_call1(&b, def->clone_fn1 - 1, first));
+  }
   GlTail *tails = MS_ARENA_NEW_ARRAY(&module->arena, GlTail, ncases); bool any_chain = false;
   const MirShape *shape = mir_layouts_alt_boxed(cx->layouts, alt) ? mir_shape(cx->layouts, cx->ty) : NULL;
   if (shape != NULL && shape->alt == MIR_ALT_BOXED) {
@@ -313,14 +322,21 @@ static uint32_t clone_alt(const GlCx *cx) {
       const MirTy fty = def->cases[i].fields[f].ty; const MirValue value = mir_b_alt_get(&b, src, alt, i, f, fty);
       const bool is_tail = any_chain && tails[i].some && tails[i].field == f;
       const bool borrowed_f = def->cases[i].fields[f].borrowed;
-      tail_value = is_tail ? value : tail_value; fields[f] = (is_tail || borrowed_f) ? value : mir_b_clone(&b, value, fty);
+      const bool iface_box = borrowed_f && mir_ty_data(module, fty)->kind == MK_IFACE;
+      tail_value = is_tail ? value : tail_value;
+      fields[f] = is_tail ? value
+                          : (iface_box ? mir_b_emit1(&b, MOP_IfaceNew, value, mir_imm_none(), fty)
+                                       : (borrowed_f ? value : mir_b_clone(&b, value, fty)));
       if (!is_tail && !borrowed_f && mir_clone_can_unwind(module, fty)) {
         const MirBlock unw_b = mir_b_new_block(&b), ok_b = mir_b_new_block(&b);
         mir_b_cond(&b, mir_b_call_rt(&b, gl_unwinding(module), NULL, 0), unw_b, ok_b);
         mir_b_switch_to(&b, unw_b);
         for (uint32_t j = 0; j < f; j++) {
           const bool jt = any_chain && tails[i].some && tails[i].field == j;
-          if (!jt && !def->cases[i].fields[j].borrowed && mir_needs_drop(module, def->cases[i].fields[j].ty)) mir_b_drop(&b, fields[j]);
+          const MirTy jty = def->cases[i].fields[j].ty;
+          const bool jb = def->cases[i].fields[j].borrowed;
+          const bool j_box = jb && mir_ty_data(module, jty)->kind == MK_IFACE;
+          if (!jt && (j_box || (!jb && mir_needs_drop(module, jty)))) mir_b_drop(&b, fields[j]);
         }
         if (any_chain) {
           if (chain_unw == MIR_NONE) {

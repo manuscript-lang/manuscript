@@ -471,7 +471,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     res_closer[i] = MIR_NONE;
     res_live[i] = MIR_NONE;
     res_field_mask[i] = MIR_NONE;
-    if ((hfn->locals.ptr[i].flags & HIR_LF_ALIAS) != 0 && (hfn->locals.ptr[i].flags & HIR_LF_BY_REF) == 0) {
+    if ((hfn->locals.ptr[i].flags & (HIR_LF_ALIAS | HIR_LF_VAR)) == HIR_LF_ALIAS) {
       borrowed_local[i] = 1;
     }
     if (slots[i] == MIR_NONE || borrowed_local[i] != 0 || (hfn->locals.ptr[i].flags & HIR_LF_ALIAS) != 0) continue;

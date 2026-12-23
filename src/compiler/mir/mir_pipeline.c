@@ -110,6 +110,9 @@ static bool lower_inst(LowerCx *cx, MirFunc *func, MirInst *inst, MirValue *rema
     if (d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].clone_fn1 != 0) {
       to_call(inst, cx->module->type_defs.ptr[d->id].clone_fn1 - 1); return false;
     }
+    if (d->kind == MK_ALTERNATIVE && !d->is_opt && cx->module->alts.ptr[d->id].clone_fn1 != 0) {
+      to_call(inst, cx->module->alts.ptr[d->id].clone_fn1 - 1); return false;
+    }
     const LowerKind k = kind_of(cx, ty, true);
     if (k == LK_PLAIN || (k == LK_STR && cx->str_literal[src])) { remap[inst->res] = src; *any_remap = true; return true; }
     lower_rc_op(cx, inst, k, ty, true); return false;

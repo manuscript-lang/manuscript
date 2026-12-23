@@ -350,6 +350,7 @@ static bool needs_clone_in(const MirModule *module, MirTy type, DropSeen *seen) 
     result = td->clone_fn1 != 0 || fields_need_clone(module, td->fields, td->nfields, seen);
   } else {
     const MirAltDef *alt = &module->alts.ptr[data->id];
+    result = alt->clone_fn1 != 0;
     for (uint32_t i = 0; i < alt->ncases && !result; i++) {
       if (!mir_owns(alt->borrowed, i)) result = fields_need_clone(module, alt->cases[i].fields, alt->cases[i].nfields, seen);
     }
@@ -405,7 +406,7 @@ static bool clone_is_pure_in(const MirModule *module, MirTy type, DropSeen *seen
     if (seen_contains(seen, type)) return true;
     seen_push(seen, type);
     const MirAltDef *alt = &module->alts.ptr[data->id];
-    bool pure = true;
+    bool pure = alt->clone_fn1 == 0;
     for (uint32_t c = 0; c < alt->ncases && pure; c++) {
       if (mir_owns(alt->borrowed, c)) continue;
       for (uint32_t f = 0; f < alt->cases[c].nfields && pure; f++)
@@ -555,9 +556,12 @@ static bool clone_ty_parks(const MirModule *module, MirTy ty, const bool *known,
       }
     } else {
       const MirAltDef *alt = &module->alts.ptr[data->id];
-      for (uint32_t i = 0; i < alt->ncases && !res; i++)
-        for (uint32_t f = 0; f < alt->cases[i].nfields && !res; f++)
-          res = clone_ty_parks(module, alt->cases[i].fields[f].ty, known, seen);
+      if (alt->clone_fn1 != 0) res = known != NULL && known[alt->clone_fn1 - 1];
+      else {
+        for (uint32_t i = 0; i < alt->ncases && !res; i++)
+          for (uint32_t f = 0; f < alt->cases[i].nfields && !res; f++)
+            res = clone_ty_parks(module, alt->cases[i].fields[f].ty, known, seen);
+      }
     }
     if (--seen->len >= DROP_SEEN_INLINE) mir_tylist_truncate(&seen->spill, seen->spill.len - 1);
     return res;

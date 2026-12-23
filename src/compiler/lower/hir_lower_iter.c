@@ -573,8 +573,13 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
   }
   const HirPlace p = hl->hfn->places.ptr[op.place];
   const uint16_t rfl = hl->hfn->locals.ptr[p.root].flags;
-  const bool is_borrowed = hl->borrowed_local != NULL && hl->borrowed_local[p.root] != 0 &&
-                           !(p.proj_len > 0 && op.mode == HIR_MOVE && (rfl & HIR_LF_VAR) != 0);
+  bool proj_borrowed = false;
+  for (uint32_t k = 0; k < p.proj_len && !proj_borrowed; k++) {
+    const HirProjKind pk = hl->hfn->projs.ptr[p.proj_at + k].kind;
+    proj_borrowed = pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF;
+  }
+  const bool is_borrowed = proj_borrowed || (hl->borrowed_local != NULL && hl->borrowed_local[p.root] != 0 &&
+                                             !(p.proj_len > 0 && op.mode == HIR_MOVE && (rfl & HIR_LF_VAR) != 0));
   MirTy ty = MIR_VOID;
   MirValue v = MIR_NONE;
   bool whole_case = want_owned && !is_borrowed && op.mode == HIR_MOVE && p.proj_len >= 2 && (p.proj_len % 2u) == 0 &&
@@ -778,7 +783,8 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
     }
     if (t.dst >= hfn->places.len) continue;
     const HirPlace dp = hfn->places.ptr[t.dst];
-    if (dp.proj_len == 0 && dp.root >= hfn->nparams && t.expr != NULL) {
+    const bool recv_moves = t.nargs > 0 && t.args[0].mode == HIR_MOVE;
+    if (dp.proj_len == 0 && dp.root >= hfn->nparams && t.expr != NULL && !recv_moves) {
       if (hir_call_is_place(cx->program, facts, t.expr)) {
         lfl[dp.root] |= PL_ANY_PLACE_CALL;
         if (t.nargs > 0 && t.args[0].place < hfn->places.len &&
@@ -793,11 +799,11 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
         pst[dp.root] |= PS_BAD;
       } else {
         pst[dp.root] |= PS_DEF;
-        bool is_view = is_place &&
+        bool is_view = is_place && !recv_moves &&
                        (c->callee.kind == MS_REF_FUNCTION || c->callee.kind == MS_REF_METHOD ||
                         c->callee.kind == MS_REF_OPERATION) &&
                        hir_declared_view_result(cx->program, &c->callee);
-        if (!is_view && c->callee.kind == MS_REF_FUNCTION) {
+        if (!is_view && !recv_moves && c->callee.kind == MS_REF_FUNCTION) {
           const MsSymbolId sym = fn_symbol_at(cx, c->callee.decl);
           const MsSpan fnm = ms_names_span(cx->program->names, cx->program->symbols.ptr[sym].name);
           is_view = hl_is_raw_buf_fn(cx, sym) &&
@@ -957,6 +963,15 @@ bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal dr
           return false;
         }
         if (sr >= hfn->nparams && !sr_non_owning) {
+          if (droot < sr) {
+            for (HirLocal k = droot + 1; k < sr; k++) {
+              if (k >= hfn->nparams && hl->borrowed_local[k] == 0 &&
+                  (hl->non_owning_local == NULL || hl->non_owning_local[k] == 0) &&
+                  hl->local_tys[k] != MIR_NONE && mir_needs_drop(hl->cx->module, hl->local_tys[k])) {
+                return false;
+              }
+            }
+          }
           for (size_t s3 = s2 + 1; s3 < bb2->stmts.len; s3++) {
             const HirStmt st3 = bb2->stmts.ptr[s3];
             if (st3.kind == HS_STORAGE_DEAD && st3.local == droot) break;
