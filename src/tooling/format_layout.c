@@ -71,7 +71,7 @@ static void group_unwrap_chain(Grouper *g, size_t start) {
       return;
   }
   const MsSpan inner = fmt_slice(g->source, tokens[start].hi, tokens[close].lo);
-  if (dots >= 1 && !fmt_has_text(inner, "//") && tokens[start + 1].kind != MS_T_Dot)
+  if (dots >= 1 && !fmt_has_text(inner, "//") && !fmt_has_text(inner, "/*") && tokens[start + 1].kind != MS_T_Dot)
     edit_list_push(
         &g->edits, ((FmtEdit){.from = tokens[start].lo, .to = tokens[close].hi, .text = group_flat(g, start + 1, close)}));
 }

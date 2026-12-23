@@ -14,7 +14,7 @@ import (
 	ParseResult, parse_json_value from "@std/internal/json/doc.ms",
 	parse_i64_span, parse_u64_span, valid_float_text from "@std/internal/json/lex.ms",
 	* as jshape from "@std/internal/json/shape.ms",
-	JSON_DEPTH_CEILING, STRING_MAX_LENGTH, jr_zero, sh_cptr_field, sh_i64,
+	JSON_DEPTH_CEILING, STRING_MAX_LENGTH, Shape, jr_zero, sh_cptr_field, sh_i64,
 	sh_members_base, sh_opt_ptr_field, sh_ptr_field, sh_root, sh_shapes_base, sh_u32,
 	sh_u32_raw from "@std/internal/json/shape.ms",
 	try_stream_decode from "@std/internal/json/stream.ms",
@@ -42,13 +42,6 @@ export type Dec {
 	unwound Bool = false
 }
 
-// One shape-table entry unpacked into plain fields.
-type Shape {
-	idx, size, name, first, count, elem, value UInt
-	kind, flags Int
-	extra UInt32
-}
-
 // A run of `cnt` members starting at `first`, decoded into `base`.
 type Fields {
 	first, cnt UInt
@@ -57,28 +50,16 @@ type Fields {
 }
 
 type MapCtx {
-	key Shape
+	key jshape.Shape
 	name, v_idx, vsz UInt
 	depth Int
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	slot, k_sl, v_sl Ptr[Void]
 }
 
-NO_NAME UInt := 4294967295
-
-fn load_shape(dc &Dec, idx UInt) Shape {
-	sp := jshape.sh_at(dc.shapes, idx * 32).as_const()
-	w0 := sh_u32_raw(sp, 0).to_int()
-	return Shape(
-		idx: idx, kind: w0 & 255, flags: (w0 >>> 8) & 255, size: sh_u32(sp, 4),
-		name: sh_u32(sp, 8), first: sh_u32(sp, 12), count: sh_u32(sp, 16),
-		elem: sh_u32(sp, 20), value: sh_u32(sp, 24), extra: sh_u32_raw(sp, 28)
-	)
+fn load_shape(dc &Dec, idx UInt) jshape.Shape {
+	return jshape.sh_load(dc.shapes, idx)
 }
-
-KIND_TYPE_NAMES List[String] := [
-	"value", "Bool", "Int", "UInt", "Float", "String", "Bytes", "List", "Map", "Set"
-]
 
 fn kind_word(val &JsonValue) String {
 	return match val {
@@ -98,19 +79,6 @@ fn number_text(hold val &JsonValue) &String? {
 	}
 }
 
-fn kind_type_name(kind Int) String {
-	at := kind.to_uint64_wrapping()
-	if kind < 0 or at >= KIND_TYPE_NAMES.length() { return "value" }
-
-	return KIND_TYPE_NAMES[at].clone()
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn type_name(table ConstPtr[Void], kind Int, name UInt) String {
-	if name != NO_NAME { return jshape.sh_str_at(table, name) }
-	return kind_type_name(kind)
-}
-
 fn fail_at(var dc &Dec, msg String) Bool {
 	dc.err = msg
 	return false
@@ -122,7 +90,8 @@ fn expected_kind(var dc &Dec, expected &String, val &JsonValue) Bool {
 
 fn misfit(var dc &Dec, sp &Shape, val &JsonValue) Bool {
 	return fail_at(
-		dc, f"{kind_word(val)} does not fit {type_name(dc.table, sp.kind, sp.name)}"
+		dc,
+		f"{kind_word(val)} does not fit {jshape.sh_type_name(dc.table, sp.kind, sp.name)}",
 	)
 }
 
@@ -279,26 +248,35 @@ fn decode_set(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void], depth Int)
 	)
 
 	item := jshape.jr_alloc(k_sz)
+	var ok = true
 
 	for i in 0..cnt {
 		jshape.jr_zero(item, k_sz)
 
 		if not decode_with(dc, sp.elem, items[i], item, depth + 1) {
 			dc.path.append(f"[{i}]")
-			void data_abi.msstd_jr_map_op(
-				2, slot, dc.table, sp.elem, jshape.NO_SHAPE, 0, null, null
-			)
-			ms_free(item)
-			return false
+			ok = false
+			break
 		}
 
-		void data_abi.msstd_jr_map_op(
+		rc := data_abi.msstd_jr_map_op(
 			1, slot, dc.table, sp.elem, jshape.NO_SHAPE, 0, item, item
 		)
+
+		if rc < 0 {
+			dc.unwound = true
+			ok = false
+			break
+		}
 	}
 
 	ms_free(item)
-	return true
+	if ok { return true }
+
+	void data_abi.msstd_jr_map_op(
+		2, slot, dc.table, sp.elem, jshape.NO_SHAPE, 0, null, null
+	)
+	return false
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -341,7 +319,8 @@ fn fill_key(var dc &Dec, mc &MapCtx, kn &String) Bool {
 
 fn map_misfit(var dc &Dec, mc &MapCtx) Bool {
 	return fail_at(
-		dc, f"object does not fit {type_name(dc.table, jshape.SH_MAP, mc.name)}"
+		dc,
+		f"object does not fit {jshape.sh_type_name(dc.table, jshape.SH_MAP, mc.name)}"
 	)
 }
 
@@ -360,6 +339,12 @@ fn map_entry(var dc &Dec, mc &MapCtx, kn &String, child &JsonValue) Bool {
 	added := data_abi.msstd_jr_map_op(
 		1, mc.slot, dc.table, mc.key.idx, mc.v_idx, 0, mc.k_sl, mc.v_sl
 	)
+
+	if added < 0 {
+		dc.unwound = true
+		return false
+	}
+
 	if added == 0 { return map_misfit(dc, mc) }
 
 	return true
@@ -565,7 +550,8 @@ fn decode_alt_payload(
 		wh_count := sh_u32(mp, 20)
 		if wh_count == 0 {
 			return fail_at(
-				dc, f"object does not fit {type_name(dc.table, sp.kind, sp.name)}"
+				dc,
+				f"object does not fit {jshape.sh_type_name(dc.table, sp.kind, sp.name)}",
 			)
 		}
 

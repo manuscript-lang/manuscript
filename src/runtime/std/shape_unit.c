@@ -3,6 +3,9 @@
 #include <stdlib.h>
 
 #include "base/list.h"
+#include "base/map.h"
+#include "runtime/core/fault.h"
+#include "runtime/core/unwind.h"
 #include "runtime/std/shape_text.h"
 
 enum { MAX_SHAPES = 16, MAX_MEMBERS = 16, MAX_STRINGS = 512 };
@@ -171,11 +174,91 @@ static void test_string_replace_take_alias(void) {
   ms_string_release(&old2);
 }
 
+extern int32_t msstd_jr_map_op(int32_t op, void *slot, const void *t, int64_t ki, int64_t vi, int64_t count, void *a,
+                               void *b);
+
+static int g_key_drops;
+static int g_val_drops;
+static int64_t panic_hash(const uint8_t *p) {
+  (void)p;
+  ms_fault_post_text(MS_FAULT_KIND_FAULT, "hash boom");
+  return 0;
+}
+static uint8_t panic_eq(const uint8_t *a, const uint8_t *b) {
+  (void)a;
+  (void)b;
+  return 0;
+}
+static void count_key_drop(uint8_t *p) {
+  (void)p;
+  g_key_drops++;
+}
+static void count_val_drop(uint8_t *p) {
+  (void)p;
+  g_val_drops++;
+}
+
+typedef struct {
+  const MsShapeTable *table;
+  int64_t vi;
+} MapOpUnwindCase;
+
+static void run_map_op_unwind_case(void *ctx) {
+  const MapOpUnwindCase *c = ctx;
+  MsMap slot = {0};
+  int64_t k = 42, v = 99;
+  (void)msstd_jr_map_op(0, &slot, c->table, 0, c->vi, 1, NULL, NULL);
+  const int32_t rc = msstd_jr_map_op(1, &slot, c->table, 0, c->vi, 0, &k, c->vi < 0 ? &k : &v);
+  if (rc != -1 || ms_unwinding() || slot.len != 0 || g_key_drops != 1 || (c->vi >= 0 && g_val_drops != 1)) {
+    printf("FAIL jr_map_op unwind (vi=%lld): rc=%d unw=%d len=%zu kd=%d vd=%d\n", (long long)c->vi, rc,
+           (int)ms_unwinding(), slot.len, g_key_drops, g_val_drops);
+    failures++;
+  }
+  (void)msstd_jr_map_op(2, &slot, c->table, 0, c->vi, 0, NULL, NULL);
+  ms_shield_exit();
+  msrt_unwinding_resume();
+}
+
+static void test_jr_map_op_unwind(void) {
+  ms_map_set_unwinding(ms_unwinding);
+  static const MsTypeDesc key_desc = {
+      .size = 8, .align = 8, .kind = MS_KIND_CUSTOM, .drop = count_key_drop, .eq = panic_eq, .hash = panic_hash};
+  static const MsTypeDesc val_desc = {.size = 8, .align = 8, .kind = MS_KIND_CUSTOM, .drop = count_val_drop};
+  static const MsShapeHook hooks[2] = {{.desc = &key_desc}, {.desc = &val_desc}};
+  Builder b = {0};
+  (void)scalar(&b, MS_SHAPE_INT, 8);
+  (void)scalar(&b, MS_SHAPE_INT, 8);
+  MsShapeTable t = finish(&b, 0);
+  t.hooks = hooks;
+
+  g_key_drops = 0;
+  g_val_drops = 0;
+  MsFaultText msg = {0};
+  MapOpUnwindCase c1 = {.table = &t, .vi = -1};
+  if (ms_guard_call(run_map_op_unwind_case, &c1, &msg) != MS_GUARD_FAULT || g_key_drops != 1) {
+    printf("FAIL jr_map_op set unwind: drops=%d\n", g_key_drops);
+    failures++;
+  }
+  ms_fault_text_free(&msg);
+
+  g_key_drops = 0;
+  g_val_drops = 0;
+  msg = (MsFaultText){0};
+  MapOpUnwindCase c2 = {.table = &t, .vi = 1};
+  if (ms_guard_call(run_map_op_unwind_case, &c2, &msg) != MS_GUARD_FAULT || g_key_drops != 1 || g_val_drops != 1) {
+    printf("FAIL jr_map_op map unwind: kdrops=%d vdrops=%d\n", g_key_drops, g_val_drops);
+    failures++;
+  }
+  ms_fault_text_free(&msg);
+  free(b.image);
+}
+
 int main(void) {
   test_record();
   test_list_and_optional();
   test_alternative();
   test_string_replace_take_alias();
+  test_jr_map_op_unwind();
   if (failures == 0) printf("shape unit: ok\n");
   return failures == 0 ? 0 : 1;
 }

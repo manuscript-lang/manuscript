@@ -227,20 +227,20 @@ fn Command.execute(argv &List[String]) Int {
 		} else {
 			f"\n{self.usage.hint}"
 		}
-		void stderr().write(f"{parsed.err().message}{hint}\n").get()
+		void stderr().write(f"{parsed.err().message}{hint}\n")
 		return 2
 	}
 
 	match parsed.get().clone() {
 		Help(text) => {
-			void stdout().write(text).get()
+			void stdout().write(text)
 			return 0
 		}
 		Run(matches) => {
 			result := self.run(matches)
 
 			if result.is_error() {
-				void stderr().write(result.err().message + "\n").get()
+				void stderr().write(result.err().message + "\n")
 				return 1
 			}
 

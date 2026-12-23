@@ -155,7 +155,7 @@ fn apply_zip64(data &Bytes, extra &Span, var file &ZipFile, need &Zip64Need) Boo
 		if tag == 1 and not apply_field(data, field, file, left) { return false }
 	}
 
-	return not left.compressed and not left.offset
+	return not left.size and not left.compressed and not left.offset
 }
 
 // One central-directory header read.
