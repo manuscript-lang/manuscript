@@ -615,7 +615,8 @@ static ImportStatement fmt_read_import(Fmt *f, MsSpan source, const MsToken *tok
   stmt.clauses = MS_ARENA_NEW_ARRAY(f->arena, ImportClause, stmt.nclauses);
   if (stmt.nclauses != 0) __builtin_memcpy(stmt.clauses, clauses.ptr, stmt.nclauses * sizeof(ImportClause));
   clause_list_free(&clauses);
-  stmt.commented = fmt_has_text(fmt_slice(source, stmt.lo, stmt.hi), "//");
+  const MsSpan raw_stmt = fmt_slice(source, stmt.lo, stmt.hi);
+  stmt.commented = fmt_has_text(raw_stmt, "//") || fmt_has_text(raw_stmt, "/*");
   return stmt;
 }
 

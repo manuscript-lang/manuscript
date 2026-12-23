@@ -470,3 +470,36 @@ export fn jr_shared_finish(slot, cell Ptr[Void], ok Bool) Bool {
 	jr_write_ptr(slot, cell)
 	return true
 }
+
+NO_NAME UInt := 4294967295
+KIND_TYPE_NAMES List[String] := [
+	"value", "Bool", "Int", "UInt", "Float", "String", "Bytes", "List", "Map", "Set"
+]
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn sh_type_name(table ConstPtr[Void], kind Int, name UInt) String {
+	if name != NO_NAME { return sh_str_at(table, name) }
+
+	at := kind.to_uint64_wrapping()
+	if kind < 0 or at >= KIND_TYPE_NAMES.length() { return "value" }
+
+	return KIND_TYPE_NAMES[at].clone()
+}
+
+// One shape-table entry unpacked into plain fields.
+export type Shape {
+	idx, size, name, first, count, elem, value UInt
+	kind, flags Int
+	extra UInt32
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn sh_load(shapes ConstPtr[Void], idx UInt) Shape {
+	sp := sh_at(shapes, idx * 32).as_const()
+	w0 := sh_u32_raw(sp, 0).to_int()
+	return Shape(
+		idx: idx, kind: w0 & 255, flags: (w0 >>> 8) & 255, size: sh_u32(sp, 4),
+		name: sh_u32(sp, 8), first: sh_u32(sp, 12), count: sh_u32(sp, 16),
+		elem: sh_u32(sp, 20), value: sh_u32(sp, 24), extra: sh_u32_raw(sp, 28)
+	)
+}

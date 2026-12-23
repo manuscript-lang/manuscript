@@ -414,12 +414,22 @@ int32_t msstd_jr_map_op(int32_t op, void *slot, const void *t, int64_t ki, int64
   }
   if (v == NULL) {
     ms_map_insert(slot, k, NULL, a, NULL);
+    if (ms_unwinding()) {
+      msrt_unwinding_pause();
+      ms_shield_enter();
+      return -1;
+    }
     return 1;
   }
   if (ms_map_insert_if_absent(slot, k, v, a, b)) return 1;
+  const bool unwound = ms_unwinding();
+  if (unwound) {
+    msrt_unwinding_pause();
+    ms_shield_enter();
+  }
   ms_slot_drop(k, a);
   ms_slot_drop(v, b);
-  return 0;
+  return unwound ? -1 : 0;
 }
 uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *slot) {
   JsonHookCtx *ctx = writer;

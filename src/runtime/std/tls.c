@@ -32,6 +32,15 @@ static BIO *bio_of(const MsString *text) {
   return BIO_new_mem_buf(s.ptr, (int)s.len);
 }
 
+static bool store_add_cert(X509_STORE *store, X509 *cert) {
+  if (X509_STORE_add_cert(store, cert) == 1) return true;
+  if (ERR_GET_REASON(ERR_peek_last_error()) == X509_R_CERT_ALREADY_IN_HASH_TABLE) {
+    ERR_clear_error();
+    return true;
+  }
+  return false;
+}
+
 static bool add_pem_roots(SSL_CTX *ctx, const MsString *roots_pem) {
   X509_STORE *store = SSL_CTX_get_cert_store(ctx);
   BIO *bio = bio_of(roots_pem);
@@ -43,7 +52,7 @@ static bool add_pem_roots(SSL_CTX *ctx, const MsString *roots_pem) {
   bool ok = true;
   for (X509 *cert; ok && (cert = PEM_read_bio_X509(bio, NULL, NULL, NULL)) != NULL;) {
     count++;
-    if (X509_STORE_add_cert(store, cert) != 1) ok = false;
+    if (!store_add_cert(store, cert)) ok = false;
     X509_free(cert);
   }
   BIO_free(bio);
@@ -282,7 +291,7 @@ static bool load_roots(X509_STORE *store, const MsList *roots) {
   for (size_t i = 0; i < roots->len; i++) {
     X509 *anchor = parse_der(ms_bytes_span(&items[i]));
     if (anchor == NULL) return false;
-    const bool added = X509_STORE_add_cert(store, anchor) == 1;
+    const bool added = store_add_cert(store, anchor);
     X509_free(anchor);
     if (!added) return false;
   }

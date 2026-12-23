@@ -7,7 +7,7 @@ import (
 export BLOCK UInt := 512
 export NAME_FIELD UInt := 100
 export PREFIX_FIELD UInt := 155
-MAX_SPECIAL UInt := 1048576
+export MAX_SPECIAL UInt := 1048576
 export MAX_USTAR_SIZE UInt := 8589934592
 
 // The kind of entry a header's type byte names.
