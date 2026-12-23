@@ -911,6 +911,11 @@ bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal dr
        !mir_needs_drop(hl->cx->module, dty) || bb->term.kind != HT_GOTO || bb->term.target >= hfn->blocks.len)) {
     return false;
   }
+  const MirTyData *dd = dty != MIR_NONE ? mir_ty_data(hl->cx->module, dty) : NULL;
+  const bool boxed_opt = dd != NULL && dd->is_opt && mir_ty_opt_boxed(hl->cx->module, dd->elem);
+  if (boxed_opt && hl_place_mty(hl->cx, hl->subst, hfn, bb->stmts.ptr[si].rvalue.a.place, hl->receiver_mty) != dty) {
+    return false;
+  }
   for (size_t b2 = 0; b2 < hfn->blocks.len; b2++) {
     const HirBlockData *bb2 = &hfn->blocks.ptr[b2];
     if (bb2->term.kind == HT_CALL && bb2->term.dst < hfn->places.len && hfn->places.ptr[bb2->term.dst].root == droot) {
@@ -922,10 +927,26 @@ bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal dr
       if (!imm_borrow) {
         if (b2 != bi || s2 != si) return false;
       } else {
+        if (st2.rvalue.kind == HRV_CONST_INT || st2.rvalue.kind == HRV_CONST_BOOL ||
+            st2.rvalue.kind == HRV_CONST_VOID || st2.rvalue.kind == HRV_CONST_TEXT) {
+          continue;
+        }
+        if (st2.rvalue.kind == HRV_REF) {
+          const MsRef *ref = ms_facts_ref(hl->facts, st2.rvalue.ref_id);
+          if (ref != NULL && ref->kind == MS_REF_CASE && dd != NULL && dd->is_opt) continue;
+          const MsExpr *ce = ref != NULL && ref->kind == MS_REF_CONSTANT ? hl_const_expr(hl->cx, ref) : NULL;
+          if (ce != NULL && lower_constant_is_view(hl->cx, &hl->cx->program->modules.ptr[ref->decl.module].facts, ce)) {
+            continue;
+          }
+          return false;
+        }
         if (st2.rvalue.kind != HRV_USE || st2.rvalue.a.place >= hfn->places.len) return false;
+        if (boxed_opt && hl_place_mty(hl->cx, hl->subst, hfn, st2.rvalue.a.place, hl->receiver_mty) != dty) {
+          return false;
+        }
         const HirLocal sr = hfn->places.ptr[st2.rvalue.a.place].root;
         if (hl->borrowed_local[sr] != 1 || (hfn->locals.ptr[sr].flags & HIR_LF_VAR) != 0) return false;
-        if (sr >= hfn->nparams) {
+        if (sr >= hfn->nparams && (hl->non_owning_local == NULL || hl->non_owning_local[sr] == 0)) {
           for (size_t s3 = s2 + 1; s3 < bb2->stmts.len; s3++) {
             const HirStmt st3 = bb2->stmts.ptr[s3];
             if (st3.kind == HS_STORAGE_DEAD && st3.local == droot) break;

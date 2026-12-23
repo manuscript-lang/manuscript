@@ -25,6 +25,7 @@ typedef struct HirLowerCtx {
   MirVar *vars;
   MirTy *local_tys;
   uint8_t *borrowed_local;
+  uint8_t *non_owning_local;
   uint8_t *owned_written;
   uint8_t *c_view_local;
   uint32_t *res_closer;
@@ -157,6 +158,9 @@ MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty);
 void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *inst, const MirFunc *stub,
                             const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
                             MirTy *local_tys, uint8_t *needs_slot, uint8_t *borrowed_local);
+void hl_premark_borrowed(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
+                         const MirValue *slots, const MirTy *local_tys, const uint8_t *def_cnt,
+                         uint8_t *borrowed_local, uint8_t *non_owning_local);
 HirPlaceId hl_place_ret_src(const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid, bool *is_null_out);
 MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv);

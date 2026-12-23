@@ -463,3 +463,71 @@ void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags) {
   }
 }
 
+static bool hl_conv_is_non_allocating(const MsFacts *facts, MsNode node) {
+  if (node == 0) return true;
+  for (size_t i = 0; i < facts->conversions.len; i++) {
+    const MsConversion *c = &facts->conversions.ptr[i];
+    if (c->node != node) continue;
+    if (c->kind != MS_CONV_OPTIONAL_WRAP && c->kind != MS_CONV_NARROW && c->kind != MS_CONV_DEREF) return false;
+  }
+  return true;
+}
+
+void hl_premark_borrowed(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
+                         const MirValue *slots, const MirTy *local_tys, const uint8_t *def_cnt,
+                         uint8_t *borrowed_local, uint8_t *non_owning_local) {
+  const size_t nblocks = hfn->blocks.len, nlocals = hfn->locals.len;
+  for (bool again = true; again;) {
+    again = false;
+    for (size_t bi = 0; bi < nblocks; bi++) {
+      const HirBlockData *bb = &hfn->blocks.ptr[bi];
+      for (size_t si = 0; si < bb->stmts.len; si++) {
+        const HirStmt s = bb->stmts.ptr[si];
+        if (s.kind != HS_ASSIGN || s.dst >= hfn->places.len || hfn->places.ptr[s.dst].proj_len != 0) continue;
+        const HirLocal r = hfn->places.ptr[s.dst].root;
+        if (r >= nlocals || def_cnt[r] != 1 || borrowed_local[r] != 0 ||
+            (hfn->locals.ptr[r].flags & (HIR_LF_VAR | HIR_LF_DEFAULTED)) != 0) {
+          continue;
+        }
+        const MirTy dty = local_tys[r];
+        const MirTyData *dd = dty != MIR_NONE ? mir_ty_data(cx->module, dty) : NULL;
+        const bool boxed_opt = dd != NULL && dd->is_opt && mir_ty_opt_boxed(cx->module, dd->elem);
+        if (s.rvalue.kind == HRV_REF) {
+          const MsRef *ref = ms_facts_ref(facts, s.rvalue.ref_id);
+          if (ref != NULL && ref->kind == MS_REF_CONSTANT) {
+            const MsExpr *ce = hl_const_expr(cx, ref);
+            if (ce != NULL && lower_constant_is_view(cx, &cx->program->modules.ptr[ref->decl.module].facts, ce)) {
+              borrowed_local[r] = 1;
+              non_owning_local[r] = 1;
+              again = true;
+            }
+          } else if (ref != NULL && ref->kind == MS_REF_CASE && dd != NULL && dd->is_opt &&
+                     hl_conv_is_non_allocating(facts, s.ast)) {
+            borrowed_local[r] = 1;
+            non_owning_local[r] = 1;
+            again = true;
+          }
+          continue;
+        }
+        if (slots[r] != MIR_NONE) continue;
+        if ((s.rvalue.kind == HRV_CONST_INT || s.rvalue.kind == HRV_CONST_BOOL || s.rvalue.kind == HRV_CONST_VOID ||
+             s.rvalue.kind == HRV_CONST_TEXT) &&
+            !boxed_opt && hl_conv_is_non_allocating(facts, s.ast)) {
+          borrowed_local[r] = 1;
+          non_owning_local[r] = 1;
+          again = true;
+        } else if (s.rvalue.kind == HRV_USE && !s.rvalue.flag && s.rvalue.a.place < hfn->places.len &&
+                   hl_conv_is_non_allocating(facts, s.rvalue.a.ast) && hl_conv_is_non_allocating(facts, s.ast)) {
+          const HirLocal sr = hfn->places.ptr[s.rvalue.a.place].root;
+          if (borrowed_local[sr] != 1 || (hfn->locals.ptr[sr].flags & HIR_LF_VAR) != 0) continue;
+          if (sr >= hfn->nparams && non_owning_local[sr] == 0) continue;
+          if (boxed_opt && hl_place_mty(cx, subst, hfn, s.rvalue.a.place, recv_mty) != dty) continue;
+          borrowed_local[r] = 1;
+          non_owning_local[r] = non_owning_local[sr] == 1 ? 1 : 2;
+          again = true;
+        }
+      }
+    }
+  }
+}
+

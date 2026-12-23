@@ -546,26 +546,13 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     }
   }
   const MsFacts *fn_facts = &cx->program->modules.ptr[hfn->module].facts;
-  for (size_t bi = 0; bi < nblocks; bi++) {
-    const HirBlockData *bb = &hfn->blocks.ptr[bi];
-    for (size_t si = 0; si < bb->stmts.len; si++) {
-      const HirStmt s = bb->stmts.ptr[si];
-      if (s.kind != HS_ASSIGN || s.rvalue.kind != HRV_REF || s.dst >= hfn->places.len ||
-          hfn->places.ptr[s.dst].proj_len != 0) continue;
-      const HirLocal r = hfn->places.ptr[s.dst].root;
-      if (r >= nlocals || def_cnt[r] != 1 || borrowed_local[r] != 0 || (hfn->locals.ptr[r].flags & HIR_LF_VAR) != 0) continue;
-      const MsRef *ref = ms_facts_ref(fn_facts, s.rvalue.ref_id);
-      if (ref == NULL || ref->kind != MS_REF_CONSTANT) continue;
-      const MsExpr *ce = hl_const_expr(cx, ref);
-      if (ce != NULL && lower_constant_is_view(cx, &cx->program->modules.ptr[ref->decl.module].facts, ce)) {
-        borrowed_local[r] = 1;
-      }
-    }
-  }
+  uint8_t *non_owning_local = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, nlocals + 1);
+  hl_premark_borrowed(cx, fn_facts, subst, hfn, recv_mty, slots, local_tys, def_cnt, borrowed_local, non_owning_local);
   uint8_t *owned_written = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, nlocals + 1);
   HirLowerCtx hl = {.cx = cx, .facts = fn_facts, .subst = subst,
                     .hfn = hfn, .b = &b, .slots = slots, .vars = vars, .local_tys = local_tys,
-                    .borrowed_local = borrowed_local, .owned_written = owned_written, .c_view_local = c_view_local,
+                    .borrowed_local = borrowed_local, .non_owning_local = non_owning_local,
+                    .owned_written = owned_written, .c_view_local = c_view_local,
                     .res_closer = res_closer, .res_live = res_live, .res_field_mask = res_field_mask,
                     .res_field_plans = res_field_plans, .has_res_unwind = has_res_unwind,
                     .has_drop_unwind = has_drop_unwind, .mblocks = mblocks,
@@ -782,9 +769,10 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
           hl_clear_res_live(&hl, droot);
         } else if (s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0) {
           bool res_borrow = false;
-          if (rv.kind == HRV_USE && rv.a.place < hfn->places.len) {
+          if (rv.kind == HRV_USE && rv.a.place < hfn->places.len &&
+              owned_written[hfn->places.ptr[s.dst].root] == 0) {
             const HirPlace sp = hfn->places.ptr[rv.a.place];
-            if ((sp.proj_len == 0 && borrowed_local[sp.root] != 0) ||
+            if ((sp.proj_len == 0 && borrowed_local[sp.root] != 0 && non_owning_local[sp.root] != 1) ||
                 (sp.proj_len > 0 && sp.root < np && stub->params[sp.root + poff].mode != MM_MOVE &&
                  !(rv.a.mode == HIR_MOVE && (hfn->locals.ptr[sp.root].flags & HIR_LF_VAR) != 0))) {
               const MsTy raw = hfn->places.ptr[s.dst].ty;
@@ -795,7 +783,15 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
               }
             }
           }
-          if (!res_borrow && borrowed_local[hfn->places.ptr[s.dst].root] == 0) {
+          const MirTyData *dd = dty != MIR_NONE ? mir_ty_data(cx->module, dty) : NULL;
+          const MsRef *nv_ref = rv.kind == HRV_REF ? ms_facts_ref(hl.facts, rv.ref_id) : NULL;
+          const bool non_owning_use =
+              rv.kind == HRV_USE && rv.a.place < hfn->places.len && hfn->places.ptr[rv.a.place].proj_len == 0 &&
+              non_owning_local[hfn->places.ptr[rv.a.place].root] == 1;
+          const bool non_owning_rv =
+              non_owning_use || rv.kind == HRV_CONST_INT || rv.kind == HRV_CONST_BOOL || rv.kind == HRV_CONST_VOID ||
+              rv.kind == HRV_CONST_TEXT || (nv_ref != NULL && nv_ref->kind == MS_REF_CASE && dd != NULL && dd->is_opt);
+          if (!res_borrow && !non_owning_rv && borrowed_local[hfn->places.ptr[s.dst].root] == 0) {
             owned_written[hfn->places.ptr[s.dst].root] = 1;
           }
         }
