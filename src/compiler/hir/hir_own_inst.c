@@ -69,7 +69,10 @@ static bool op_moves_param_res(MsCheckProgram *prog, const HirFunc *root_fn, con
   const HirLocal src = bfrom[fn->places.ptr[op.place].root];
   if (src == HIR_NO_LOCAL) return false;
   const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[op.place].ty, vars, args, count);
-  if (pt == MS_TY_NONE || !ms_check_holds_resource(prog, pt)) return false;
+  if (pt == MS_TY_NONE || ms_ty_is(&prog->types, pt, MS_BUILTIN_Ref) || ms_check_look_record(prog, pt) ||
+      !ms_check_holds_resource(prog, pt)) {
+    return false;
+  }
   *at = pos;
   *who = root_fn->locals.ptr[src].name;
   return true;
@@ -77,7 +80,7 @@ static bool op_moves_param_res(MsCheckProgram *prog, const HirFunc *root_fn, con
 
 static uint64_t call_borrow_arg_mask(MsCheckProgram *prog, const MsCall *call, const HirFunc *fn, const HirTerm *t) {
   uint64_t cm = 0;
-  if (call == NULL || t->dst >= fn->places.len) return 0;
+  if (call == NULL || t->dst >= fn->places.len || hir_call_is_clone(prog, t->expr)) return 0;
   const MsTy dty = fn->places.ptr[t->dst].ty;
   if (call->constructor && ms_check_look_record(prog, dty)) {
     for (uint32_t k = 0; k < t->nargs && k < 63; k++) cm |= UINT64_C(1) << k;
@@ -176,11 +179,11 @@ static bool func_moves_bfrom(MsCheckProgram *prog, const HirProgram *hir, const 
       }
     }
     const HirTerm t = bb->term;
-    if (!bad && t.kind == HT_RETURN && !ret_borrowed && t.value.place < np) {
+    if (!bad && t.kind == HT_RETURN && !ret_borrowed && t.value.place < np && t.value.ast != 0) {
       const HirLocal src = bfrom[fn->places.ptr[t.value.place].root];
       if (src != HIR_NO_LOCAL) {
         const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[t.value.place].ty, vars, args, count);
-        if (pt != MS_TY_NONE && !ms_ty_is(&prog->types, pt, MS_BUILTIN_Ref) &&
+        if (pt != MS_TY_NONE && !ms_ty_is(&prog->types, pt, MS_BUILTIN_Ref) && !ms_check_look_record(prog, pt) &&
             (hir_ty_needs_drop(prog, pt) || ms_check_holds_resource(prog, pt))) {
           *at = t.pos;
           *who = root_fn->locals.ptr[src].name;
