@@ -648,12 +648,9 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
     const HirLocal root = hl->hfn->places.ptr[dst].root;
     if (hl->res_live[root] != MIR_NONE) mir_b_store(b, hl->res_live[root], mir_b_bconst(b, false));
   }
-  hl_call_void_rt(hl, "msrt_shield_enter");
   const MirFunc *cf = &cx->module->funcs.ptr[closer];
   if (cf->has_slot_result) {
-    const MirValue res = mir_b_call1(b, cf->slot_result, addr);
-    hl_call_void_rt(hl, "msrt_shield_exit");
-    hl_emit_unwind_check_dropping(hl, res);
+    const MirValue res = hl_emit_shielded_close_result(hl, cf->slot_result, addr);
     const MirTy rty = mir_b_ty(b, res);
     uint32_t ralt = 0;
     const bool is_temp = dst < hl->hfn->places.len &&
@@ -690,6 +687,7 @@ void hl_emit_resource_drop(HirLowerCtx *hl, HirPlaceId dst, HirLocal flag_local,
       hl_emit_unwind_check(hl);
     }
   } else {
+    hl_call_void_rt(hl, "msrt_shield_enter");
     (void)mir_b_call1(b, closer, addr);
     hl_call_void_rt(hl, "msrt_shield_exit");
     hl_emit_unwind_check(hl);

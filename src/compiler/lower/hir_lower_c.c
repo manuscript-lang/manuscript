@@ -319,15 +319,13 @@ static void hl_close_array_elem(HirLowerCtx *hl, MirValue ep, MirValue val, MirT
   const MirValue old = mir_b_load_or_take(hl->b, ep, aelem, owns);
   mir_b_store_or_put(hl->b, ep, val, owns);
   const MirValue slot = mir_b_slot_with(hl->b, aelem, old, owns);
-  hl_call_void_rt(hl, "msrt_shield_enter");
   const MirFunc *cf = &hl->cx->module->funcs.ptr[cl];
   if (cf->has_slot_result) {
-    const MirValue res = mir_b_call1(hl->b, cf->slot_result, slot);
-    hl_call_void_rt(hl, "msrt_shield_exit");
-    hl_emit_unwind_check_dropping(hl, res);
+    const MirValue res = hl_emit_shielded_close_result(hl, cf->slot_result, slot);
     lower_close_check(hl->b, res);
     hl_emit_unwind_check(hl);
   } else {
+    hl_call_void_rt(hl, "msrt_shield_enter");
     (void)mir_b_call1(hl->b, cl, slot);
     hl_call_void_rt(hl, "msrt_shield_exit");
     hl_emit_unwind_check(hl);
@@ -457,6 +455,20 @@ uint32_t hl_member_field_index(const Lower *cx, MirTy base_ty, MsName field_name
   return UINT32_MAX;
 }
 
+static void hl_emit_unwind_check_slot(HirLowerCtx *hl, MirValue slot, MirTy slot_ty, MirValue extra) {
+  if (hl->is_drop && !hl->stub->closer) return;
+  if (hl->cx->unwinding == MIR_NONE) {
+    hl->cx->unwinding =
+        mir_extern_get(hl->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+  }
+  const MirValue unw = mir_b_call_rt(hl->b, hl->cx->unwinding, NULL, 0);
+  const MirBlock ok_bb = lower_branch_fail(hl->b, unw, true, true);
+  if (extra != MIR_NONE && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, extra))) mir_b_drop(hl->b, extra);
+  if (mir_needs_drop(hl->cx->module, slot_ty)) mir_b_drop(hl->b, mir_b_load(hl->b, slot, slot_ty));
+  hl_emit_unwind_exit(hl);
+  mir_b_switch_to(hl->b, ok_bb);
+}
+
 MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy map_ty, bool unpack_pair) {
   MirValue map_v = hl_emit_empty_map(hl, map_ty);
   const MirTy lty = mir_b_ty(hl->b, entries_list);
@@ -486,19 +498,29 @@ MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy 
     MirValue v = mir_b_type_get(hl->b, entry, eid, 1, edef->fields[1].ty);
     const bool clone_k = af->params[1].mode == MM_MOVE && mir_needs_clone(hl->cx->module, edef->fields[0].ty);
     const bool clone_v = af->params[2].mode == MM_MOVE && mir_needs_clone(hl->cx->module, edef->fields[1].ty);
-    if (clone_k) k = hl_emit_clone(hl, k, edef->fields[0].ty);
+    if (clone_k) {
+      k = mir_b_clone(hl->b, k, edef->fields[0].ty);
+      if (mir_clone_can_unwind(hl->cx->module, edef->fields[0].ty)) {
+        hl_emit_unwind_check_slot(hl, slot, map_ty, MIR_NONE);
+      }
+    }
     if (clone_v) {
-      const MirValue kd = clone_k ? k : MIR_NONE;
-      v = hl_emit_clone_dropping(hl, v, edef->fields[1].ty, &kd, NULL, kd != MIR_NONE ? 1u : 0u);
+      v = mir_b_clone(hl->b, v, edef->fields[1].ty);
+      if (mir_clone_can_unwind(hl->cx->module, edef->fields[1].ty)) {
+        hl_emit_unwind_check_slot(hl, slot, map_ty, clone_k ? k : MIR_NONE);
+      }
     }
     const MirValue args[3] = {slot, k, v};
     (void)mir_b_call(hl->b, add_fn, args, 3);
   } else {
-    MirValue ev = af->params[1].mode == MM_MOVE && mir_needs_clone(hl->cx->module, ety) ? hl_emit_clone(hl, entry, ety)
-                                                                                        : entry;
+    MirValue ev = entry;
+    if (af->params[1].mode == MM_MOVE && mir_needs_clone(hl->cx->module, ety)) {
+      ev = mir_b_clone(hl->b, entry, ety);
+      if (mir_clone_can_unwind(hl->cx->module, ety)) hl_emit_unwind_check_slot(hl, slot, map_ty, MIR_NONE);
+    }
     (void)mir_b_call2(hl->b, add_fn, slot, ev);
   }
-  hl_emit_unwind_check(hl);
+  hl_emit_unwind_check_slot(hl, slot, map_ty, MIR_NONE);
   const MirValue next = mir_b_binop(hl->b, MOP_IAdd, idx, mir_b_iconst(hl->b, 1));
   mir_b_br(hl->b, head, &next, 1);
   mir_b_seal_block(hl->b, head);
@@ -527,21 +549,21 @@ bool lower_hir_default_body(Lower *cx, const LowerDefault *item) {
     const MsParams prev = decl != NULL && decl->kind == MS_D_TYPE && fi > 0
                               ? (MsParams){.ptr = decl->u.type.fields.ptr, .len = fi}
                               : (MsParams){0};
-    const HirFunc *hfn = NULL;
+    uint32_t nparams = 0;
     MirParam *mp = NULL;
     const uint32_t hslot = hl_build_default_thunk(cx, item->module, item->expr, prev, def, MS_TY_NONE, &item->subst,
-                                                  MIR_VOID, item->ty, MS_NAME_EMPTY, NULL, NULL, NULL, &hfn, &mp);
+                                                  MIR_VOID, item->ty, MS_NAME_EMPTY, NULL, NULL, NULL, &nparams, &mp);
     if (hslot == MIR_NONE) {
       (void)lower_install_built(cx, item->func, &b, false, MFK_NORMAL, ML_INTERNAL);
       return lower_fail(cx, "a field default could not be built");
     }
-    MirValue *cargs = hfn->nparams > 0 ? MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, hfn->nparams) : NULL;
+    MirValue *cargs = nparams > 0 ? MS_ARENA_NEW_ARRAY(&cx->module->arena, MirValue, nparams) : NULL;
     const uint32_t rec_id = item->record != MIR_NONE ? mir_ty_data(cx->module, item->record)->id : 0;
-    for (uint32_t k = 0; k < hfn->nparams; k++) {
+    for (uint32_t k = 0; k < nparams; k++) {
       const MirValue fp = mir_b_ptr_field(&b, params[1], rec_id, k);
       cargs[k] = mp[k].ty == MIR_PTR ? fp : mir_b_load(&b, fp, mp[k].ty);
     }
-    val = mir_b_call(&b, hslot, cargs, hfn->nparams);
+    val = mir_b_call(&b, hslot, cargs, nparams);
     if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
     const MirBlock ok_bb = lower_branch_fail(&b, mir_b_call_rt(&b, cx->unwinding, NULL, 0), true, true);
     mir_b_ret(&b, MIR_NONE);

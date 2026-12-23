@@ -202,15 +202,19 @@ static HirIterPlan hl_iter_plan(Lower *cx, const MsFacts *facts, const LowerSubs
 
 static MirValue hl_unwrap_iter_result(HirLowerCtx *hl, MirValue res, MirTy next_mty) {
   uint32_t ralt = 0;
-  if (!lower_result_def(hl->cx->module, mir_b_ty(hl->b, res), &ralt)) return res;
+  const MirTy rty = mir_b_ty(hl->b, res);
+  if (!lower_result_def(hl->cx->module, rty, &ralt)) return res;
   const MirBlock ok_bb = mir_b_new_block(hl->b), err_bb = mir_b_new_block(hl->b);
   mir_b_cond_seal(hl->b, mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, res), mir_b_iconst(hl->b, 0)), ok_bb, err_bb);
   mir_b_switch_to(hl->b, err_bb);
-  MirValue ret_err = mir_b_ty(hl->b, res) == hl->b->func.ret ? res : hl_convert_result_alt(hl, res, hl->b->func.ret, true);
+  MirValue ret_err = rty == hl->b->func.ret ? res : hl_convert_result_alt(hl, res, hl->b->func.ret, true);
+  hl_emit_cur_ssa_drops(hl);
+  hl_emit_live_cleanup(hl, false);
   mir_b_ret(hl->b, hl_emit_return_with_close_err(hl, ret_err, hl->b->func.ret));
   mir_b_switch_to(hl->b, ok_bb);
-  const MirValue opt_v = mir_b_alt_get(hl->b, res, ralt, 0, 0, next_mty);
-  mir_b_forget(hl->b, res);
+  const MirValue opt_v = mir_b_alt_take(hl->b, res, ralt, 0, 0, next_mty);
+  if (mir_needs_drop(hl->cx->module, rty)) mir_b_alt_release(hl->b, res, ralt, 0, 1u);
+  else mir_b_forget(hl->b, res);
   return opt_v;
 }
 
@@ -955,14 +959,12 @@ bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal dr
         if (!hl_conv_is_non_allocating(hl->facts, st2.rvalue.a.ast) || !hl_conv_is_non_allocating(hl->facts, st2.ast)) {
           return false;
         }
-        if (boxed_opt && hl_place_mty(hl->cx, hl->subst, hfn, st2.rvalue.a.place, hl->receiver_mty) != dty) {
+        if (boxed_opt && hl_place_mty(hl->cx, hl->subst, hfn, st2.rvalue.a.place, hl->receiver_mty) != dty)
           return false;
-        }
         const HirLocal sr = hfn->places.ptr[st2.rvalue.a.place].root;
         const bool sr_non_owning = hl->non_owning_local != NULL && hl->non_owning_local[sr] != 0;
-        if ((hl->borrowed_local[sr] != 1 && !sr_non_owning) || (hfn->locals.ptr[sr].flags & HIR_LF_VAR) != 0) {
+        if ((hl->borrowed_local[sr] != 1 && !sr_non_owning) || (hfn->locals.ptr[sr].flags & HIR_LF_VAR) != 0)
           return false;
-        }
         if (sr >= hfn->nparams && !sr_non_owning) {
           if (droot < sr) {
             for (HirLocal k = droot + 1; k < sr; k++) {
@@ -994,4 +996,3 @@ bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal dr
   }
   return false;
 }
-
