@@ -22,9 +22,10 @@ static void hl_drop_unlifted_args(MirBuilder *b, const MirValue *args, const Mir
 
 typedef struct HlUnliftCtx {
   const MirFunc *stub;
-  const MirFunc *callee; /* NULL for interface op (all params borrow) */
-  uint32_t arg_off;      /* 0 for fn_val, 1 for bound method (args[0] = cap0) */
-  MirValue cap_drop;     /* cloned cap0 to drop on unwind, or MIR_NONE */
+  const MirFunc *callee;      /* NULL for interface op (use msig) */
+  const MirMethodSig *msig;   /* non-NULL for interface op */
+  uint32_t arg_off;           /* 0 for fn_val, 1 for bound method (args[0] = cap0) */
+  MirValue cap_drop;          /* cloned cap0 to drop on unwind, or MIR_NONE */
   const MirValue *pvals;
   const MirValue *args;
   const MirValue *drop_flags;
@@ -37,7 +38,10 @@ static void hl_emit_unlift_unwind(Lower *cx, MirBuilder *b, const HlUnliftCtx *u
   hl_drop_unlifted_args(b, uc->args + uc->arg_off, uc->drop_flags, uc->cur);
   for (uint32_t k = 0; k < uc->cur; k++) {
     const MirParam *cp = uc->callee != NULL ? &uc->callee->params[k + uc->arg_off] : NULL;
-    if (cp != NULL && cp->mode == MM_MOVE && mir_needs_drop(cx->module, cp->ty)) {
+    const bool arg_moved = cp != NULL ? (cp->mode == MM_MOVE && mir_needs_drop(cx->module, cp->ty))
+                                      : (uc->msig != NULL && mir_owns(uc->msig->owned, k) &&
+                                         mir_needs_drop(cx->module, uc->msig->params[k]));
+    if (arg_moved) {
       mir_b_drop(b, uc->args[k + uc->arg_off]);
     } else if (uc->stub->params[k + 1].mode == MM_MOVE) {
       hl_release_moved_param(cx, b, uc->pvals[k + 1], uc->stub->params[k + 1].ty);
@@ -192,7 +196,7 @@ MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, 
       cf = &cx->module->funcs.ptr[callee];
       const MsParam *p = i < named->decl->u.fn.params.len ? named->decl->u.fn.params.ptr[i] : NULL;
       const MsParams prev = {.ptr = named->decl->u.fn.params.ptr, .len = i};
-      const HlUnliftCtx uc = {&stub, cf, 0, MIR_NONE, pvals, args, drop_flags, i};
+      const HlUnliftCtx uc = {&stub, cf, NULL, 0, MIR_NONE, pvals, args, drop_flags, i};
       args[i] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], cf->params[i].ty, (MirMode)cf->params[i].mode, named->module,
                                   prev, MS_TY_NONE, p != NULL ? p->def : NULL, args, &drop_flags[i], &uc);
     }
@@ -375,15 +379,18 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
     MirValue *args = d->nargs + 1 <= 17 ? stack_a : ms_alloc((d->nargs + 1u) * sizeof *args);
     MirValue *drop_flags = d->nargs <= 16 ? stack_df : ms_alloc((d->nargs + 1u) * sizeof *drop_flags);
     MirValue self_val = mutating ? mir_b_load(&b, cap0, iface_ty) : cap0;
+    MirValue cap_drop = MIR_NONE;
     if (!mutating && msig->consumes && mir_needs_drop(cx->module, iface_ty)) {
       self_val = mir_b_clone(&b, self_val, iface_ty);
+      cap_drop = self_val;
     }
     args[0] = self_val;
     for (uint32_t i = 0; i < d->nargs; i++) {
       uint32_t dmod = ref->decl.module;
       const MsExpr *def = hl_iface_op_default(cx, hl->facts, hl->subst, mem, ref, mid, i, &dmod);
-      const HlUnliftCtx uc = {&stub, NULL, 1, MIR_NONE, pvals, args, drop_flags, i};
-      args[i + 1] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], msig->params[i], MM_BORROW, dmod, (MsParams){0}, MS_TY_NONE,
+      const MirMode want_mode = mir_owns(msig->owned, i) ? MM_MOVE : MM_BORROW;
+      const HlUnliftCtx uc = {&stub, NULL, msig, 1, cap_drop, pvals, args, drop_flags, i};
+      args[i + 1] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], msig->params[i], want_mode, dmod, (MsParams){0}, MS_TY_NONE,
                                       def, args, &drop_flags[i], &uc);
     }
     if (msig->ret == MIR_PTR && stub.ret != MIR_PTR) {
@@ -422,7 +429,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
       cf = &cx->module->funcs.ptr[callee];
       const MsParam *p = i < entry->source->func.params.len ? entry->source->func.params.ptr[i] : NULL;
       const MsParams prev = {.ptr = entry->source->func.params.ptr, .len = i};
-      const HlUnliftCtx uc = {&stub, cf, 1, cap_drop, pvals, args, drop_flags, i};
+      const HlUnliftCtx uc = {&stub, cf, NULL, 1, cap_drop, pvals, args, drop_flags, i};
       args[i + 1] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], cf->params[i + 1].ty, (MirMode)cf->params[i + 1].mode,
                                       ref->decl.module, prev, entry->receiver, p != NULL ? p->def : NULL, args,
                                       &drop_flags[i], &uc);

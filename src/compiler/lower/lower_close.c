@@ -24,7 +24,9 @@ static bool supported(MsCheckProgram *p, MsTy ty, MsTyList *seen) {
   for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == ty) return true;
   ms_ty_list_push(seen, ty);
   const MsTy *args = ms_ty_args(&p->types, ty);
-  if (is_builtin_arity(p, ty, MS_BUILTIN_Nullable, 1) || is_builtin_arity(p, ty, MS_BUILTIN_List, 1)) return supported(p, args[0], seen);
+  if (is_builtin_arity(p, ty, MS_BUILTIN_Nullable, 1) || is_builtin_arity(p, ty, MS_BUILTIN_List, 1) ||
+      is_builtin_arity(p, ty, MS_BUILTIN_Array, 2))
+    return supported(p, args[0], seen);
   if (is_builtin_arity(p, ty, MS_BUILTIN_Map, 2)) return !ms_check_holds_resource(p, args[0]) && supported(p, args[1], seen);
   const MsDef *def = ms_check_def_of(p, ty);
   if (def != NULL && ms_ty_kind(&p->types, ty) == MS_TY_ALTERNATIVE) {
@@ -226,6 +228,36 @@ static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
   mir_b_ret(b, mir_b_unit(b));
 }
 
+static void emit_array(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
+  const uint32_t close = part_close(cx, elem);
+  const MirTy arr_ty = mir_b_ty(b, holder);
+  const MirTyData *ad = mir_ty_data(cx->module, arr_ty);
+  const MirTy elem_ty = ad->elem;
+  const int64_t count = (int64_t)ad->id;
+  const int64_t stride = (int64_t)lower_type_mem(cx->module, elem_ty).size;
+  if (count > 0 && (close != MIR_NONE || mir_needs_drop(cx->module, elem_ty))) {
+    const MirVar at = mir_b_declare_var(b, MIR_INT, MM_BORROW);
+    mir_b_def_var(b, at, mir_b_iconst(b, count));
+    const MirBlock header = mir_b_new_block(b), body = mir_b_new_block(b), exit = mir_b_new_block(b);
+    mir_b_jmp(b, header);
+    mir_b_switch_to(b, header);
+    mir_b_cond(b, mir_b_icmp(b, MCC_GT, mir_b_use_var(b, at), mir_b_iconst(b, 0)), body, exit);
+    mir_b_seal_block(b, exit);
+    mir_b_enter(b, body);
+    const MirValue idx = mir_b_binop(b, MOP_ISub, mir_b_use_var(b, at), mir_b_iconst(b, 1));
+    mir_b_def_var(b, at, idx);
+    const MirValue slot = mir_b_emit2(b, MOP_PtrAdd, holder, mir_b_binop(b, MOP_IMul, idx, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
+    const MirValue item = mir_b_take(b, slot, elem_ty);
+    if (close != MIR_NONE) lower_close_check(b, mir_b_call1(b, close, item));
+    else mir_b_drop(b, item);
+    mir_b_jmp(b, header);
+    mir_b_seal_block(b, header);
+    mir_b_switch_to(b, exit);
+  }
+  mir_b_free(b, holder);
+  mir_b_ret(b, mir_b_unit(b));
+}
+
 static uint32_t close_parts(Lower *cx, MsTy ty) {
   if (!lower_parts_supported(cx, ty)) return MIR_NONE;
   const MsName name = lower_fmt_name(cx, "close.parts.%u", (unsigned)ty);
@@ -243,6 +275,7 @@ static uint32_t close_parts(Lower *cx, MsTy ty) {
   const MsTyTable *types = &cx->program->types;
   if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Nullable, 1)) emit_optional(cx, &b, holder, ms_ty_args(types, ty)[0]);
   else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_List, 1)) emit_list(cx, &b, holder, ms_ty_args(types, ty)[0]);
+  else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Array, 2)) emit_array(cx, &b, holder, ms_ty_args(types, ty)[0]);
   else if (ms_ty_kind(types, ty) == MS_TY_ALTERNATIVE) emit_alt(cx, &b, holder, ty);
   else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Map, 2)) emit_map(cx, &b, holder, ms_ty_args(types, ty)[1]);
   else emit_record(cx, &b, holder, ty, mt);

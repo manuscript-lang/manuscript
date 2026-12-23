@@ -486,6 +486,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
     const HirBlockData *bb = &hfn->blocks.ptr[bi];
     for (size_t si = 0; si < bb->stmts.len; si++) {
       const HirStmt s = bb->stmts.ptr[si];
+      if (s.nunwind_drops > 0) fn_has_call = true;
       if (s.kind == HS_ASSIGN) {
         if (s.dst < hfn->places.len &&
             (hfn->places.ptr[s.dst].proj_len > 0 || (s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag))) {
@@ -515,6 +516,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
       }
     }
     const HirTerm t = bb->term;
+    if (t.nunwind_drops > 0) fn_has_call = true;
     mark_op_slot(hfn, facts, t.value, needs_slot, false);
     for (uint32_t j = 0; j < t.nargs; j++) mark_op_slot(hfn, facts, t.args[j], needs_slot, t.kind == HT_CALL);
     if (inst != NULL && inst->target.place && t.kind == HT_RETURN) {
