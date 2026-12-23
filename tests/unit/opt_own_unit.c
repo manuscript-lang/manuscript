@@ -659,6 +659,88 @@ static void test_lastuse_leafinline_unwind_and_mixed_merge(void) {
   mir_module_free(&m);
 }
 
+/* opt_bytetake must not rewrite MR_TAKES_DYING when an earlier non-fresh scalar call also takes a MIR_PTR slot. */
+static void test_bytetake_ptr_call_capture(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const MirTy p_stash[2] = {MIR_PTR, MIR_STR};
+  const uint32_t stash = mir_extern_get(&m, ms_span_of_text("stash_view_bool"), p_stash, 2, MIR_BOOL, false, MR_NONE);
+  const MirTy p_take[1] = {MIR_STR};
+  const uint32_t take = mir_extern_get(&m, ms_span_of_text("msrt_string_upper"), p_take, 1, MIR_STR, true, MR_TAKES_DYING);
+  const MirParam ps[1] = {{MIR_STR, MM_MOVE}};
+  MirBuilder b;
+  MirValue v;
+  mir_b_init(&b, &m, mir_name(&m, ms_span_of_text("bt_ptr_cap")), ps, 1, MIR_STR);
+  mir_b_params(&b, &v, 1);
+  const MirValue slot = mir_b_slot(&b, MIR_STR);
+  const MirValue sa[2] = {slot, v};
+  (void)mir_b_call_rt(&b, stash, sa, 2);
+  const MirValue out = mir_b_call_rt(&b, take, &v, 1);
+  mir_b_drop(&b, v);
+  mir_b_ret(&b, out);
+  uint32_t id = MIR_NONE;
+  CHECK(mir_b_finish(&b, &id));
+  CHECK(verifies(&m));
+
+  (void)opt_bytetake(&m);
+  CHECK(verifies(&m));
+  CHECK(has_ext_role(&m, &m.funcs.ptr[id], MR_TAKES_DYING));
+  CHECK(has_op(&m.funcs.ptr[id], MOP_Drop));
+  mir_module_free(&m);
+}
+
+/* cpe_alias_stable must keep clone(a) when stashed into a slot via a call and must validate chained clones against surviving roots. */
+static void test_alias_stable_slot_and_chained_clones(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t use = extern_use_str(&m);
+  const MirTy p_stash[2] = {MIR_PTR, MIR_STR};
+  const uint32_t stash = mir_extern_get(&m, ms_span_of_text("stash_view_void"), p_stash, 2, MIR_VOID, false, MR_NONE);
+
+  /* Case A: v = clone(a); stash(slot, v); drop(a); use(load(slot)); drop(v) */
+  const MirParam p1[1] = {{MIR_STR, MM_MOVE}};
+  MirBuilder b1;
+  MirValue a1;
+  mir_b_init(&b1, &m, mir_name(&m, ms_span_of_text("cpe_slot_stash")), p1, 1, MIR_VOID);
+  mir_b_params(&b1, &a1, 1);
+  const MirValue slot = mir_b_slot(&b1, MIR_STR);
+  const MirValue v1 = mir_b_clone(&b1, a1, MIR_STR);
+  const MirValue sa[2] = {slot, v1};
+  (void)mir_b_call_rt(&b1, stash, sa, 2);
+  (void)mir_b_call_rt(&b1, use, &a1, 1);
+  mir_b_drop(&b1, a1);
+  const MirValue lv = mir_b_load(&b1, slot, MIR_STR);
+  (void)mir_b_call_rt(&b1, use, &lv, 1);
+  mir_b_drop(&b1, v1);
+  mir_b_ret(&b1, MIR_NONE);
+  uint32_t id1 = MIR_NONE;
+  CHECK(mir_b_finish(&b1, &id1));
+
+  /* Case B: chained clones c1 = clone(a); c2 = clone(c1); use(a); drop(a); use(c2); drop(c1); drop(c2) */
+  MirBuilder b2;
+  MirValue a2;
+  mir_b_init(&b2, &m, mir_name(&m, ms_span_of_text("cpe_chained")), p1, 1, MIR_VOID);
+  mir_b_params(&b2, &a2, 1);
+  const MirValue c1 = mir_b_clone(&b2, a2, MIR_STR);
+  const MirValue c2 = mir_b_clone(&b2, c1, MIR_STR);
+  (void)mir_b_call_rt(&b2, use, &a2, 1);
+  mir_b_drop(&b2, a2);
+  (void)mir_b_call_rt(&b2, use, &c2, 1);
+  mir_b_drop(&b2, c1);
+  mir_b_drop(&b2, c2);
+  mir_b_ret(&b2, MIR_NONE);
+  uint32_t id2 = MIR_NONE;
+  CHECK(mir_b_finish(&b2, &id2));
+  CHECK(verifies(&m));
+
+  (void)opt_copyelim_func(&m, &m.funcs.ptr[id1]);
+  (void)opt_copyelim_func(&m, &m.funcs.ptr[id2]);
+  CHECK(verifies(&m));
+  CHECK(has_op(&m.funcs.ptr[id1], MOP_Clone));
+  CHECK(has_op(&m.funcs.ptr[id2], MOP_Clone));
+  mir_module_free(&m);
+}
+
 int main(void) {
   test_strfuse_skips_conditional_drop();
   test_strfuse_skips_live_view_alias();
@@ -671,5 +753,7 @@ int main(void) {
   test_sm_put_takes_guards();
   test_known_alt_drops_specializes_and_guards();
   test_lastuse_leafinline_unwind_and_mixed_merge();
+  test_bytetake_ptr_call_capture();
+  test_alias_stable_slot_and_chained_clones();
   return failures == 0 ? 0 : 1;
 }

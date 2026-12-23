@@ -579,9 +579,10 @@ bool hir_closure_mutates_local(const MsCheckProgram *prog, const HirProgram *hir
                              ms_ty_kind(&prog->types, call->callee_ty) == MS_TY_FUNCTION &&
                              ms_ty_result_ref(&prog->types, call->callee_ty);
         if (ret_ref) {
-          for (uint32_t k = 0; k < t.nargs && k < call->arg_count; k++) {
-            if (t.args[k].place < np && aliased[fn->places.ptr[t.args[k].place].root] &&
-                (call->args[k].flags & (MS_PARAM_HOLD | MS_PARAM_VAR)) != 0) {
+          for (uint32_t k = 0; k < t.nargs; k++) {
+            const uint32_t pi = hir_call_param_index(call, t.args[k], k);
+            if (t.args[k].place < np && aliased[fn->places.ptr[t.args[k].place].root] && pi < call->arg_count &&
+                (call->args[pi].flags & (MS_PARAM_HOLD | MS_PARAM_VAR)) != 0) {
               aliased[fn->places.ptr[t.dst].root] = 1;
               changed = true;
               break;
@@ -619,9 +620,10 @@ bool hir_closure_mutates_local(const MsCheckProgram *prog, const HirProgram *hir
     const HirTerm t = bb->term;
     if (!mutates && t.kind == HT_CALL) {
       const MsCall *call = ms_facts_call(facts, t.ast);
-      for (uint32_t k = 0; call != NULL && k < t.nargs && k < call->arg_count; k++) {
-        if (t.args[k].place < np && aliased[fn->places.ptr[t.args[k].place].root] &&
-            (call->args[k].flags & MS_PARAM_VAR) != 0) {
+      for (uint32_t k = 0; call != NULL && k < t.nargs; k++) {
+        const uint32_t pi = hir_call_param_index(call, t.args[k], k);
+        if (t.args[k].place < np && aliased[fn->places.ptr[t.args[k].place].root] && pi < call->arg_count &&
+            (call->args[pi].flags & MS_PARAM_VAR) != 0) {
           mutates = true;
           break;
         }

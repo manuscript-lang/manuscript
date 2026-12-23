@@ -10,6 +10,51 @@ bool hir_call_is_clone(const MsCheckProgram *prog, const MsExpr *expr) {
          ms_span_is_text(ms_names_span(prog->names, expr->u.call.callee->u.member.name), "clone");
 }
 
+void hir_check_fn_param_escape(MsCheckProgram *prog, const HirFunc *fn, HirLocal loc, MsPos pos, const char *how,
+                               const char *tail, bool *reported) {
+  if (loc >= fn->nparams || fn->locals.ptr[loc].ty == MS_TY_NONE ||
+      ms_ty_kind(&prog->types, fn->locals.ptr[loc].ty) != MS_TY_FUNCTION ||
+      (fn->locals.ptr[loc].flags & HIR_LF_MOVE) != 0 || reported[loc]) {
+    return;
+  }
+  reported[loc] = true;
+  hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "function parameter `%N` is %s; mark it `move %N`%s",
+              fn->locals.ptr[loc].name, how, fn->locals.ptr[loc].name, tail);
+}
+
+void hir_report_imm_borrow_at(MsCheckProgram *prog, const HirFunc *fn, HirLocal imm, MsPos pos, bool fallback_anon) {
+  const MsName nm = imm < fn->locals.len ? fn->locals.ptr[imm].name : MS_NAME_EMPTY;
+  if (imm != HIR_NO_LOCAL && nm != MS_NAME_EMPTY) {
+    const bool sh = imm < fn->locals.len && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[imm].ty), MS_BUILTIN_Shared);
+    hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE,
+                sh ? "cannot mutate through shared borrow `%N`; call `%N.edit()` first to modify a copy-on-write borrow"
+                   : "cannot mutate or bind `var` to immutable borrow `%N`; declare `%N` as `var` or pass `var`",
+                nm, nm);
+  } else if (fallback_anon) {
+    hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "cannot bind `var` to an immutable borrow; declare the owner as `var`");
+  }
+}
+
+void hir_check_move_of_borrowed_op(MsCheckProgram *prog, const HirFunc *fn, const uint8_t *flags, uint8_t borrowed_bit,
+                                   HirOperand op, MsPos pos, bool *reported) {
+  if (op.place == HIR_NO_PLACE || op.place >= fn->places.len) return;
+  const HirPlace pl = fn->places.ptr[op.place];
+  if (pl.root >= fn->locals.len || hir_is_copy_ty(prog, pl.ty) || hir_is_look_or_ref(prog, pl.ty) ||
+      (flags[pl.root] & borrowed_bit) == 0 ||
+      (pl.proj_len == 0 && ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, pl.ty)) == MS_TY_VARIABLE) ||
+      reported[pl.root]) {
+    return;
+  }
+  reported[pl.root] = true;
+  const MsName nm = fn->locals.ptr[pl.root].name;
+  if (nm != MS_NAME_EMPTY) {
+    hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE,
+                "cannot move borrowed value `%N` into a new owner; call `.clone()` to copy it, or mark the parameter `move`", nm);
+  } else {
+    hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "cannot move a borrowed value into a new owner; call `.clone()` to copy it");
+  }
+}
+
 bool hir_ref_is_mutating(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy recv_ty) {
   if (expr == NULL) return false;
   const MsRef *ref = ms_facts_ref(facts, expr->id);
@@ -83,7 +128,7 @@ static uint64_t call_borrow_arg_mask(MsCheckProgram *prog, const MsCall *call, c
   if (call == NULL || t->dst >= fn->places.len || hir_call_is_clone(prog, t->expr)) return 0;
   const MsTy dty = fn->places.ptr[t->dst].ty;
   if (call->constructor && ms_check_look_record(prog, dty)) {
-    for (uint32_t k = 0; k < t->nargs && k < 63; k++) cm |= UINT64_C(1) << k;
+    for (uint32_t k = 0; k < call->arg_count && k < 63; k++) cm |= UINT64_C(1) << k;
     return cm;
   }
   if (call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_METHOD) {
@@ -121,8 +166,9 @@ static bool func_moves_bfrom(MsCheckProgram *prog, const HirProgram *hir, const 
         const MsCall *call = ms_facts_call(facts, t.ast);
         const uint64_t cm = call_borrow_arg_mask(prog, call, fn, &t);
         const HirLocal dr = fn->places.ptr[t.dst].root;
-        for (uint32_t k = 0; cm != 0 && k < t.nargs && k < 63 && bfrom[dr] == HIR_NO_LOCAL; k++) {
-          if (((cm >> k) & 1u) != 0 && t.args[k].place < np) {
+        for (uint32_t k = 0; cm != 0 && k < t.nargs && bfrom[dr] == HIR_NO_LOCAL; k++) {
+          const uint32_t pi = hir_call_param_index(call, t.args[k], k);
+          if (pi < 63 && ((cm >> pi) & 1u) != 0 && t.args[k].place < np) {
             const HirLocal src = bfrom[fn->places.ptr[t.args[k].place].root];
             if (src != HIR_NO_LOCAL) { bfrom[dr] = src; chg = true; }
           }
@@ -195,8 +241,9 @@ static bool func_moves_bfrom(MsCheckProgram *prog, const HirProgram *hir, const 
       const bool own_ctor =
           call != NULL && call->constructor && (t.dst >= np || !ms_check_look_record(prog, fn->places.ptr[t.dst].ty));
       for (uint32_t k = 0; !bad && k < t.nargs; k++) {
+        const uint32_t pi = hir_call_param_index(call, t.args[k], k);
         const bool own_arg =
-            own_ctor || (call != NULL && k < call->arg_count && (call->args[k].flags & MS_PARAM_MOVE) != 0);
+            own_ctor || (call != NULL && pi < call->arg_count && (call->args[pi].flags & MS_PARAM_MOVE) != 0);
         bad = op_moves_param_res(prog, root_fn, fn, bfrom, t.args[k], own_arg, vars, args, count, t.pos, at, who);
       }
     }
@@ -344,7 +391,8 @@ void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, con
         hir_reportf(prog, fn->module, t.pos, MS_CHECK_TYPE, "closure owns a resource and cannot be cloned");
       } else if (call != NULL) {
         for (uint32_t k = 0; k < t.nargs; k++) {
-          if (call->constructor || (k < call->arg_count && (call->args[k].flags & MS_PARAM_MOVE) != 0)) {
+          const uint32_t pi = hir_call_param_index(call, t.args[k], k);
+          if (call->constructor || (pi < call->arg_count && (call->args[pi].flags & MS_PARAM_MOVE) != 0)) {
             (void)check_res_fn_copy(prog, fn, res_fn, t.args[k], t.pos);
           }
         }

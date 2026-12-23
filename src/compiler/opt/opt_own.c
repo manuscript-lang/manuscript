@@ -46,24 +46,20 @@ OptBorrows opt_borrows_of(MsArena *arena, const MirModule *m, const MirFunc *f) 
       for (uint32_t i = 0; i < blk->insts.len; i++) {
         const MirInst *inst = &blk->insts.ptr[i];
         if (inst->op == MOP_Store && inst->nargs >= 2) {
-          if (pass == 0) br.start[inst->args[1] + 1]++;
-          else br.list[fill[inst->args[1]]++] = inst->args[0];
+          if (pass == 0) br.start[inst->args[1] + 1]++; else br.list[fill[inst->args[1]]++] = inst->args[0];
           continue;
         }
-        if ((inst->res == MIR_NONE || mir_value_ty(f, inst->res) == MIR_VOID) &&
-            opt_ext_role(m, inst) == MR_VIEW_RESULT && inst->nargs >= 2) {
-          const MirValue out_slot = inst->args[inst->nargs - 1];
-          for (uint32_t k = 0; k + 1 < inst->nargs; k++) {
-            if (pass == 0) br.start[inst->args[k] + 1]++;
-            else br.list[fill[inst->args[k]]++] = out_slot;
+        if (mir_op_is_call(inst->op) && !(inst->imm.tag == MI_EXT && m->externs.ptr[inst->imm.a].fresh)) {
+          for (uint32_t p = 0; p < inst->nargs; p++) {
+            const MirTy pty = f->values.ptr[inst->args[p]];
+            if (pty != MIR_PTR && mir_ty_data(m, pty)->kind != MK_REF) continue;
+            for (uint32_t k = 0; k < inst->nargs; k++)
+              if (k != p) { if (pass == 0) br.start[inst->args[k] + 1]++; else br.list[fill[inst->args[k]]++] = inst->args[p]; }
           }
-          continue;
         }
         if (!opt_inst_borrows_inputs(m, f, inst)) continue;
-        for (uint32_t k = 0; k < inst->nargs; k++) {
-          if (pass == 0) br.start[inst->args[k] + 1]++;
-          else br.list[fill[inst->args[k]]++] = inst->res;
-        }
+        for (uint32_t k = 0; k < inst->nargs; k++)
+          if (pass == 0) br.start[inst->args[k] + 1]++; else br.list[fill[inst->args[k]]++] = inst->res;
       }
       for (uint32_t t = 0; t < mir_term_ntargets(&blk->term); t++) {
         const MirTarget *tg = mir_term_target_const(&blk->term, t);
@@ -266,18 +262,22 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
     mir_term_each_value(&f->blocks.ptr[b].term, cpe_clear_alias_cb, alias.to);
   }
   bool *seen = NULL, *held = NULL; MirBlock *queue = NULL; MirValue *stack = NULL; OptBorrows borrows = {0};
-  for (uint32_t v = 0; v < f->values.len; v++) {
-    const MirValue src = alias.to[v];
-    if (src == MIR_NONE || root[src] == CPE_PERM) continue;
-    if (seen == NULL) {
-      seen = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->blocks.len + 1);
-      queue = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, (size_t)f->blocks.len + 1);
-      borrows = opt_borrows_of(arena, m, f);
-      held = MS_ARENA_NEW_ARRAY(arena, bool, nv);
-      stack = MS_ARENA_NEW_ARRAY(arena, MirValue, nv + borrows.start[f->values.len + 1] + 1);
+  for (bool again = true; again;) {
+    again = false;
+    for (uint32_t v = 0; v < f->values.len; v++) {
+      if (alias.to[v] == MIR_NONE) continue;
+      const MirValue src = opt_subst_resolve(&alias, v);
+      if (root[src] == CPE_PERM) continue;
+      if (seen == NULL) {
+        seen = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)f->blocks.len + 1);
+        queue = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, (size_t)f->blocks.len + 1);
+        borrows = opt_borrows_of(arena, m, f);
+        held = MS_ARENA_NEW_ARRAY(arena, bool, nv);
+        stack = MS_ARENA_NEW_ARRAY(arena, MirValue, nv + borrows.start[f->values.len + 1] + 1);
+      }
+      opt_borrow_hold(&borrows, v, (uint32_t)f->values.len, held, stack);
+      if (cpe_drop_reaches_use(f, root[src], v, held, seen, queue)) { alias.to[v] = MIR_NONE; again = true; }
     }
-    opt_borrow_hold(&borrows, v, (uint32_t)f->values.len, held, stack);
-    if (cpe_drop_reaches_use(f, root[src], v, held, seen, queue)) alias.to[v] = MIR_NONE;
   }
   bool changed = false;
   for (uint32_t b = 0; b < f->blocks.len; b++) {
