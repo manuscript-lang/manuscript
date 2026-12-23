@@ -98,14 +98,14 @@ static void emit_record(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty, MirT
 
 static void emit_alt(Lower *cx, MirBuilder *b, MirValue holder, MsTy ty) {
   const uint32_t alt = mir_ty_data(cx->module, mir_b_ty(b, holder))->id;
-  const MirAltDef *mir_alt = &cx->module->alts.ptr[alt];
+  const MirAltDef mir_alt = cx->module->alts.ptr[alt];
   const MsDef *def = ms_check_def_of(cx->program, ty);
   const MirValue tag = mir_b_alt_tag(b, holder);
   const uint32_t ncases = (uint32_t)def->cases.len;
   for (uint32_t k = 0; k < ncases; k++) {
     const MirBlock yes = mir_b_new_block(b), no = mir_b_new_block(b);
     mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, k)), yes, no);
-    const MirCaseDef *mc = &mir_alt->cases[k];
+    const MirCaseDef *mc = &mir_alt.cases[k];
     Part parts[MAX_PARTS];
     uint32_t count = 0, mask = 0;
     const size_t nf = def->cases.ptr[k].fields.len;
@@ -536,14 +536,14 @@ static bool hl_collect_unwind_leaves(HirLowerCtx *hl, uint32_t idx, MsTy ct, Mir
   if (d == NULL) return true;
   const bool has_desc = hl_has_strict_desc_move(pfx, plen, moves, nmoves, idx);
   if (has_desc && d->kind == MK_TYPE) {
-    const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[d->id];
+    const MirTypeDef tdef = hl->cx->module->type_defs.ptr[d->id];
     const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
-    if (tdef->c_union || def == NULL || plen + 1u > HL_UNWIND_MAX_DEPTH) return false;
+    if (tdef.c_union || def == NULL || plen + 1u > HL_UNWIND_MAX_DEPTH) return false;
     if (ms_check_closeable(hl->cx->program, ct) && !(plen == 0 && hl->stub->closer && idx == 0)) return false;
-    for (uint32_t fi = 0; fi < tdef->nfields && fi < def->fields.len; fi++) {
+    for (uint32_t fi = 0; fi < tdef.nfields && fi < def->fields.len; fi++) {
       pfx[plen] = (HirProj){.kind = HP_FIELD, .idx = fi};
       const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->fields.ptr[fi].ty);
-      if (!hl_collect_unwind_leaves(hl, idx, fct, tdef->fields[fi].ty, pfx, (uint8_t)(plen + 1u), moves, nmoves, plan)) {
+      if (!hl_collect_unwind_leaves(hl, idx, fct, tdef.fields[fi].ty, pfx, (uint8_t)(plen + 1u), moves, nmoves, plan)) {
         return false;
       }
     }
@@ -563,17 +563,17 @@ static bool hl_collect_unwind_leaves(HirLowerCtx *hl, uint32_t idx, MsTy ct, Mir
       }
       return true;
     }
-    const MirAltDef *alt = &hl->cx->module->alts.ptr[d->id];
+    const MirAltDef alt = hl->cx->module->alts.ptr[d->id];
     const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
     if (def == NULL) return false;
-    for (uint32_t ci = 0; ci < alt->ncases && ci < def->cases.len; ci++) {
-      if (alt->cases[ci].nfields == 0) continue;
+    for (uint32_t ci = 0; ci < alt.ncases && ci < def->cases.len; ci++) {
+      if (alt.cases[ci].nfields == 0) continue;
       pfx[plen] = (HirProj){.kind = HP_CASE, .idx = ci};
       if (hl_has_strict_desc_move(pfx, (uint8_t)(plen + 1u), moves, nmoves, idx)) {
-        for (uint32_t fi = 0; fi < alt->cases[ci].nfields && fi < def->cases.ptr[ci].fields.len; fi++) {
+        for (uint32_t fi = 0; fi < alt.cases[ci].nfields && fi < def->cases.ptr[ci].fields.len; fi++) {
           pfx[plen + 1u] = (HirProj){.kind = HP_FIELD, .idx = fi};
           const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->cases.ptr[ci].fields.ptr[fi].ty);
-          if (!hl_collect_unwind_leaves(hl, idx, fct, alt->cases[ci].fields[fi].ty, pfx, (uint8_t)(plen + 2u), moves,
+          if (!hl_collect_unwind_leaves(hl, idx, fct, alt.cases[ci].fields[fi].ty, pfx, (uint8_t)(plen + 2u), moves,
                                         nmoves, plan)) {
             return false;
           }
@@ -766,17 +766,17 @@ static void hl_emit_unwind_node(HirLowerCtx *hl, uint32_t idx, const HlUnwindPla
   if (d == NULL) return;
   const bool cold = mir_b_func(hl->b)->blocks.ptr[hl->b->cur].cold;
   if (d->kind == MK_TYPE) {
-    const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[d->id];
+    const MirTypeDef tdef = hl->cx->module->type_defs.ptr[d->id];
     const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
     if (def == NULL) return;
-    for (uint32_t f = tdef->nfields; f > 0; f--) {
+    for (uint32_t f = tdef.nfields; f > 0; f--) {
       const uint32_t fi = f - 1u;
       if (fi >= def->fields.len) continue;
       pfx[plen] = (HirProj){.kind = HP_FIELD, .idx = fi};
       if (hl_plan_prefix_bits(plan, pfx, (uint8_t)(plen + 1u)) == 0) continue;
       const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->fields.ptr[fi].ty);
       const MirValue fp = mir_b_ptr_field(hl->b, addr, d->id, fi);
-      hl_emit_unwind_node(hl, idx, plan, fct, tdef->fields[fi].ty, fp, pfx, (uint8_t)(plen + 1u));
+      hl_emit_unwind_node(hl, idx, plan, fct, tdef.fields[fi].ty, fp, pfx, (uint8_t)(plen + 1u));
     }
     return;
   }
@@ -806,13 +806,13 @@ static void hl_emit_unwind_node(HirLowerCtx *hl, uint32_t idx, const HlUnwindPla
       mir_b_enter(hl->b, after_b);
       return;
     }
-    const MirAltDef *alt = &hl->cx->module->alts.ptr[d->id];
+    const MirAltDef alt = hl->cx->module->alts.ptr[d->id];
     const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
     if (def == NULL) return;
     const MirValue tag = mir_b_alt_tag(hl->b, v);
     const MirBlock done_b = mir_b_new_block(hl->b);
     if (cold) mir_b_func(hl->b)->blocks.ptr[done_b].cold = true;
-    for (uint32_t ci = 0; ci < alt->ncases && ci < def->cases.len; ci++) {
+    for (uint32_t ci = 0; ci < alt.ncases && ci < def->cases.len; ci++) {
       pfx[plen] = (HirProj){.kind = HP_CASE, .idx = ci};
       if (hl_plan_prefix_bits(plan, pfx, (uint8_t)(plen + 1u)) == 0) continue;
       const MirBlock case_b = mir_b_new_block(hl->b), next_b = mir_b_new_block(hl->b);
@@ -828,14 +828,14 @@ static void hl_emit_unwind_node(HirLowerCtx *hl, uint32_t idx, const HlUnwindPla
         mir_b_jmp(hl->b, skip);
         mir_b_enter(hl->b, skip);
       } else {
-        for (uint32_t f = alt->cases[ci].nfields; f > 0; f--) {
+        for (uint32_t f = alt.cases[ci].nfields; f > 0; f--) {
           const uint32_t fi = f - 1u;
           if (fi >= def->cases.ptr[ci].fields.len) continue;
           pfx[plen + 1u] = (HirProj){.kind = HP_FIELD, .idx = fi};
           if (hl_plan_prefix_bits(plan, pfx, (uint8_t)(plen + 2u)) == 0) continue;
           const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->cases.ptr[ci].fields.ptr[fi].ty);
           const MirValue fp = mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(d->id, ci, fi), MIR_PTR);
-          hl_emit_unwind_node(hl, idx, plan, fct, alt->cases[ci].fields[fi].ty, fp, pfx, (uint8_t)(plen + 2u));
+          hl_emit_unwind_node(hl, idx, plan, fct, alt.cases[ci].fields[fi].ty, fp, pfx, (uint8_t)(plen + 2u));
         }
         const int box_i = hl_plan_find_leaf(plan, pfx, (uint8_t)(plen + 1u), true, false);
         if (box_i >= 0) {

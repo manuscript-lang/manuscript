@@ -497,23 +497,23 @@ static MirValue hash_composite(Lower *cx, MirBuilder *b, MirValue value, MirTy t
     return lower_pick_end(b, &pick, mir_b_iconst(b, 0));
   }
   if (d->kind != MK_ALTERNATIVE) {
-    const MirTypeDef *def = &cx->module->type_defs.ptr[d->id];
+    const MirTypeDef def = cx->module->type_defs.ptr[d->id];
     MirValue h = mir_b_iconst(b, 0);
-    for (uint32_t f = 0; f < def->nfields; f++) {
-      h = combine_hash(cx, b, h, hash_value(cx, b, mir_b_type_get(b, value, d->id, f, def->fields[f].ty)));
+    for (uint32_t f = 0; f < def.nfields; f++) {
+      h = combine_hash(cx, b, h, hash_value(cx, b, mir_b_type_get(b, value, d->id, f, def.fields[f].ty)));
     }
     return h;
   }
-  const MirAltDef *alt = &cx->module->alts.ptr[d->id];
+  const MirAltDef alt = cx->module->alts.ptr[d->id];
   const MirValue tag = mir_b_alt_tag(b, value), start = hash_value(cx, b, tag);
   const MirBlock join = mir_b_new_block(b);
   const MirValue result = mir_b_add_block_param(b, join, MIR_INT, MM_BORROW);
-  for (uint32_t k = 0; k < alt->ncases; k++) {
+  for (uint32_t k = 0; k < alt.ncases; k++) {
     const MirBlock here = mir_b_new_block(b), next = mir_b_new_block(b);
     mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, k)), here, next);
     MirValue h = start;
-    for (uint32_t at = 0; at < alt->cases[k].nfields; at++) {
-      const MirTy fty = alt->cases[k].fields[at].ty;
+    for (uint32_t at = 0; at < alt.cases[k].nfields; at++) {
+      const MirTy fty = alt.cases[k].fields[at].ty;
       if (fty != MIR_VOID) h = combine_hash(cx, b, h, hash_value(cx, b, mir_b_alt_get(b, value, d->id, k, at, fty)));
     }
     mir_b_br(b, join, &h, 1);
@@ -542,25 +542,25 @@ static MirValue eq_composite(Lower *cx, MirBuilder *b, MirValue l, MirValue r, M
     return lower_pick_end(b, &same, lower_pick_end(b, &pres, mir_b_bconst(b, true)));
   }
   if (d->kind != MK_ALTERNATIVE) {
-    const MirTypeDef *def = &cx->module->type_defs.ptr[d->id];
+    const MirTypeDef def = cx->module->type_defs.ptr[d->id];
     MirValue all = mir_b_bconst(b, true);
-    for (uint32_t f = 0; f < def->nfields; f++) {
-      const MirValue feq = eq_value(cx, b, mir_b_type_get(b, l, d->id, f, def->fields[f].ty),
-                                    mir_b_type_get(b, r, d->id, f, def->fields[f].ty));
+    for (uint32_t f = 0; f < def.nfields; f++) {
+      const MirValue feq = eq_value(cx, b, mir_b_type_get(b, l, d->id, f, def.fields[f].ty),
+                                    mir_b_type_get(b, r, d->id, f, def.fields[f].ty));
       all = mir_b_emit2(b, MOP_And, all, feq, mir_imm_none(), MIR_BOOL);
     }
     return all;
   }
-  const MirAltDef *alt = &cx->module->alts.ptr[d->id];
+  const MirAltDef alt = cx->module->alts.ptr[d->id];
   const MirValue ltag = mir_b_alt_tag(b, l);
   const LowerPick same = lower_pick_begin(b, mir_b_icmp(b, MCC_NE, ltag, mir_b_alt_tag(b, r)), MIR_BOOL, MM_BORROW);
   lower_pick_else(b, &same, mir_b_bconst(b, false));
-  for (uint32_t k = 0; k < alt->ncases; k++) {
+  for (uint32_t k = 0; k < alt.ncases; k++) {
     const MirBlock here = mir_b_new_block(b), next = mir_b_new_block(b);
     mir_b_cond_enter(b, mir_b_icmp(b, MCC_EQ, ltag, mir_b_iconst(b, k)), here, next);
     MirValue all = mir_b_bconst(b, true);
-    for (uint32_t at = 0; at < alt->cases[k].nfields; at++) {
-      const MirTy fty = alt->cases[k].fields[at].ty;
+    for (uint32_t at = 0; at < alt.cases[k].nfields; at++) {
+      const MirTy fty = alt.cases[k].fields[at].ty;
       if (fty == MIR_VOID) continue;
       const MirValue feq = eq_value(cx, b, mir_b_alt_get(b, l, d->id, k, at, fty),
                                     mir_b_alt_get(b, r, d->id, k, at, fty));
@@ -714,9 +714,9 @@ static void walk_hooks(Lower *cx, MirTy ty) {
   if (data->kind == MK_TYPE) {
     cx->module->type_defs.ptr[id].text_fn1 = text_slot;
     cx->module->type_defs.ptr[id].json_fn1 = json_slot;
-    const MirTypeDef *def = &cx->module->type_defs.ptr[id];
-    walk_hook_fields(cx, def->fields, def->nfields);
-    if (def->shared_elem1 != 0) walk_hooks(cx, def->shared_elem1 - 1);
+    const MirTypeDef def = cx->module->type_defs.ptr[id];
+    walk_hook_fields(cx, def.fields, def.nfields);
+    if (def.shared_elem1 != 0) walk_hooks(cx, def.shared_elem1 - 1);
     return;
   }
   cx->module->alts.ptr[id].text_fn1 = text_slot;
@@ -725,9 +725,9 @@ static void walk_hooks(Lower *cx, MirTy ty) {
     const uint32_t tree_fn = mir_json_tree_ctor(cx->module, ty);
     cx->module->alts.ptr[id].tree_fn1 = tree_fn != MIR_NONE ? tree_fn + 1 : 0;
   }
-  for (uint32_t k = 0; k < cx->module->alts.ptr[id].ncases; k++) {
-    const MirCaseDef *def = &cx->module->alts.ptr[id].cases[k];
-    walk_hook_fields(cx, def->fields, def->nfields);
+  const MirAltDef alt = cx->module->alts.ptr[id];
+  for (uint32_t k = 0; k < alt.ncases; k++) {
+    walk_hook_fields(cx, alt.cases[k].fields, alt.cases[k].nfields);
   }
 }
 
