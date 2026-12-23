@@ -3,13 +3,25 @@
   "phase": "check",
   "oracle": "Manuscript 2026.12.0",
   "expected": {
-    "exit_code": 0,
+    "exit_code": 1,
     "format": 1,
-    "diagnostics": [],
+    "diagnostics": [
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Counter, found Tally (in argument 'counter' of use); a `var` interface parameter cannot mutate a concrete place of type Tally in place; declare the variable as Counter or pass a fresh value",
+        "position": {
+          "file": "concrete-place-to-var-interface-is-rejected.ms",
+          "line": 23,
+          "column": 9,
+          "offset": 452
+        }
+      }
+    ],
     "text": {
-      "exit_code": 0,
-      "stdout": "Checked concrete-place-to-var-interface-is-rejected.ms\n",
-      "stderr": ""
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/concrete-place-to-var-interface-is-rejected.ms:23:9: type: expected Counter, found Tally (in argument 'counter' of use); a `var` interface parameter cannot mutate a concrete place of type Tally in place; declare the variable as Counter or pass a fresh value\n    |\n 23 |     use(tally)\n    |         ^\n1 error; fix them and re-run\n"
     }
   }
 }

@@ -261,6 +261,36 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
   if (!is_null) attach_fix(body, expr, actual, expected);
 }
 
+static bool is_place_expr(const Body *body, const MsExpr *e) {
+  if (e == NULL || (e->kind != MS_E_NAME && e->kind != MS_E_MEMBER && e->kind != MS_E_INDEX)) return false;
+  const MsRef *ref = ms_facts_ref(body->facts, e->id);
+  return ref == NULL || ref->kind != MS_REF_CASE;
+}
+
+static bool var_assignable(const Body *body, const MsExpr *expr, MsTy actual, MsTy expected) {
+  const MsTyTable *t = &body->program->types;
+  expected = ms_ty_unref(t, expected);
+  if (actual == expected || ms_ty_is(t, actual, MS_BUILTIN_Never) || ms_ty_has_invalid(t, actual) ||
+      ms_ty_has_invalid(t, expected)) return true;
+  return !is_place_expr(body, expr) && interface_assignable(body, actual, expected);
+}
+
+void body_check_var_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, Context context) {
+  if (body->quiet || expected == MS_TY_NONE || actual == MS_TY_NONE || var_assignable(body, expr, actual, expected)) return;
+  if (!assignable(body, actual, expected)) { body_check_assignable(body, expr, actual, expected, context); return; }
+  const MsTyTable *t = &body->program->types;
+  const MsTy target = ms_ty_unref(t, expected);
+  MsStrBuild text = ms_strbuild_new();
+  ms_check_appendf(body->program, &text, "expected %T, found %T", target, actual);
+  body_context_append(body, context, &text);
+  if (interface_assignable(body, actual, target)) {
+    ms_check_appendf(body->program, &text, "; a `var` interface parameter cannot mutate a concrete place of type %T in place; declare the variable as %T or pass a fresh value", actual, target);
+  } else {
+    ms_check_appendf(body->program, &text, "; a `var` parameter requires an exact type match without implicit conversion");
+  }
+  ms_check_report(body->program, body->module, expr->pos, MS_CODE(3001, 1), ms_strbuild_finish(&text));
+}
+
 MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, Context context) {
   const MsTy actual = body_expr(body, expr, expected); const MsTyTable *t = &body->program->types;
   if (expr->kind == MS_E_LAMBDA && expected != MS_TY_NONE && actual != MS_TY_NONE) {
@@ -272,6 +302,12 @@ MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, Context context)
     }
   }
   body_check_assignable(body, expr, actual, expected, context);
+  return actual;
+}
+
+MsTy body_expect_var(Body *body, const MsExpr *expr, MsTy expected, Context context) {
+  const MsTy actual = body_expr(body, expr, expected);
+  body_check_var_assignable(body, expr, actual, expected, context);
   return actual;
 }
 
