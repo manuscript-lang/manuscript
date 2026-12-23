@@ -180,17 +180,7 @@ static void emit_lean_op(const MirModule *m, const MirFunc *f, const MirInst *in
       emit_byte_list(out, blob);
       ms_strbuild_append_byte(out, ')');
     } else if (mir_lit_view(in)) {
-      ms_strbuild_append_text(out, ".const (.constView [");
-      if ((size_t)in->imm.i < m->list_consts.len) {
-        const MirListConst *lc = &m->list_consts.ptr[in->imm.i];
-        const uint32_t cnt = mir_const_view_count(lc);
-        for (uint32_t k = 0; k < cnt && k + 1 < lc->words; k++) {
-          if (k > 0) ms_strbuild_append_text(out, ", ");
-          ms_strbuild_append_text(out, ".int .int ");
-          emit_int_lit(out, lc->recipe[k + 1]);
-        }
-      }
-      ms_strbuild_append_text(out, "])");
+      ms_verify_emit_const_view(m, (size_t)in->imm.i < m->list_consts.len ? &m->list_consts.ptr[in->imm.i] : NULL, out);
     } else if (in->imm.tag == MI_FLOAT) {
       const uint64_t bits = (uint64_t)in->imm.i;
       const bool is32 = mir_ty_data(m, mir_ty_unscoped(rty))->kind == MK_FLOAT32;
@@ -789,6 +779,14 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
           const uint32_t cfid = in->nargs >= 1 ? resolve_local_closure(defs, nvals, in->args[0], nf) : MIR_NONE;
           if (cfid != MIR_NONE) push_call_edge(&edge_arena, extra_edges, fi, cfid);
           else info[fi].has_indirect = true;
+        } else if (in->op == MOP_Clone && in->res != MIR_NONE && !mir_clone_is_pure(m, mir_value_ty(fn, in->res))) {
+          const MirTyData *cd = mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, in->res)));
+          if (cd != NULL && cd->kind == MK_TYPE && m->type_defs.ptr[cd->id].clone_fn1 != 0 &&
+              m->type_defs.ptr[cd->id].clone_fn1 - 1 < nf) {
+            push_call_edge(&edge_arena, extra_edges, fi, m->type_defs.ptr[cd->id].clone_fn1 - 1);
+          } else {
+            info[fi].has_fault_sites = true;
+          }
         } else if (mir_call_method(in)) {
           const uint32_t target =
               in->nargs >= 1 ? resolve_local_vtable(m, defs, nvals, in->args[0], in->imm.b) : MIR_NONE;

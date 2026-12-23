@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "held-default\nheld-default\nheld-live\nheld-live\nheld-live\nheld-live\nheld-default\nheld-live\nheld-lam\nheld-live\nheld-iface-def\nalpha-val\nalpha-val\nbeta-val\ntrue\n50\n",
+    "stderr": ""
+  }
+}

@@ -528,8 +528,10 @@ static bool is_c_module_wrapper(const Body *body, MsTy ty, MsTy *inner_out) {
 /* ---- C structs, unions and fixed-size arrays ---- */
 
 bool body_is_c_struct(const Body *body, MsTy ty) {
-  const MsDef *def = body_def(body, ty); uint32_t len = 0;
-  if (ms_ty_array(&body->program->types, ty, &len, NULL)) return len > 0;
+  const MsDef *def = body_def(body, ty); uint32_t len = 0; MsTy elem = MS_TY_NONE;
+  if (ms_ty_array(&body->program->types, ty, &len, &elem)) {
+    return len > 0 && (c_value(body, elem) || body_is_c_struct(body, elem));
+  }
   return def != NULL && ms_ty_kind(&body->program->types, ty) == MS_TY_TYPE && def->symbol != 0 &&
          ms_check_decl_is_c_struct(body->program->symbols.ptr[def->symbol].decl);
 }
@@ -548,7 +550,9 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
   if (ms_ty_array(t, ty, &len, &elem)) {
     uint32_t ea = 1; const uint32_t eb = c_size(body, elem, &ea, up);
     if (eb == 0) return 0;
-    *align = ea; return eb * len;
+    *align = ea;
+    const uint64_t total = (uint64_t)eb * (uint64_t)len;
+    return total > UINT32_MAX ? UINT32_MAX : (uint32_t)total;
   }
   const MsDef *def = body_def(body, ty);
   for (const Within *at = up; at != NULL; at = at->up) if (at->def == def) return 0;
@@ -560,9 +564,16 @@ static uint32_t c_size(const Body *body, MsTy ty, uint32_t *align, const Within 
   for (size_t i = 0; i < def->fields.len; i++) {
     uint32_t fa = 1; const uint32_t bytes = c_size(body, def->fields.ptr[i].ty, &fa, &here);
     if (bytes == 0) return 0;
+    if (!is_u) {
+      const uint64_t off = is_p ? (uint64_t)agg.size : ((uint64_t)agg.size + fa - 1) / fa * fa;
+      if (off + bytes > UINT32_MAX) { *align = fa > agg.align ? fa : agg.align; return UINT32_MAX; }
+    }
     (void)abi_c_field(&agg, bytes, fa);
   }
-  *align = agg.align; return abi_c_size(&agg);
+  const uint64_t sz = (is_p || agg.align <= 1) ? (uint64_t)agg.size
+                                               : ((uint64_t)agg.size + agg.align - 1) / agg.align * agg.align;
+  *align = agg.align;
+  return sz > UINT32_MAX ? UINT32_MAX : (uint32_t)sz;
 }
 
 static bool c_struct_holds(const Body *body, MsTy ty, const MsDef *target, const Within *up) {

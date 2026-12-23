@@ -236,6 +236,8 @@ static inline void hl_emit_conv_drops(HirLowerCtx *hl, const HlConvDrop *drops, 
     }
   }
 }
+void hl_emit_unwind_check_conv_drops(HirLowerCtx *hl, const HlConvDrop *drops, uint32_t n);
+MirValue hl_emit_clone_conv_drops(HirLowerCtx *hl, MirValue v, MirTy ty, const HlConvDrop *drops, uint32_t n);
 
 MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, uint32_t param_idx,
                              MirTy dst_ty, const MirValue *prev_args, const HlConvDrop *conv_drops,

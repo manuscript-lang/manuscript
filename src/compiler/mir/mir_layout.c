@@ -489,8 +489,11 @@ static void c_take(CRegs *regs, uint32_t ints, uint32_t floats) { regs->ints -= 
 static uint8_t int_part(uint32_t bytes) { return bytes <= 1 ? MIR_CPART_I8 : bytes <= 2 ? MIR_CPART_I16 : bytes <= 4 ? MIR_CPART_I32 : MIR_CPART_I64; }
 
 static void to_memory(const CStruct *s, MirCArg *arg) {
-  arg->pass = MIR_CPASS_PARTS; arg->memory = true; arg->nparts = 0;
-  for (uint32_t eight = 0; eight < (s->layout.size + 7) / 8; eight++) arg->parts[arg->nparts++] = (MirCPart){MIR_CPART_I64, eight * 8};
+  const uint32_t count = (s->layout.size + 7) / 8;
+  arg->memory = true; arg->nparts = 0;
+  if (count > MIR_C_MAX_PARTS) { arg->pass = MIR_CPASS_ADDRESS; return; }
+  arg->pass = MIR_CPASS_PARTS;
+  for (uint32_t eight = 0; eight < count; eight++) arg->parts[arg->nparts++] = (MirCPart){MIR_CPART_I64, eight * 8};
 }
 
 static void sysv(const CStruct *s, MirCArg *arg, CRegs *regs, bool result) {
@@ -503,6 +506,11 @@ static void sysv(const CStruct *s, MirCArg *arg, CRegs *regs, bool result) {
     }
   }
   const uint32_t count = (s->layout.size + 7) / 8; uint32_t ints = 0, floats = 0;
+  if (count > MIR_C_MAX_PARTS) {
+    if (result) { arg->pass = MIR_CPASS_SRET; c_take(regs, 1, 0); }
+    else to_memory(s, arg);
+    return;
+  }
   for (uint32_t eight = 0; eight < count; eight++) {
     bool integer = false; uint32_t end = 0;
     for (size_t at = 0; at < s->leaves.len; at++) {
@@ -539,6 +547,10 @@ static void aapcs64(const CStruct *s, MirCArg *arg, CRegs *regs, bool result, bo
     c_take(regs, 0, hfa_count); return;
   }
   const uint32_t count = (s->layout.size + 7) / 8;
+  if (count > MIR_C_MAX_PARTS) {
+    arg->pass = result ? MIR_CPASS_SRET : MIR_CPASS_ADDRESS;
+    return;
+  }
   for (uint32_t eight = 0; eight < count; eight++) arg->parts[arg->nparts++] = (MirCPart){MIR_CPART_I64, eight * 8};
   if (result) return;
   if (count > regs->ints) { regs->ints = 0; to_memory(s, arg); } else c_take(regs, count, 0);

@@ -224,7 +224,9 @@ uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool 
   const MirMethodSig *sig = &cx->module->ifaces.ptr[d->id].methods[index];
   const MsSpan iface = ms_names_span(&cx->module->names, cx->module->ifaces.ptr[d->id].name), op = ms_names_span(&cx->module->names, sig->name);
   MsStrBuild key = ms_strbuild_new();
-  ms_strbuild_printf(&key, "%.*s.%.*s.read", (int)iface.len, (const char *)iface.ptr, (int)op.len, (const char *)op.ptr);
+  ms_strbuild_printf(&key, "%.*s.%.*s.read.%u.%u.%u", (int)iface.len, (const char *)iface.ptr, (int)op.len,
+                     (const char *)op.ptr, (unsigned)iface_ty, (unsigned)ret, (unsigned)nullable);
+  for (uint32_t i = 0; i < nparams; i++) ms_strbuild_printf(&key, ".%u", (unsigned)params[i]);
   const MsName name = mir_name(cx->module, ms_strbuild_span(&key)), id = ms_names_intern(&cx->vtable_keys, ms_strbuild_span(&key));
   ms_strbuild_free(&key);
   if (id < cx->vtables.len) return cx->vtables.ptr[id];

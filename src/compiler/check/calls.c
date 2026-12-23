@@ -110,14 +110,17 @@ MsTy body_lifted_function(Body *body, const MsExpr *value, MsTy ty) {
   const MsTyTable *t = &body->program->types; uint32_t module = 0;
   const MsParams *ast = value->kind == MS_E_LAMBDA ? NULL : body_function_params(body, value, ty, &module);
   if (ast == NULL) return ty;
-  MsTyParamList params = {0}; bool lifted = false;
+  MsTyParamList params = {0}; bool lifted = false, lifted_hold = false;
   for (size_t i = 0; i < ms_ty_param_count(t, ty); i++) {
     MsTyParam p = ms_ty_params(t, ty)[i];
     const bool miss = i == 0 && ms_ty_kind(t, p.ty) == MS_TY_TYPE && ms_check_name_is(body->program, ms_ty_row(t, p.ty)->name, "Error") && is_ok_or_value(body, value);
-    if (miss || (i < ast->len && body_param_omittable(body, ast->ptr[i]))) { p.flags |= MS_PARAM_LIFTED; lifted = true; }
+    if (miss || (i < ast->len && body_param_omittable(body, ast->ptr[i]))) {
+      p.flags |= MS_PARAM_LIFTED; lifted = true;
+      if ((p.flags & MS_PARAM_HOLD) != 0) lifted_hold = true;
+    }
     ms_ty_param_list_push(&params, p);
   }
-  const MsTy res = lifted ? call_fn_ty(body, &params, ms_ty_result(t, ty), ms_ty_result_ref(t, ty)) : ty;
+  const MsTy res = lifted ? call_fn_ty(body, &params, ms_ty_result(t, ty), ms_ty_result_ref(t, ty) && !lifted_hold) : ty;
   ms_ty_param_list_free(&params);
   return res;
 }

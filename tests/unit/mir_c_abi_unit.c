@@ -272,6 +272,23 @@ int main(void) {
 
   check_union_abi(&m, &layouts);
 
+  /* Oversized C structs (> 32 bytes, > MIR_C_MAX_PARTS eightbytes) must not overflow parts[4]. */
+  {
+    const MirTy five_ints[] = {MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT};
+    const MirTy t_big40 = add_c_struct(&m, "Big40", five_ints, 5);
+    const MirTy params[] = {t_big40};
+    const MirExtern def = make_extern(&m, params, 1, t_big40);
+    MirCSig sysv_sig, arm_sig;
+    check_classify(&layouts, &def, MIR_CABI_SYSV, &sysv_sig);
+    check_classify(&layouts, &def, MIR_CABI_AAPCS64, &arm_sig);
+    CHECK(sysv_sig.ret.pass == MIR_CPASS_SRET && sysv_sig.ret.nparts == 0);
+    CHECK(sysv_sig.params[0].pass == MIR_CPASS_ADDRESS && sysv_sig.params[0].nparts == 0);
+    CHECK(arm_sig.ret.pass == MIR_CPASS_SRET && arm_sig.ret.nparts == 0);
+    CHECK(arm_sig.params[0].pass == MIR_CPASS_ADDRESS && arm_sig.params[0].nparts == 0);
+    mir_c_sig_free(&sysv_sig);
+    mir_c_sig_free(&arm_sig);
+  }
+
   mir_layouts_free(&layouts);
   mir_module_free(&m);
   return failures == 0 ? 0 : 1;

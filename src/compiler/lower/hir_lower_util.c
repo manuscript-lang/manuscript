@@ -180,10 +180,28 @@ void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v) {
 
 void hl_emit_unwind_check(HirLowerCtx *hl) { hl_emit_unwind_check_dropping_list(hl, NULL, NULL, 0); }
 
+void hl_emit_unwind_check_conv_drops(HirLowerCtx *hl, const HlConvDrop *drops, uint32_t n) {
+  if (hl->is_drop && !hl->stub->closer) return;
+  if (hl->cx->unwinding == MIR_NONE) {
+    hl->cx->unwinding = mir_extern_get(hl->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+  }
+  const MirValue unw = mir_b_call_rt(hl->b, hl->cx->unwinding, NULL, 0);
+  const MirBlock ok_bb = lower_branch_fail(hl->b, unw, true, true);
+  hl_emit_conv_drops(hl, drops, n);
+  hl_emit_unwind_exit(hl);
+  mir_b_switch_to(hl->b, ok_bb);
+}
+
 MirValue hl_emit_clone_dropping(HirLowerCtx *hl, MirValue v, MirTy ty, const MirValue *vals, const bool *drop,
                                 uint32_t count) {
   const MirValue c = mir_b_clone(hl->b, v, ty);
   if (mir_clone_can_unwind(hl->cx->module, ty)) hl_emit_unwind_check_dropping_list(hl, vals, drop, count);
+  return c;
+}
+
+MirValue hl_emit_clone_conv_drops(HirLowerCtx *hl, MirValue v, MirTy ty, const HlConvDrop *drops, uint32_t n) {
+  const MirValue c = mir_b_clone(hl->b, v, ty);
+  if (mir_clone_can_unwind(hl->cx->module, ty)) hl_emit_unwind_check_conv_drops(hl, drops, n);
   return c;
 }
 

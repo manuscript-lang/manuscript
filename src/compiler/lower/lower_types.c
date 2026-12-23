@@ -46,12 +46,14 @@ static MirTy lower_function(Lower *cx, MsTy ty) {
   const size_t count = ms_ty_param_count(table, ty);
   MirTy *tys = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirTy, count + 1);
   uint64_t owned = 0;
+  bool lifted_hold = false;
   for (size_t i = 0; i < count; i++) {
     const MsTyParam p = ms_ty_params(table, ty)[i];
     const bool by_addr = (p.flags & MS_PARAM_VAR) != 0 && i < 32;
     const MirTy held = by_addr ? MIR_PTR : lower_type(cx, NULL, p.ty);
     tys[i] = (p.flags & MS_PARAM_LIFTED) != 0 && !by_addr ? mir_ty_opt(cx->module, held) : held;
     if ((p.flags & MS_PARAM_MOVE) != 0 && i < 32) owned |= UINT64_C(1) << i;
+    if ((p.flags & (MS_PARAM_LIFTED | MS_PARAM_HOLD)) == (MS_PARAM_LIFTED | MS_PARAM_HOLD)) lifted_hold = true;
     if (by_addr) owned |= UINT64_C(1) << (MIR_FN_VAR_SHIFT + i);
   }
   const MsTy ret_ms = ms_ty_result(table, ty);
@@ -59,7 +61,7 @@ static MirTy lower_function(Lower *cx, MsTy ty) {
   const MirTyData *rk = mir_ty_data(cx->module, ret);
   const bool iface_view = rk->kind == MK_IFACE || (rk->is_opt && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE);
   const bool ret_borrowed =
-      ms_ty_result_ref(table, ty) &&
+      ms_ty_result_ref(table, ty) && !lifted_hold &&
       (mir_needs_clone(cx->module, ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms))) &&
       !iface_view;
   return mir_ty_fn(cx->module, tys, (uint32_t)count, ret, owned, ret_borrowed);
