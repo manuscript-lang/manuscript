@@ -508,9 +508,8 @@ static bool prm_spawn_deferred(MsPromise id, size_t row, MsPromiseCell *cell, ui
   return true;
 }
 
-static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_t deadline, bool guarded,
+static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_t deadline, bool force_spawn,
                                                 ptrdiff_t *after) {
-  (void)guarded;
   MsPromiseCell *const cell = promise_at(row);
   const uint16_t flags = meta_flags(cell_meta_relaxed(cell));
   if ((flags & FLAG_DEFERRED) == 0) return false;
@@ -520,7 +519,8 @@ static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_
   const int64_t inherited = ms_task_defer_deadline();
   const bool has_concurrent =
       ms_task_count() > 1 || ms_isolate_count() > 1 || ms_queue_length(ms_sched()->isolate) > (was_queued ? 1u : 0u);
-  const bool must_spawn = deadline != NO_TIME || inherited != NO_TIME || has_cancel || lim != NO_TIME || has_concurrent;
+  const bool must_spawn =
+      force_spawn || deadline != NO_TIME || inherited != NO_TIME || has_cancel || lim != NO_TIME || has_concurrent;
   if (was_queued && ms_workers_stress()) return false;
   if (must_spawn) {
     if (was_queued && !prm_claim_row(row, id)) return false;
@@ -543,14 +543,14 @@ static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_
   return true;
 }
 
-bool promise_run_deferred(MsPromise id, int64_t deadline, bool guarded) {
+bool promise_run_deferred(MsPromise id, int64_t deadline, bool force_spawn) {
   ptrdiff_t row = promise_row_of(id);
-  return row >= 0 && prm_run_row(id, (size_t)row, deadline, guarded, &row);
+  return row >= 0 && prm_run_row(id, (size_t)row, deadline, force_spawn, &row);
 }
 
 MS_ALWAYS_INLINE ptrdiff_t promise_run_row(MsPromise id, size_t row, int64_t deadline) {
   ptrdiff_t after = (ptrdiff_t)row;
-  (void)prm_run_row(id, row, deadline, true, &after);
+  (void)prm_run_row(id, row, deadline, false, &after);
   return after;
 }
 

@@ -178,6 +178,10 @@ void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const
     entry = ms_table_next_entry(m, &layout);
     ms_store64(entry, probe.hash);
     ms_slot_copy(kd, key, entry + layout.key_offset);
+    if (ms_unwinding()) {
+      ms_slot_drop(vd, initial);
+      return;
+    }
     ms_copy_slot(entry + layout.value_offset, initial, layout.value_size);
     ms_table_publish(m, probe.hash);
   } else {
@@ -197,7 +201,14 @@ void msrt_map_merge(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const 
   const uint8_t *ek = NULL, *ev = NULL;
   while (ms_map_next(other, kd, vd, &cursor, &ek, &ev)) {
     ms_slot_copy(kd, ek, key.ptr);
-    if (vd != NULL) ms_slot_copy(vd, ev, value.ptr);
+    if (ms_unwinding()) break;
+    if (vd != NULL) {
+      ms_slot_copy(vd, ev, value.ptr);
+      if (ms_unwinding()) {
+        ms_slot_drop(kd, key.ptr);
+        break;
+      }
+    }
     ms_map_insert(m, kd, vd, key.ptr, value.ptr);
     if (ms_unwinding()) break;
   }
@@ -215,9 +226,9 @@ const uint8_t *msrt_map_get_ptr(const MsMap *m, const MsTypeDesc *kd, const MsTy
 
 uint8_t msrt_map_get(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key, uint8_t *out) {
   const uint8_t *value = msrt_map_get_ptr(m, kd, vd, key);
-  if (value == NULL) return 0;
+  if (value == NULL || ms_unwinding()) return 0;
   ms_slot_copy(vd, value, out);
-  return 1;
+  return ms_unwinding() ? 0 : 1;
 }
 
 /* The live keys in insertion order, each a copy. */
@@ -230,7 +241,14 @@ static void collect_keys(const MsMap *m, const MsTypeDesc *kd, MsList *out) {
   MsList list = {.ptr = ms_alloc(m->len * kd->size), .len = 0, .cap = m->len};
   for (size_t i = 0; i < m->used; i++) {
     const uint8_t *entry = ms_table_entry(m, &layout, i);
-    if (ms_table_entry_is_live(entry)) ms_slot_copy(kd, entry + layout.key_offset, list.ptr + list.len++ * kd->size);
+    if (!ms_table_entry_is_live(entry)) continue;
+    ms_slot_copy(kd, entry + layout.key_offset, list.ptr + list.len * kd->size);
+    if (ms_unwinding()) {
+      ms_list_drop_desc(&list, kd);
+      *out = (MsList){0};
+      return;
+    }
+    list.len++;
   }
   *out = list;
 }
@@ -244,6 +262,7 @@ void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key) {
   uint8_t *const entry = ms_table_next_entry(m, &layout);
   ms_store64(entry, probe.hash);
   ms_slot_copy(kd, key, entry + layout.key_offset);
+  if (ms_unwinding()) return;
   ms_table_publish(m, probe.hash);
 }
 

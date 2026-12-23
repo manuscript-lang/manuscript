@@ -56,7 +56,9 @@ static bool (*map_unwinding)(void) = NULL;
 
 void ms_map_set_unwinding(bool (*unwinding)(void)) { map_unwinding = unwinding; }
 
-static inline bool is_unwinding(void) { return map_unwinding != NULL && map_unwinding(); }
+bool ms_map_is_unwinding(void) { return map_unwinding != NULL && map_unwinding(); }
+
+static inline bool is_unwinding(void) { return ms_map_is_unwinding(); }
 
 static inline MS_ALWAYS_INLINE MsMapProbe probe_inline(const MsMap *map, const MsTypeDesc *key,
                                                        const MsMapLayout *layout, const uint8_t *key_slot) {
@@ -312,7 +314,30 @@ void ms_map_clone(const MsMap *source, const MsTypeDesc *key, const MsTypeDesc *
     const uint8_t *from = ms_table_entry(source, &layout, from_number++);
     uint8_t *to = ms_table_entry(out, &layout, number);
     ms_slot_copy(key, from + layout.key_offset, to + layout.key_offset);
-    if (value != NULL) ms_slot_copy(value, from + layout.value_offset, to + layout.value_offset);
+    if (is_unwinding()) {
+      for (size_t prev = number; prev > 0; prev--) {
+        uint8_t *pe = ms_table_entry(out, &layout, prev - 1);
+        ms_slot_drop(key, pe + layout.key_offset);
+        if (value != NULL) ms_slot_drop(value, pe + layout.value_offset);
+      }
+      ms_table_free(out);
+      *out = (MsMap){0};
+      return;
+    }
+    if (value != NULL) {
+      ms_slot_copy(value, from + layout.value_offset, to + layout.value_offset);
+      if (is_unwinding()) {
+        ms_slot_drop(key, to + layout.key_offset);
+        for (size_t prev = number; prev > 0; prev--) {
+          uint8_t *pe = ms_table_entry(out, &layout, prev - 1);
+          ms_slot_drop(key, pe + layout.key_offset);
+          ms_slot_drop(value, pe + layout.value_offset);
+        }
+        ms_table_free(out);
+        *out = (MsMap){0};
+        return;
+      }
+    }
   }
 }
 

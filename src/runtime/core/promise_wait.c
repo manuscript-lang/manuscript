@@ -340,8 +340,9 @@ static inline MS_ALWAYS_INLINE int64_t pwait_wait_cell(MsPromise id, int64_t tim
   MsPromiseCell *cell = promise_cell_any(id, &m);
   if (cell == NULL) return MS_PROMISE_CLOSED;
   const int64_t asked = timeout_ns >= 0 ? promise_deadline_after(timeout_ns) : NO_TIME;
+  const int64_t waiter_deadline = pwait_earliest(asked, ms_task_defer_deadline());
   const int64_t lim0 = atomic_load_explicit(&cell->limit, memory_order_acquire);
-  int64_t deadline = pwait_earliest(asked, pwait_earliest(lim0, ms_task_defer_deadline()));
+  int64_t deadline = pwait_earliest(waiter_deadline, lim0);
   const bool foreign = promise_is_foreign(id);
   if (!foreign) {
     const ptrdiff_t after_run = promise_run_row(id, promise_new_row(id), deadline);
@@ -370,15 +371,20 @@ static inline MS_ALWAYS_INLINE int64_t pwait_wait_cell(MsPromise id, int64_t tim
       return done;
     }
     if (woke == MS_WAIT_TIMEOUT) {
+      const int64_t now = ms_sched_now();
       const int64_t limit = atomic_load_explicit(&cell->limit, memory_order_acquire);
-      if (limit != NO_TIME && limit <= ms_sched_now()) {
-        if (!foreign) {
-          promise_timer_fire((uint64_t)id, limit);
-        } else {
-          (void)cell_update_flags(cell, promise_id_gen(id), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
-          promise_stop(id, false);
+      const bool promise_limit_fired = (limit != NO_TIME && limit <= now) || ((meta_flags(m) & FLAG_TIMED_OUT) != 0);
+      const bool waiter_expired = waiter_deadline != NO_TIME && waiter_deadline <= now;
+      if (promise_limit_fired && !waiter_expired) {
+        if (limit != NO_TIME && limit <= now) {
+          if (!foreign) {
+            promise_timer_fire((uint64_t)id, limit);
+          } else {
+            (void)cell_update_flags(cell, promise_id_gen(id), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
+            promise_stop(id, false);
+          }
         }
-        deadline = asked;
+        deadline = waiter_deadline;
         continue;
       }
       if (asked == NO_TIME) (void)cell_update_flags(cell, promise_id_gen(id), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
@@ -433,7 +439,7 @@ bool ms_promise_run_inline(MsPromise id) {
   MsPromiseCell *const cell = promise_cell_any(id, &m);
   if (cell == NULL || meta_state(m) != STATE_PENDING || (meta_flags(m) & FLAG_DEFERRED) == 0) return false;
   if (promise_is_foreign(id)) return promise_run_foreign_deferred(id, cell, m);
-  return promise_run_deferred(id, NO_TIME, true);
+  return promise_run_deferred(id, NO_TIME, false);
 }
 
 /* ---- waiting for any ---- */
@@ -481,14 +487,15 @@ static bool pwait_any_foreign(const MsPromise *ids, size_t count) {
 
 int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_ns) {
   const bool mixed = pwait_any_foreign(ids, count);
+  const bool racing = count > 1;
   int64_t deadline = timeout_ns >= 0 ? promise_deadline_after(timeout_ns) : NO_TIME;
   deadline = pwait_earliest(deadline, ms_task_defer_deadline());
   ptrdiff_t done = pwait_first_done(ids, count);
   if (done < 0) {
     for (size_t at = 0; at < count && done < 0; at++) {
       const bool ran = mixed ? (promise_is_foreign(ids[at]) ? ms_promise_run_inline(ids[at])
-                                                            : promise_run_deferred(ids[at], deadline, false))
-                             : (!pwait_is_queued(ids[at]) && promise_run_deferred(ids[at], deadline, false));
+                                                            : promise_run_deferred(ids[at], deadline, racing))
+                             : (!pwait_is_queued(ids[at]) && promise_run_deferred(ids[at], deadline, racing));
       if (ran) done = pwait_first_done(ids, count);
     }
     if (done < 0) done = pwait_first_done(ids, count);
