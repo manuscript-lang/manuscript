@@ -362,6 +362,30 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     local_tys[i] = hl_local_mty(cx, subst, &hfn->locals.ptr[i], recv_mty);
     if (local_tys[i] == MIR_NONE && i < np && i + poff < stub->nparams) local_tys[i] = stub->params[i + poff].ty;
   }
+  uint32_t view_ret_alt = 0;
+  const bool ret_view_res =
+      lower_result_def(cx->module, stub->ret, &view_ret_alt) && mir_owns(cx->module->alts.ptr[view_ret_alt].borrowed, 0);
+  if (ret_view_res) {
+    const MirAltDef *va = &cx->module->alts.ptr[view_ret_alt];
+    for (size_t bi = 0; bi < nblocks; bi++) {
+      const HirTerm ct = hfn->blocks.ptr[bi].term;
+      if (ct.kind != HT_CALL || ct.dst >= hfn->places.len || hfn->places.ptr[ct.dst].proj_len != 0 ||
+          ct.target >= nblocks) continue;
+      const HirLocal d = hfn->places.ptr[ct.dst].root;
+      if ((hfn->locals.ptr[d].flags & HIR_LF_TEMP) == 0 || local_tys[d] == stub->ret) continue;
+      const MsCall *cc = ms_facts_call(facts, ct.ast);
+      if (cc == NULL || cc->callee.kind != MS_REF_CASE) continue;
+      uint32_t dalt = 0;
+      if (!lower_result_def(cx->module, local_tys[d], &dalt)) continue;
+      const MirAltDef *da = &cx->module->alts.ptr[dalt];
+      if (da->cases[0].nfields != va->cases[0].nfields ||
+          (da->cases[0].nfields == 1 && da->cases[0].fields[0].ty != va->cases[0].fields[0].ty) ||
+          da->cases[1].nfields != va->cases[1].nfields ||
+          (da->cases[1].nfields == 1 && da->cases[1].fields[0].ty != va->cases[1].fields[0].ty)) continue;
+      const HirTerm rt = hfn->blocks.ptr[ct.target].term;
+      if (rt.kind == HT_RETURN && rt.value.place == ct.dst) local_tys[d] = stub->ret;
+    }
+  }
   uint8_t *borrowed_local = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, nlocals + 1);
   hl_resolve_iter_locals(cx, &scratch, inst, stub, facts, subst, hfn, recv_mty, local_tys, needs_slot, borrowed_local);
   MirValue *opt_params = is_closure && np > 0 ? MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirValue, np) : NULL;
@@ -549,7 +573,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
                     .close_err_slot = close_err_slot, .ret_alt_id = ret_alt_id, .err_ty = err_ty,
                     .opt_err_ty = opt_err_ty, .stub = stub, .poff = poff, .is_drop = is_drop, .unwind_bb = MIR_NONE,
                     .scratch = &scratch, .single_def_ok = single_def_ok, .single_def_val = single_def_val,
-                    .unwind_pad_head = unwind_pad_head};
+                    .unwind_pad_head = unwind_pad_head, .def_drop_flags = def_drop_flags};
   if (has_res_unwind || has_drop_unwind) hl_res_field_mask_init(&hl);
   uint8_t *mir_reachable = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, nblocks + 1);
   mblocks[rpo[0]] = b.cur; mir_reachable[0] = 1;
@@ -850,6 +874,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
                                   (hfn->places.ptr[t.value.place].proj_len > 0 ||
                                    borrowed_local[hfn->places.ptr[t.value.place].root] != 0);
         const bool ret_owned = !stub->ret_borrowed &&
+                               !(ret_view_res && val_borrowed) &&
                                !(stub->ret_view && val_borrowed && lower_is_iface_or_opt(cx->module, stub->ret));
         const MirValue raw_rv = hl_load_operand(&hl, t.value, ret_owned, NULL);
         MirValue rv = hl_coerce_ref(&hl, hl_apply_conv(&hl, t.value.ast, raw_rv, ret_owned), stub->ret, ret_owned);

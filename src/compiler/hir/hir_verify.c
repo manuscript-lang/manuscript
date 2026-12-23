@@ -711,6 +711,8 @@ bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, co
   if (ms_facts_use(facts, expr->id) == MS_USE_MOVE) return false;
   const MsCall *c = ms_facts_call(facts, expr->id);
   if (c == NULL || c->callee_ty == MS_TY_NONE) return false;
+  if (c->callee.kind != MS_REF_FUNCTION && c->callee.kind != MS_REF_METHOD &&
+      c->callee.kind != MS_REF_OPERATION && c->callee.kind != MS_REF_NATIVE) return false;
   bool is_ref = ms_ty_result_ref(&prog->types, c->callee_ty);
   if (!is_ref && c->callee.kind == MS_REF_OPERATION) {
     const MsFunc *cf = hir_find_func((MsCheckProgram *)(uintptr_t)prog, &c->callee);

@@ -548,7 +548,7 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
       const MsExpr *el = expr->u.list.ptr[i];
       HirPlaceId p = hb_place_of_expr(b, el);
       if (i < last_mut) p = hb_snapshot_mutable(b, p, el);
-      ops[i] = hb_op(p, el->id);
+      ops[i] = (HirOperand){.place = p, .mode = ms_facts_conversion_of(b->facts, el->id, MS_CONV_REF) != NULL ? HIR_BORROW : HIR_COPY, .ast = el->id};
     }
     return hb_assign_temp(b, (HirRvalue){.kind = HRV_MAKE_LIST, .ty = ty, .args = ops, .nargs = n}, ty, expr->pos, expr->id);
   }
@@ -559,9 +559,9 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
       const MsExpr *ke = expr->u.map.ptr[i].key, *ve = expr->u.map.ptr[i].value;
       const HirPlaceId kp = hir_expr_may_mutate(b->facts, ve) ? hb_snapshot_mutable(b, hb_place_of_expr(b, ke), ke) : hb_place_of_expr(b, ke);
       HirOperand kop = hb_op(kp, ke->id), vop = hb_op(hb_place_of_expr(b, ve), ve->id);
-      kop.mode = HIR_MOVE; vop.mode = HIR_MOVE;
+      kop.mode = ms_facts_conversion_of(b->facts, ke->id, MS_CONV_REF) != NULL ? HIR_BORROW : HIR_MOVE; vop.mode = ms_facts_conversion_of(b->facts, ve->id, MS_CONV_REF) != NULL ? HIR_BORROW : HIR_MOVE;
       hb_assign(b, mp, (HirRvalue){.kind = HRV_MAKE_MAP, .flag = true, .ty = ty, .a = kop, .b = vop}, ke->pos, expr->id);
-      hb_kill_temps_since(b, t0, ke->pos, expr->id);
+      if (kop.mode == HIR_MOVE && vop.mode == HIR_MOVE) hb_kill_temps_since(b, t0, ke->pos, expr->id);
     }
     return mp;
   }
