@@ -291,8 +291,15 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
     const MsRef mref = body_method_ref(&found.ptr[0], receiver); body_set_ref(body, expr->id, mref);
     if ((ms_ty_is(t, receiver, MS_BUILTIN_Ptr) || ms_ty_is(t, receiver, MS_BUILTIN_ConstPtr) || ms_ty_is(t, receiver, MS_BUILTIN_CFn)) && mref.kind == MS_REF_NATIVE && !body->quiet) body_report_c_value(body, expr->pos, ms_check_span(body->program, expr->u.member.name));
     const MsExpr *root = expr->u.member.left; const MsLocal *home = root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
-    if (found.ptr[0].entry != NULL && !body->quiet && found.ptr[0].entry->source->mutating && home == NULL) {
+    const MsMethodEntry *e = found.ptr[0].entry;
+    if (e != NULL && !body->quiet && e->source != NULL && e->source->mutating && home == NULL) {
       report_ownership(body, expr->pos, "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure");
+    }
+    const MsTy res = ty != MS_TY_NONE && ms_ty_kind(t, ty) == MS_TY_FUNCTION ? ms_ty_result(t, ty) : MS_TY_NONE;
+    if (e != NULL && !body->quiet && e->source != NULL && res != MS_TY_NONE &&
+        ((e->source->consuming && ms_check_holds_resource(body->program, receiver) && !ms_check_property(body->program, receiver, MS_PROPERTY_CLONABLE)) ||
+         (e->source->holding && ms_check_holds_resource(body->program, res) && !ms_check_property(body->program, res, MS_PROPERTY_CLONABLE)))) {
+      body_reportf(body, expr->pos, MS_CHECK_TYPE, "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly");
     }
     if (home != NULL && takes_element_mutator(t, ty, receiver)) report_ownership(body, expr->pos, "this method takes a callback that can change the receiver's elements, so it cannot be used as a value; call it, or write a closure");
   } else body_report_unknown_member(body, expr, receiver);

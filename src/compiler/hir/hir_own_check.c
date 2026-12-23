@@ -512,9 +512,9 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                                       ms_ty_arg_count(&prog->types, dty) == 1 &&
                                       ms_ty_ref_is_itself(&prog->types, ms_ty_args(&prog->types, dty)[0]);
             if (is_look_or_ref(prog, dty) || list_ref_res || pk != HIR_PLACE_NONE || ref_res_ty) {
-              for (uint32_t k = 0; k < call->arg_count && k < 63; k++) {
-                if ((call->args[k].flags & MS_PARAM_HOLD) != 0) cm |= HIR_RESULT_BORROWED | (UINT64_C(1) << k);
-              }
+              for (uint32_t k = 0; k < call->arg_count && k < 63; k++) if ((call->args[k].flags & MS_PARAM_HOLD) != 0) cm |= HIR_RESULT_BORROWED | (UINT64_C(1) << k);
+              const bool fb = is_look_or_ref(prog, dty) && (cm & HIR_RESULT_BORROWED) == 0;
+              for (uint32_t k = 0; fb && k < t.nargs && k < 63; k++) if (t.args[k].place < np && os_has(&st, fn->places.ptr[t.args[k].place].root, OS_CARRIES)) cm |= HIR_RESULT_BORROWED | (UINT64_C(1) << k);
             }
             const bool ret_place = pk != HIR_PLACE_NONE || ref_res_ty || (cm & HIR_RESULT_BORROWED) != 0;
             bool owned_take = false;

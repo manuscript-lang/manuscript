@@ -109,11 +109,15 @@ void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, EmitTransfer t
     if (transfer == EMIT_LOAD && cx->param_reads != NULL && cx->param_reads[value] != NULL && !cx->param_reads[value][leaf]) continue;
     EmitAddr address = emit_address(cx, base, shape->offsets[leaf]);
     const MirLeaf kind = shape->leaves.ptr[leaf];
+    const bool prev_unaligned = cx->unaligned;
+    const uint32_t lsize = mir_leaf_size(kind);
+    if (shape->align == 1 || (lsize > 1 && (shape->offsets[leaf] % lsize) != 0)) cx->unaligned = true;
     if (transfer == EMIT_LOAD) emit_load_leaf(cx, kind, value, leaf, address);
     else if (transfer == EMIT_STORE_ZERO)
       ms_strbuild_printf(cx->out, "  store %s zeroinitializer, ptr %s%s%s\n", emit_leaf_kind(kind)->mem, address.text,
                          leaf_align_text(cx, kind), tbaa_text(cx));
     else emit_store_leaf(cx, kind, value, leaf, address);
+    cx->unaligned = prev_unaligned;
   }
 }
 

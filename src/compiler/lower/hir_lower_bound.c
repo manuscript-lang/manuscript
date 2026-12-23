@@ -6,7 +6,10 @@
 static MirValue hl_clone_borrowed_ret(Lower *cx, MirBuilder *b, MirValue res, bool callee_borrowed,
                                       const MirFunc *stub) {
   if (res != MIR_NONE && callee_borrowed && !stub->ret_borrowed && mir_needs_drop(cx->module, stub->ret)) {
-    return mir_b_clone(b, res, stub->ret);
+    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+    const LowerPick pk = lower_pick_begin(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), stub->ret, MM_MOVE);
+    lower_pick_else(b, &pk, res);
+    return lower_pick_end(b, &pk, mir_b_clone(b, res, stub->ret));
   }
   return res;
 }

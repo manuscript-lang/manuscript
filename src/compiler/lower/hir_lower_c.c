@@ -250,7 +250,7 @@ void hl_emit_c_fn(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSymbo
   } else if (ms_span_is_text(nm, "const_ptr_at") || ms_span_is_text(nm, "ptr_at")) {
     const MirValue base = hl_eval_op(hl, hl_call_arg_op(t, call, 0), MIR_NONE, false);
     const MirValue idx = hl_as_int(hl, hl_eval_op(hl, hl_call_arg_op(t, call, 1), MIR_NONE, false));
-    const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, lower_type(hl->cx, hl->subst, call->type_args[0])).size;
+    const int64_t stride = (int64_t)lower_c_mem(hl->cx->module, lower_type(hl->cx, hl->subst, call->type_args[0])).size;
     res = hl_strided_ptr(hl->b, base, idx, stride);
   } else if (ms_span_is_text(nm, "pointer_to")) {
     res = hl_var_arg_addr(hl, hl_call_arg_op(t, call, 0).place);
@@ -324,8 +324,8 @@ bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
                                   mir_b_iconst(hl->b, (int64_t)alen), mir_imm_none(), MIR_INT);
   hl_emit_fault_site(hl, ok);
   MirValue val = hl_eval_op(hl, t->args[2], aelem, true);
-  if (mir_ty_data(hl->cx->module, rty)->kind == MK_ARRAY &&
-      (t->args[0].place >= hl->hfn->places.len || !hl_place_is_c_view(hl, t->args[0].place))) {
+  const bool is_c_view = t->args[0].place < hl->hfn->places.len && hl_place_is_c_view(hl, t->args[0].place);
+  if (mir_ty_data(hl->cx->module, rty)->kind == MK_ARRAY && !is_c_view) {
     MirValue arr = hl_deref_val(hl, hl_load_operand(hl, t->args[0], false, NULL), NULL);
     mir_b_array_set(hl->b, arr, ok, val, aelem);
     return true;
@@ -337,10 +337,15 @@ bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
     base = base != MIR_NONE ? mir_b_load(hl->b, base, addr_ty)
                             : mir_b_use_var(hl->b, hl->vars[hl->hfn->places.ptr[t->args[0].place].root]);
   }
-  const MirValue ep = hl_strided_ptr(hl->b, base, ok, (int64_t)lower_c_mem(hl->cx->module, aelem).size);
+  const int64_t stride = (int64_t)(is_c_view || mir_is_c_struct(hl->cx->module, aelem)
+                                       ? lower_c_mem(hl->cx->module, aelem).size
+                                       : lower_type_mem(hl->cx->module, aelem).size);
+  const MirValue ep = hl_strided_ptr(hl->b, base, ok, stride);
   if (mir_needs_drop(hl->cx->module, aelem)) {
     mir_b_drop(hl->b, mir_b_load(hl->b, ep, aelem));
     mir_b_put(hl->b, ep, val);
+  } else if (is_c_view || mir_is_c_struct(hl->cx->module, aelem)) {
+    hl_c_store_val(hl, ep, val, aelem);
   } else {
     mir_b_store(hl->b, ep, val);
   }
