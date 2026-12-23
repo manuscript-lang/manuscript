@@ -1,0 +1,126 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Int?, found Int (in argument 'p' of clear_opt); a `var` parameter requires an exact type match without implicit conversion",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 48,
+          "column": 15,
+          "offset": 771
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Int?, found Int (in argument 'p' of clear_opt); a `var` parameter requires an exact type match without implicit conversion",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 49,
+          "column": 15,
+          "offset": 785
+        }
+      },
+      {
+        "code": "MS3080",
+        "phase": "type",
+        "message": "cannot infer type argument T for clear_generic; write clear_generic[T](...) with an explicit type for T; call arguments and the expected result must determine every type parameter",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 50,
+          "column": 5,
+          "offset": 790
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Int?, found Int (in argument 'p' of clear_generic); a `var` parameter requires an exact type match without implicit conversion",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 51,
+          "column": 24,
+          "offset": 827
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Int?, found Int (in argument 'a' of pair_widen); a `var` parameter requires an exact type match without implicit conversion",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 54,
+          "column": 16,
+          "offset": 861
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Int, found Int? (in argument 'b' of pair_widen)",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 54,
+          "column": 19,
+          "offset": 864
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Counter, found Tally (in argument 'c' of bump_iface); a `var` interface parameter cannot mutate a concrete place of type Tally in place; declare the variable as Counter or pass a fresh value",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 57,
+          "column": 16,
+          "offset": 907
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Counter, found Tally (in argument 'c' of bump_iface); a `var` interface parameter cannot mutate a concrete place of type Tally in place; declare the variable as Counter or pass a fresh value",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 60,
+          "column": 23,
+          "offset": 971
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Counter, found Tally (in argument 'c' of bump_iface); a `var` interface parameter cannot mutate a concrete place of type Tally in place; declare the variable as Counter or pass a fresh value",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 63,
+          "column": 16,
+          "offset": 1014
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected fn(var &Int) Void, found fn(Int) Void (in argument 'f' of swap_cb); a `var` parameter requires an exact type match without implicit conversion",
+        "position": {
+          "file": "var-param-invariance.ms",
+          "line": 69,
+          "column": 13,
+          "offset": 1158
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/var-param-invariance.ms:48:15: type: expected Int?, found Int (in argument 'p' of clear_opt); a `var` parameter requires an exact type match without implicit conversion\n    |\n 48 |     clear_opt(x)\n    |               ^\n<DIR>/var-param-invariance.ms:49:15: type: expected Int?, found Int (in argument 'p' of clear_opt); a `var` parameter requires an exact type match without implicit conversion\n    |\n 49 |     clear_opt(42)\n    |               ^\n<DIR>/var-param-invariance.ms:50:5: type: cannot infer type argument T for clear_generic; write clear_generic[T](...) with an explicit type for T; call arguments and the expected result must determine every type parameter\n    |\n 50 |     clear_generic(x)\n    |     ^\n<DIR>/var-param-invariance.ms:51:24: type: expected Int?, found Int (in argument 'p' of clear_generic); a `var` parameter requires an exact type match without implicit conversion\n    |\n 51 |     clear_generic[Int](x)\n    |                        ^\n<DIR>/var-param-invariance.ms:54:16: type: expected Int?, found Int (in argument 'a' of pair_widen); a `var` parameter requires an exact type match without implicit conversion\n    |\n 54 |     pair_widen(x, opt)\n    |                ^\n<DIR>/var-param-invariance.ms:54:19: type: expected Int, found Int? (in argument 'b' of pair_widen)\n    |\n 54 |     pair_widen(x, opt)\n    |                   ^\n<DIR>/var-param-invariance.ms:57:16: type: expected Counter, found Tally (in argument 'c' of bump_iface); a `var` interface parameter cannot mutate a concrete place of type Tally in place; declare the variable as Counter or pass a fresh value\n    |\n 57 |     bump_iface(tally)\n    |                ^\n<DIR>/var-param-invariance.ms:60:23: type: expected Counter, found Tally (in argument 'c' of bump_iface); a `var` interface parameter cannot mutate a concrete place of type Tally in place; declare the variable as Counter or pass a fresh value\n    |\n 60 |     bump_iface(holder.t)\n    |                       ^\n<DIR>/var-param-invariance.ms:63:16: type: expected Counter, found Tally (in argument 'c' of bump_iface); a `var` interface parameter cannot mutate a concrete place of type Tally in place; declare the variable as Counter or pass a fresh value\n    |\n 63 |     bump_iface(items[0])\n    |                ^\n<DIR>/var-param-invariance.ms:69:13: type: expected fn(var &Int) Void, found fn(Int) Void (in argument 'f' of swap_cb); a `var` parameter requires an exact type match without implicit conversion\n    |\n 69 |     swap_cb(cb)\n    |             ^\n10 errors; fix them and re-run\n"
+    }
+  }
+}

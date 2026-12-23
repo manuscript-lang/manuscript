@@ -335,10 +335,25 @@ static bool unify_commit(const MsTyTable *t, MsTy pat, MsTy act, const MsTy *var
   return ok;
 }
 
-static bool unify_argument(const MsTyTable *t, MsTy pat, MsTy act, const MsTy *vars, size_t n, MsTy *bound) {
+static bool unify_argument(const MsTyTable *t, MsTy pat, MsTy act, const MsTy *vars, size_t n, MsTy *bound, bool is_var) {
   if (unify_commit(t, pat, act, vars, n, bound)) return true;
+  if (is_var) return false;
   const MsTy inner = ms_ty_unwrap_nullable(t, pat);
   return inner != MS_TY_NONE && unify_commit(t, inner, act, vars, n, bound);
+}
+
+static bool ty_mentions_var(const MsTyTable *t, MsTy ty, MsTy var) {
+  if (!ms_ty_has_variable(t, ty)) return false;
+  if (ty == var) return true;
+  for (size_t i = 0; i < ms_ty_arg_count(t, ty); i++) if (ty_mentions_var(t, ms_ty_args(t, ty)[i], var)) return true;
+  for (size_t i = 0; i < ms_ty_param_count(t, ty); i++) if (ty_mentions_var(t, ms_ty_params(t, ty)[i].ty, var)) return true;
+  return ms_ty_kind(t, ty) == MS_TY_FUNCTION && ty_mentions_var(t, ms_ty_result(t, ty), var);
+}
+
+static bool var_param_mentions(const MsTyTable *t, MsTy callee, size_t nparams, MsTy var) {
+  for (size_t i = 0; i < nparams; i++)
+    if ((ms_ty_params(t, callee)[i].flags & MS_PARAM_VAR) != 0 && ty_mentions_var(t, ms_ty_params(t, callee)[i].ty, var)) return true;
+  return false;
 }
 
 static bool instantiate(MsCheckProgram *program, MsTy callee, const MsTy *vars, size_t nvars, MsSpan name, const MsTy *expl, size_t nexpl, const MsTy *arg_tys, size_t nargs, const size_t *order, MsTy expected_res, MsInstance *out) {
@@ -354,10 +369,13 @@ static bool instantiate(MsCheckProgram *program, MsTy callee, const MsTy *vars, 
   for (size_t i = 0; i < nexpl; i++) bound[i] = ms_ty_is_invalid(t, expl[i]) ? MS_TY_NONE : expl[i];
   const size_t nparams = ms_ty_param_count(t, callee);
   for (size_t pos = 0; pos < nargs && pos < nparams && nvars > 0; pos++) {
-    const size_t idx = order != NULL ? order[pos] : pos; const MsTy pat = ms_ty_params(t, callee)[idx].ty, act = arg_tys[idx];
-    if (act == MS_TY_NONE || ms_ty_is_invalid(t, act) || !ms_ty_has_variable(t, pat) || unify_argument(t, pat, act, vars, nvars, bound)) continue;
+    const size_t idx = order != NULL ? order[pos] : pos;
+    const MsTyParam *pp = &ms_ty_params(t, callee)[idx];
+    const MsTy pat = pp->ty, act = arg_tys[idx];
+    const bool is_var = (pp->flags & MS_PARAM_VAR) != 0;
+    if (act == MS_TY_NONE || ms_ty_is_invalid(t, act) || !ms_ty_has_variable(t, pat) || unify_argument(t, pat, act, vars, nvars, bound, is_var)) continue;
     for (size_t at = 0; at < nvars; at++) fresh[at] = MS_TY_NONE;
-    bool alone = unify_argument(t, pat, act, vars, nvars, fresh);
+    bool alone = unify_argument(t, pat, act, vars, nvars, fresh, is_var);
     if (!alone && ms_ty_kind(t, act) == MS_TY_FUNCTION && ms_ty_has_invalid(t, act)) {
       for (size_t at = 0; at < nvars; at++) fresh[at] = MS_TY_NONE;
       alone = !ms_check_unify_ext(t, pat, act, vars, nvars, fresh, true);
@@ -378,7 +396,7 @@ static bool instantiate(MsCheckProgram *program, MsTy callee, const MsTy *vars, 
     for (size_t part = 0; ms_ty_row(t, result)->id == ms_ty_row(t, expected_res)->id && parts == ms_ty_arg_count(t, expected_res) && part < parts; part++) {
       const MsTy pat = ms_ty_args(t, result)[part], wanted = ms_ty_args(t, expected_res)[part];
       for (size_t at = 0; at < nvars; at++) {
-        if (vars[at] == pat && bound[at] != MS_TY_NONE &&
+        if (vars[at] == pat && bound[at] != MS_TY_NONE && !var_param_mentions(t, callee, nparams, vars[at]) &&
             ((ms_ty_is(t, wanted, MS_BUILTIN_Nullable) && ms_ty_arg_count(t, wanted) == 1 && ms_ty_args(t, wanted)[0] == bound[at]) ||
              (ms_ty_kind(t, wanted) == MS_TY_CONTRACT && ms_ty_kind(t, bound[at]) != MS_TY_CONTRACT && ms_check_implements(program, bound[at], wanted)))) bound[at] = wanted;
       }
@@ -507,7 +525,9 @@ static void type_args(Body *body, const Target *tgt, const MsExpr *call, const M
     const size_t written = round % nargs, pass = round / nargs; size_t index = 0;
     while (index < matched->count && matched->slot[index] != (int32_t)written) index++;
     if (index == matched->count) continue;
-    const MsTy param = ms_ty_params(t, tgt->sig)[index].ty; const MsArg *arg = &call->u.call.args.ptr[matched->slot[index]];
+    const MsTyParam *pp = &ms_ty_params(t, tgt->sig)[index];
+    const MsTy param = pp->ty; const bool is_var = (pp->flags & MS_PARAM_VAR) != 0;
+    const MsArg *arg = &call->u.call.args.ptr[matched->slot[index]];
     const bool lambda = arg->value->kind == MS_E_LAMBDA;
     if ((lambda || adopts_late(tgt, param, arg->value)) != (pass >= 1) || typed[written]) continue;
     if (lambda && pass < nargs && function_params_open(body, tgt, param, bound)) continue;
@@ -529,10 +549,11 @@ static void type_args(Body *body, const Target *tgt, const MsExpr *call, const M
     body->c_call_arg = body_is_c_call(body, tgt->ref, tgt->c_fn); body->c_ptr_arg = body_c_ptr_arg_root(body, tgt->ref, arg->value, tgt->c_fn);
     const bool position = !open && !by_hint && written == 0 && subscript_store(body, call, tgt) && ms_ty_is(t, wanted, MS_BUILTIN_Int);
     if (position) arg_tys[index] = body_subscript(body, arg->value);
-    else if (open || by_hint) arg_tys[index] = body_expr(body, arg->value, lit_or_bare ? MS_TY_NONE : wanted);
+    else if (open || by_hint || (is_var && body_mentions_vars(t, param, &tgt->vars))) arg_tys[index] = body_expr(body, arg->value, lit_or_bare ? MS_TY_NONE : wanted);
+    else if (is_var) arg_tys[index] = body_expect_var(body, arg->value, wanted, ctx);
     else arg_tys[index] = body_expect(body, arg->value, wanted, ctx);
     body->c_ptr_arg = p0; body->c_call_arg = c0; body->quiet = q0; body->defer_uninferred = d0; waited[index] = body->uninferred != u0;
-    if (by_hint && arg_tys[index] != MS_TY_NONE && ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION && ms_ty_param_count(t, arg_tys[index]) == ms_ty_param_count(t, wanted)) body_check_assignable(body, arg->value, arg_tys[index], wanted, ctx);
+    if (!is_var && by_hint && arg_tys[index] != MS_TY_NONE && ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION && ms_ty_param_count(t, arg_tys[index]) == ms_ty_param_count(t, wanted)) body_check_assignable(body, arg->value, arg_tys[index], wanted, ctx);
     if (arg->value->kind == MS_E_LAMBDA) arg_tys[index] = with_context_modes(body, param, unapplied(body, arg_tys[index]) ? MS_TY_NONE : arg_tys[index]);
     else if (unapplied(body, arg_tys[index])) arg_tys[index] = MS_TY_NONE;
     if (tgt->vars.len != 0 && tgt->vars.len <= 16 && arg_tys[index] != MS_TY_NONE && !(open && arg_tys[index] == wanted) && !body_is_none_name(body, arg->value) &&
@@ -545,7 +566,8 @@ static void type_args(Body *body, const Target *tgt, const MsExpr *call, const M
   }
   for (size_t index = 0; index < matched->count; index++) {
     if (matched->slot[index] < 0) continue;
-    const MsTy param = ms_ty_params(t, tgt->sig)[index].ty;
+    const MsTyParam *pp = &ms_ty_params(t, tgt->sig)[index];
+    const MsTy param = pp->ty; const bool is_var = (pp->flags & MS_PARAM_VAR) != 0;
     if (!body_mentions_vars(t, param, &tgt->vars)) continue;
     const MsExpr *value = call->u.call.args.ptr[matched->slot[index]].value;
     MsTy known[16] = {0}; fill_known(tgt, bound, hint, known);
@@ -554,14 +576,14 @@ static void type_args(Body *body, const Target *tgt, const MsExpr *call, const M
     if (arg_tys[index] == final && final_open && value->kind == MS_E_MEMBER) body_report_uninferred_case(body, value, final);
     if (waited[index] && final_open) { arg_tys[index] = body_expr(body, value, MS_TY_NONE); continue; }
     if ((arg_tys[index] == MS_TY_NONE || body_has_foreign_variable(body, arg_tys[index])) && !final_open) { const MsTy again = body_quiet_expr(body, value, final); if (again != MS_TY_NONE) arg_tys[index] = again; }
-    if (arg_tys[index] != MS_TY_NONE && ms_ty_kind(t, final) == MS_TY_FUNCTION && ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION && !final_open) {
+    if (!is_var && arg_tys[index] != MS_TY_NONE && ms_ty_kind(t, final) == MS_TY_FUNCTION && ms_ty_kind(t, arg_tys[index]) == MS_TY_FUNCTION && !final_open) {
       bool mode_diff = ms_ty_param_count(t, final) != ms_ty_param_count(t, arg_tys[index]);
       const uint8_t modes = MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD;
       for (size_t pi = 0; !mode_diff && pi < ms_ty_param_count(t, final); pi++)
         mode_diff = (ms_ty_params(t, final)[pi].flags & modes) != (ms_ty_params(t, arg_tys[index])[pi].flags & modes);
       if (mode_diff) body_check_assignable(body, value, arg_tys[index], final, (Context){.target = tgt, .index = index});
     }
-    if (arg_tys[index] != MS_TY_NONE) body_convert(body, value, arg_tys[index], final);
+    if (!is_var && arg_tys[index] != MS_TY_NONE) body_convert(body, value, arg_tys[index], final);
   }
 }
 
@@ -636,9 +658,20 @@ static MsTy finish_call(Body *body, const MsExpr *call, Target *tgt, const MsTy 
       body_report_own_variables(body, call, tgt, &inst, diags_before); sig = inst.ty; settle_typed(body, tgt, &inst.args);
       const MsTyTable *t = &body->program->types;
       for (size_t i = 0; i < matched->count; i++) {
-        const MsTy param = ms_ty_params(t, sig)[i].ty; const MsExpr *v = matched->slot[i] >= 0 ? call->u.call.args.ptr[matched->slot[i]].value : NULL;
+        const MsTyParam *sp = &ms_ty_params(t, sig)[i];
+        const MsTy param = sp->ty; const bool is_var = (sp->flags & MS_PARAM_VAR) != 0;
+        const MsExpr *v = matched->slot[i] >= 0 ? call->u.call.args.ptr[matched->slot[i]].value : NULL;
         if (v != NULL && unapplied(body, ms_facts_type(body->facts, v->id))) body_set_type(body, v->id, param);
-        if (v != NULL && arg_tys[i] != MS_TY_NONE && ms_ty_unwrap_nullable(t, param) == arg_tys[i]) body_convert(body, v, arg_tys[i], param);
+        if (v != NULL && arg_tys[i] != MS_TY_NONE) {
+          if (is_var && body_mentions_vars(t, ms_ty_params(t, tgt->sig)[i].ty, &tgt->vars)) {
+            const size_t before = body->program->diagnostics.len;
+            body_check_var_assignable(body, v, arg_tys[i], param, (Context){.target = tgt, .index = i});
+            if (body->program->diagnostics.len == before && arg_tys[i] != param &&
+                ms_facts_conversion_of(body->facts, v->id, MS_CONV_INTERFACE_VIEW) == NULL)
+              body_convert(body, v, arg_tys[i], param);
+          } else if (!is_var && ms_ty_unwrap_nullable(t, param) == arg_tys[i])
+            body_convert(body, v, arg_tys[i], param);
+        }
       }
     } else {
       ok = false;
