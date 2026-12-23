@@ -580,17 +580,17 @@ MirValue hl_emit_bound_native(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   const MsExpr *mem = rv->expr != NULL && rv->expr->kind == MS_E_APPLY ? rv->expr->u.apply.left : rv->expr;
   const MsTy fn_raw = ms_facts_type(hl->facts, rv->ref_id);
   const MsTy fn_ms = ms_ty_subst(&hl->cx->program->types, fn_raw, hl->subst->vars, hl->subst->args, hl->subst->count);
-  const MsTyParam *fp = ms_ty_params(&hl->cx->program->types, fn_ms);
   const uint32_t nargs = d->nargs + 1u;
   HirLocalInfo locals[17];
   MsCallArg cargs[16];
   MirTy local_tys[17];
   MirValue arg_vals[16];
   for (uint32_t i = 0; i < nargs; i++) {
+    const MsTyParam fparam = i > 0 ? ms_ty_params(&hl->cx->program->types, fn_ms)[i - 1] : (MsTyParam){0};
     const MsTy lty = i == 0 ? ms_facts_type(hl->facts, mem->u.member.left->id)
-                            : ms_ty_unref(&hl->cx->program->types, fp[i - 1].ty);
+                            : ms_ty_unref(&hl->cx->program->types, fparam.ty);
     locals[i] = (HirLocalInfo){.ty = lty, .flags = i == 0 ? HIR_LF_SELF : 0};
-    cargs[i] = (MsCallArg){.source = MS_ARG_WRITTEN, .flags = i > 0 ? fp[i - 1].flags : 0};
+    cargs[i] = (MsCallArg){.source = MS_ARG_WRITTEN, .flags = i > 0 ? fparam.flags : 0};
     local_tys[i] = i == 0 ? mir_b_ty(b, cap0) : d->args[i - 1];
     if (i == 0) {
       arg_vals[0] = cap0;

@@ -275,7 +275,18 @@ static MsTy substitute(MsTyTable *table, MsTy ty, const Binding *binding) {
   return out;
 }
 
-MsTy ms_ty_subst(MsTyTable *table, MsTy ty, const MsTy *vars, const MsTy *args, size_t count) { return substitute(table, ty, &(Binding){.vars = vars, .args = args, .count = count}); }
+MsTy ms_ty_subst(MsTyTable *table, MsTy ty, const MsTy *vars, const MsTy *args, size_t count) {
+  if (count == 0 || !ms_ty_has_variable(table, ty)) return ty;
+  MsTy svars[16], sargs[16];
+  MsTy *vcopy = count <= 16 ? svars : ms_alloc(count * sizeof *vcopy);
+  MsTy *acopy = count <= 16 ? sargs : ms_alloc(count * sizeof *acopy);
+  __builtin_memcpy(vcopy, vars, count * sizeof *vcopy);
+  __builtin_memcpy(acopy, args, count * sizeof *acopy);
+  const MsTy out = substitute(table, ty, &(Binding){.vars = vcopy, .args = acopy, .count = count});
+  if (vcopy != svars) ms_free(vcopy);
+  if (acopy != sargs) ms_free(acopy);
+  return out;
+}
 MsTy ms_ty_replace(MsTyTable *table, MsTy ty, MsTy from, MsTy to) { return substitute(table, ty, &(Binding){.vars = &from, .args = &to, .count = 1, .any = true}); }
 
 bool ms_ty_mentions(const MsTyTable *table, MsTy ty, MsTy target) {

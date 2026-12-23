@@ -23,8 +23,11 @@ static MsName mir_type_name(Lower *cx, MsTy ty) {
 
 static LowerSubst def_subst(const Lower *cx, const MsDef *def, MsTy ty) {
   const size_t nargs = ms_ty_arg_count(&cx->program->types, ty);
-  return (LowerSubst){def->variables.ptr, ms_ty_args(&cx->program->types, ty),
-                      def->variables.len < nargs ? def->variables.len : nargs};
+  const size_t count = def->variables.len < nargs ? def->variables.len : nargs;
+  if (count == 0) return (LowerSubst){def->variables.ptr, NULL, 0};
+  MsTy *args = MS_ARENA_NEW_ARRAY(&cx->module->arena, MsTy, count);
+  __builtin_memcpy(args, ms_ty_args(&cx->program->types, ty), count * sizeof *args);
+  return (LowerSubst){def->variables.ptr, args, count};
 }
 
 static MirTy primitive(MsBuiltin builtin) {
@@ -41,14 +44,14 @@ static MirTy primitive(MsBuiltin builtin) {
 static MirTy lower_function(Lower *cx, MsTy ty) {
   const MsTyTable *table = &cx->program->types;
   const size_t count = ms_ty_param_count(table, ty);
-  const MsTyParam *params = ms_ty_params(table, ty);
   MirTy *tys = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirTy, count + 1);
   uint64_t owned = 0;
   for (size_t i = 0; i < count; i++) {
-    const bool by_addr = (params[i].flags & MS_PARAM_VAR) != 0 && i < 32;
-    const MirTy held = by_addr ? MIR_PTR : lower_type(cx, NULL, params[i].ty);
-    tys[i] = (params[i].flags & MS_PARAM_LIFTED) != 0 && !by_addr ? mir_ty_opt(cx->module, held) : held;
-    if ((params[i].flags & MS_PARAM_MOVE) != 0 && i < 32) owned |= UINT64_C(1) << i;
+    const MsTyParam p = ms_ty_params(table, ty)[i];
+    const bool by_addr = (p.flags & MS_PARAM_VAR) != 0 && i < 32;
+    const MirTy held = by_addr ? MIR_PTR : lower_type(cx, NULL, p.ty);
+    tys[i] = (p.flags & MS_PARAM_LIFTED) != 0 && !by_addr ? mir_ty_opt(cx->module, held) : held;
+    if ((p.flags & MS_PARAM_MOVE) != 0 && i < 32) owned |= UINT64_C(1) << i;
     if (by_addr) owned |= UINT64_C(1) << (MIR_FN_VAR_SHIFT + i);
   }
   const MsTy ret_ms = ms_ty_result(table, ty);
@@ -267,14 +270,14 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     const size_t count = ms_ty_param_count(&cx->program->types, fn);
     /* The modes of the instance: `write(value T)` takes nothing of an Int, as the Int method behind it says. */
     const MsTy instance = ms_ty_subst(&cx->program->types, fn, subst.vars, subst.args, subst.count);
-    const MsTyParam *params = ms_ty_params(&cx->program->types, instance);
     methods[i].name = mir_name(cx->module, ms_names_span(cx->program->names, op->name));
     methods[i].params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirTy, count + 1);
     methods[i].nparams = (uint32_t)count;
     for (size_t p = 0; p < count; p++) {
+      const MsTyParam param = ms_ty_params(&cx->program->types, instance)[p];
       methods[i].params[p] =
-          (params[p].flags & MS_PARAM_VAR) != 0 && p < 32 ? MIR_PTR : lower_type(cx, &subst, params[p].ty);
-      if ((params[p].flags & MS_PARAM_MOVE) != 0 && p < 64) methods[i].owned |= UINT64_C(1) << p;
+          (param.flags & MS_PARAM_VAR) != 0 && p < 32 ? MIR_PTR : lower_type(cx, &subst, param.ty);
+      if ((param.flags & MS_PARAM_MOVE) != 0 && p < 64) methods[i].owned |= UINT64_C(1) << p;
     }
     const MsMethod *declared = ms_check_operation_declaration(cx->program, ty, op);
     methods[i].consumes = declared != NULL && declared->consuming;
@@ -290,8 +293,9 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
       methods[i].ret = MIR_PTR;
       methods[i].ret_borrowed = false;
       /* An interface value already holds the address of what is behind it. */
+      const MsTyParam *iparams = ms_ty_params(&cx->program->types, instance);
       for (size_t p = 0; p < count; p++) {
-        if ((params[p].flags & MS_PARAM_MOVE) == 0 && mir_ty_data(cx->module, methods[i].params[p])->kind != MK_IFACE) methods[i].params[p] = MIR_PTR;
+        if ((iparams[p].flags & MS_PARAM_MOVE) == 0 && mir_ty_data(cx->module, methods[i].params[p])->kind != MK_IFACE) methods[i].params[p] = MIR_PTR;
       }
       continue;
     }
