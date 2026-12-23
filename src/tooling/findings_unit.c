@@ -7,6 +7,7 @@
 #include "base/path.h"
 #include "base/strbuild.h"
 #include "tooling/checked_input.h"
+#include "tooling/decl_header.h"
 #include "tooling/findings.h"
 #include "tooling/format.h"
 #include "tooling/json_value.h"
@@ -288,6 +289,22 @@ static void test_lint_idiom_soundness(void) {
   ms_arena_free(&arena);
 }
 
+static void test_decl_header_quoted_defaults(void) {
+  MsArena arena = ms_arena_new();
+  const MsSpan params1[2] = {ms_span_of_text("String"), ms_span_of_text("Int")};
+  const MsSigTypes types1 = {.params = params1, .count = 2, .result = ms_span_of_text("Int")};
+  const MsSpan out1 =
+      ms_signature_text(&arena, ms_span_of_text("fn join[T](sep String = \",)\", x T) T"), ms_span_of_text("join"), &types1);
+  CHECK(ms_span_is_text(out1, "[T](sep String = \",)\", x Int) Int"));
+
+  const MsSpan params2[2] = {ms_span_of_text("Map[String, Int]"), ms_span_of_text("Bool")};
+  const MsSigTypes types2 = {.params = params2, .count = 2, .result = ms_span_of_text("Bool")};
+  const MsSpan out2 = ms_signature_text(&arena, ms_span_of_text("fn cfg[T](m Map[String, Int] = {\"a\": 1, \"b\": 2}, ok T) T"),
+                                        ms_span_of_text("cfg"), &types2);
+  CHECK(ms_span_is_text(out2, "[T](m Map[String, Int] = {\"a\": 1, \"b\": 2}, ok Bool) Bool"));
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -297,5 +314,6 @@ int main(void) {
   test_format_inline_block_comments();
   test_lint_paren_fixes();
   test_lint_idiom_soundness();
+  test_decl_header_quoted_defaults();
   return failures == 0 ? 0 : 1;
 }

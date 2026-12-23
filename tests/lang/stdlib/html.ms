@@ -237,5 +237,24 @@ test "HTML nodes retain heap strings after tokenizer advances" {
 	)?
 	expect_equal(body[1], HtmlNode.Comment(comment.clone()))?
 }
+
+test "HTML script escaped state stays escaped after non-tag less-than" {
+	raw := "<!-- if (a < b) { s = \"<script></script><img onerror=1>\"; } -->"
+	doc := parse(f"<script>{raw}</script>")?
+	html := children(doc)[0].clone()
+	head := children(html)[0].clone()
+	body := children(html)[1].clone()
+	expect_equal(children(body).length(), 0)?
+	expect_equal(children(head).length(), 1)?
+
+	match children(head)[0].clone() {
+		Element(tag, _, _, items) => {
+			expect_equal(tag, "script")?
+			expect_equal(items.length(), 1)?
+			expect_equal(items[0], HtmlNode.Text(raw.clone()))?
+		}
+		_ => return fail("expected script element")
+	}
+}
 // expect-exit: 0
-// expect-tests: passed=13 failed=0
+// expect-tests: passed=14 failed=0

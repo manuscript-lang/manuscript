@@ -157,12 +157,24 @@ static void substitute(MsStrBuild *out, MsSpan raw, size_t rel, MsSpan name, con
   size_t at = open + 1;
   size_t index = 0;
   int depth = 0;
+  uint8_t quote = 0;
+  bool escape = false;
   size_t segment_start = at;
   for (; at <= raw.len; at++) {
     const uint8_t c = at < raw.len ? raw.ptr[at] : ')';
-    if (c == '(' || c == '[') depth++;
+    if (quote != 0 && at < raw.len) {
+      if (escape) escape = false;
+      else if (c == '\\') escape = true;
+      else if (c == quote) quote = 0;
+      continue;
+    }
+    if (at < raw.len && (c == '"' || c == '\'')) {
+      quote = c;
+      continue;
+    }
+    if (c == '(' || c == '[' || c == '{') depth++;
     const bool close = c == ')' && depth == 0;
-    if (c == ')' || c == ']') depth--;
+    if (c == ')' || c == ']' || c == '}') depth--;
     if (!close && !(c == ',' && depth == 0)) continue;
     const MsSpan segment = ms_span_of(raw.ptr + segment_start, at - segment_start);
     size_t from, to;

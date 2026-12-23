@@ -257,6 +257,17 @@ test "gzip decompression handles single, multi-member, overflow, corrupt, HEAD, 
 	expect_equal(rexp.metadata.headers.get("Content-Encoding"), "gzip")?
 	expect_equal(expect_ok(read_to_end(rexp.body))?, gz1)?
 	rexp.close()?
+
+	for raw_bodyless in [
+		"HTTP/1.1 304 Not Modified\r\nContent-Encoding: gzip\r\nContent-Length: 99\r\n\r\n",
+		"HTTP/1.1 204 No Content\r\nContent-Encoding: gzip\r\nContent-Length: 99\r\n\r\n"
+	] {
+		var rnb = expect_ok(send_raw_and_request(client, raw_bodyless.to_bytes()))?
+		expect_equal(rnb.metadata.headers.get("Content-Encoding"), "gzip")?
+		expect_equal(rnb.metadata.headers.get("Content-Length"), "99")?
+		expect_equal((expect_ok(read_to_end(rnb.body))?).length(), 0)?
+		rnb.close()?
+	}
 }
 
 test "client rejects closed client/network, invalid options, forbidden headers, bad Content-Length, non-UTF8 header" {

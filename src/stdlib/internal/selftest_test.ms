@@ -7,6 +7,7 @@ import (
 	msrt_group_free, msrt_group_join, msrt_group_new, msrt_group_next, msrt_group_poll,
 	msrt_promise_drop, msrt_promise_sleep,
 	msrt_promise_wait_any from "@std/internal/abi/runtime.ms",
+	parse_resolv_conf from "@std/internal/net/dns_wire.ms",
 	bytes_basename, bytes_clean, bytes_dirname from "@std/internal/path/core.ms",
 )
 
@@ -172,4 +173,15 @@ test "string operations read no byte past the end of a string" {
 		expect_equal(edge.chars().map(c => c.length()).sum(), same.length())?
 		i += 1
 	}
+}
+
+test "parse_resolv_conf strips inline # and ; comments" {
+	conf := (
+		"nameserver 1.1.1.1#primary\n" + "nameserver 8.8.8.8;secondary\n"
+		+ "search corp.local # inline comment\n" + "options ndots:3;trailing\n"
+	)
+	parsed := parse_resolv_conf(conf.to_bytes())
+	expect_equal(parsed.servers, ["1.1.1.1:53", "8.8.8.8:53"])?
+	expect_equal(parsed.search, ["corp.local"])?
+	expect_equal(parsed.ndots, 3)?
 }

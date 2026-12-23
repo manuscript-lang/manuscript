@@ -100,7 +100,11 @@ fn read_search(line &Bytes, start UInt) List[String] {
 	return search
 }
 
-fn apply_line(var config &DnsConfig, line &Bytes) Void {
+fn apply_line(var config &DnsConfig, raw &Bytes) Void {
+	n := raw.length()
+	hash := raw.index_of_byte(b'#', 0) or n
+	semi := raw.index_of_byte(b';', 0) or n
+	line := raw.view(0, if hash < semi { hash } else { semi })
 	k := next_word(line, 0)
 	if k == null { return }
 

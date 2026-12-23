@@ -638,7 +638,9 @@ fn follow_redirect(
 
 // The body of a final answer, with the headers handed to the caller.
 fn open_body(sent SentHop, method &String, max_response_bytes UInt?) CurlBody! {
-	gzip := is_decodes_gzip(sent.plan.add_gzip, method, sent.head.fields)
+	gzip := is_decodes_gzip(
+		sent.plan.add_gzip, method, sent.head.status, sent.head.fields
+	)
 	delivered_headers := finish_headers(sent.head.fields, gzip)?
 	meta := HttpResponseMetadata(
 		status: sent.head.status, headers: delivered_headers,

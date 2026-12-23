@@ -1,0 +1,2 @@
+  src/main.ms:1:8: MSL102: Import sqrt is never used
+lint failed; run ms check --only lint --fix ms.toml to apply fixes, or ms check --only lint ms.toml for details (or ms check ms.toml --json for every step)
