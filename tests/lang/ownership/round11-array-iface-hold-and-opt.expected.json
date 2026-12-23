@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "closed 10\nclosed 40\nclosed 20\nclosed 30\nclosed 2\nclosed 1\nclosed 99\nok\n",
+    "stderr": ""
+  }
+}

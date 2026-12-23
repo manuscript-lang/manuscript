@@ -838,7 +838,7 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
 MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MirFunc *cf, uint32_t param_idx,
                                          MirTy dst_ty, MirValue err_res, MirTy err_rty, const MirValue *args,
                                          const MirValue *dbslots, const MirTy *dbtys, const MirValue *dwb, uint32_t dnbox,
-                                         const MirValue *conv_drops, uint32_t nconv_drops) {
+                                         const HlConvDrop *conv_drops, uint32_t nconv_drops) {
   uint32_t ralt = 0;
   (void)lower_result_def(hl->cx->module, err_rty, &ralt);
   const MirValue is_ok = mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, err_res), mir_b_iconst(hl->b, 0));
@@ -846,7 +846,7 @@ MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, cons
   mir_b_cond_seal(hl->b, is_ok, ok_bb, err_bb);
   mir_b_switch_to(hl->b, err_bb);
   const MirValue conv_err = hl_convert_result_alt(hl, err_res, dst_ty, true);
-  for (uint32_t k = 0; k < nconv_drops; k++) mir_b_drop(hl->b, conv_drops[k]);
+  hl_emit_conv_drops(hl, conv_drops, nconv_drops);
   for (uint32_t k = 0; k < dnbox; k++) {
     if ((dwb == NULL || dwb[k] == MIR_NONE) && mir_needs_drop(hl->cx->module, dbtys[k])) {
       mir_b_drop(hl->b, mir_b_take(hl->b, dbslots[k], dbtys[k]));

@@ -313,6 +313,26 @@ bool hl_emit_embed_bytes(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   return true;
 }
 
+static void hl_close_array_elem(HirLowerCtx *hl, MirValue ep, MirValue val, MirTy aelem, uint32_t cl) {
+  const bool owns = mir_needs_drop(hl->cx->module, aelem);
+  const MirValue old = mir_b_load_or_take(hl->b, ep, aelem, owns);
+  mir_b_store_or_put(hl->b, ep, val, owns);
+  const MirValue slot = mir_b_slot_with(hl->b, aelem, old, owns);
+  hl_call_void_rt(hl, "msrt_shield_enter");
+  const MirFunc *cf = &hl->cx->module->funcs.ptr[cl];
+  if (cf->has_slot_result) {
+    const MirValue res = mir_b_call1(hl->b, cf->slot_result, slot);
+    hl_call_void_rt(hl, "msrt_shield_exit");
+    hl_emit_unwind_check_dropping(hl, res);
+    lower_close_check(hl->b, res);
+    hl_emit_unwind_check(hl);
+  } else {
+    (void)mir_b_call1(hl->b, cl, slot);
+    hl_call_void_rt(hl, "msrt_shield_exit");
+    hl_emit_unwind_check(hl);
+  }
+}
+
 bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   const MsSpan nm = ms_names_span(hl->cx->program->names, t->expr->u.call.callee->u.member.name);
   MirTy rty = hl_post_conv_mty(hl->cx, hl->facts, hl->subst, hl->hfn, t->args[0], hl->receiver_mty);
@@ -331,10 +351,27 @@ bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
                                   mir_b_iconst(hl->b, (int64_t)alen), mir_imm_none(), MIR_INT);
   hl_emit_fault_site(hl, ok);
   MirValue val = hl_eval_op(hl, t->args[2], aelem, true);
+  MsTy arr_ms = t->args[0].place < hl->hfn->places.len ? hl->hfn->places.ptr[t->args[0].place].ty : MS_TY_NONE;
+  if (arr_ms != MS_TY_NONE && hl->subst->count > 0) {
+    arr_ms = ms_ty_subst(&hl->cx->program->types, arr_ms, hl->subst->vars, hl->subst->args, hl->subst->count);
+  }
+  if (arr_ms != MS_TY_NONE) arr_ms = ms_ty_unref(&hl->cx->program->types, arr_ms);
+  const MsTy elem_ms = (arr_ms != MS_TY_NONE && ms_ty_is(&hl->cx->program->types, arr_ms, MS_BUILTIN_Array) &&
+                        ms_ty_arg_count(&hl->cx->program->types, arr_ms) > 0)
+                           ? ms_ty_args(&hl->cx->program->types, arr_ms)[0]
+                           : MS_TY_NONE;
+  const uint32_t elem_closer = elem_ms != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, elem_ms)
+                                   ? lower_resource_closer(hl->cx, elem_ms, aelem)
+                                   : MIR_NONE;
   const bool is_c_view = t->args[0].place < hl->hfn->places.len && hl_place_is_c_view(hl, t->args[0].place);
   if (mir_ty_data(hl->cx->module, rty)->kind == MK_ARRAY && !is_c_view) {
     MirValue arr = hl_deref_val(hl, hl_load_operand(hl, t->args[0], false, NULL), NULL);
-    mir_b_array_set(hl->b, arr, ok, val, aelem);
+    if (elem_closer != MIR_NONE) {
+      const int64_t elem_stride = (int64_t)lower_type_mem(hl->cx->module, aelem).size;
+      hl_close_array_elem(hl, hl_strided_ptr(hl->b, arr, ok, elem_stride), val, aelem, elem_closer);
+    } else {
+      mir_b_array_set(hl->b, arr, ok, val, aelem);
+    }
     return true;
   }
   MirTy addr_ty = MIR_VOID;
@@ -348,7 +385,9 @@ bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
                                        ? lower_c_mem(hl->cx->module, aelem).size
                                        : lower_type_mem(hl->cx->module, aelem).size);
   const MirValue ep = hl_strided_ptr(hl->b, base, ok, stride);
-  if (mir_needs_drop(hl->cx->module, aelem)) {
+  if (elem_closer != MIR_NONE) {
+    hl_close_array_elem(hl, ep, val, aelem, elem_closer);
+  } else if (mir_needs_drop(hl->cx->module, aelem)) {
     mir_b_drop(hl->b, mir_b_load(hl->b, ep, aelem));
     mir_b_put(hl->b, ep, val);
   } else if (is_c_view || mir_is_c_struct(hl->cx->module, aelem)) {
