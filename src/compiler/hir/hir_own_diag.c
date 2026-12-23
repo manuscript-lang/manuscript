@@ -792,6 +792,24 @@ void hir_collect_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t 
   *out_n = nd;
 }
 
+void hir_attach_drop_unwinds(const MsCheckProgram *prog, HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand,
+                             const uint8_t *st, const uint32_t *active, uint32_t n_active, HirPlaceId exclude_root,
+                             HirStmtList *out, size_t from) {
+  if (hir == NULL) return;
+  for (size_t i = from; i < out->len; i++) {
+    HirStmt *s = &out->ptr[i];
+    if (s->kind != HS_DROP || s->dst >= fn->places.len) continue;
+    const MsTy ty = fn->places.ptr[s->dst].ty;
+    if (ty == MS_TY_NONE ||
+        (!ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, ty) && !ms_ty_has_variable(&prog->types, ty))) {
+      continue;
+    }
+    const HirPlaceId excl =
+        exclude_root != HIR_NO_PLACE ? exclude_root : (fn->places.ptr[s->dst].proj_len == 0 ? s->dst : HIR_NO_PLACE);
+    hir_collect_unwind_drops(hir, fn, unwind_cand, st, active, n_active, excl, &s->unwind_drops, &s->nunwind_drops);
+  }
+}
+
 bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats *stats, HirDiagList *diags) {
   if (hir == NULL) return true;
   bool ok = true;

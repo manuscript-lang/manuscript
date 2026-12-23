@@ -51,6 +51,22 @@ void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause) {
     mir_b_drop(hl->b, ce);
     mir_b_store(hl->b, hl->close_err_slot, mir_b_opt_none(hl->b, hl->opt_err_ty));
   }
+  hl_emit_default_drops(hl, hl->def_drop_flags);
+}
+
+void hl_emit_cur_ssa_drops(HirLowerCtx *hl) {
+  if (hl->cur_unwind_drops == NULL || hl->cur_nunwind_drops == 0) return;
+  const uint32_t np = hl->hfn->nparams;
+  for (uint32_t k = 0; k < hl->cur_nunwind_drops; k++) {
+    const HirLocal idx = hl->cur_unwind_drops[k];
+    if (idx >= hl->hfn->locals.len || hl->slots[idx] != MIR_NONE || hl->vars[idx] == MIR_NONE) continue;
+    if (hl->local_tys[idx] == MIR_PTR || !mir_needs_drop(hl->cx->module, hl->local_tys[idx])) continue;
+    if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
+    if (hl->is_drop && idx == 0) continue;
+    if (idx < np && hl->stub != NULL && hl->stub->params[idx + hl->poff].mode != MM_MOVE &&
+        (hl->hfn->locals.ptr[idx].flags & HIR_LF_VAR) == 0) continue;
+    mir_b_drop(hl->b, mir_b_use_var(hl->b, hl->vars[idx]));
+  }
 }
 
 void hl_emit_unwind_body(HirLowerCtx *hl) {
@@ -299,6 +315,7 @@ bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
 MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool ret_owned) {
   MirBuilder *b = hl->b;
   const MirTy rty = mir_b_ty(b, rv);
+  if (rty == ret_ty && ret_owned) return rv;
   const MirTyData *sd = mir_ty_data(hl->cx->module, rty);
   const MirTyData *dd = mir_ty_data(hl->cx->module, ret_ty);
   if (sd == NULL || dd == NULL || sd->kind != MK_ALTERNATIVE || sd->is_opt || dd->kind != MK_ALTERNATIVE || dd->is_opt) return MIR_NONE;
@@ -309,28 +326,47 @@ MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool 
     return MIR_NONE;
   }
   const MirTy ety = sa->cases[1].fields[0].ty;
+  const bool rv_drops = ret_owned && mir_needs_drop(hl->cx->module, rty);
+  const bool sa_view_err = sa->ncases == 3 && mir_owns(sa->borrowed, 2);
   const bool same_ok = sa->cases[0].nfields == da->cases[0].nfields &&
                        (sa->cases[0].nfields == 0 || sa->cases[0].fields[0].ty == da->cases[0].fields[0].ty);
   if (!same_ok) {
-    MirValue err = mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
-    if (mir_needs_drop(hl->cx->module, ety)) err = mir_b_clone(b, err, ety);
-    if (ret_owned && mir_needs_drop(hl->cx->module, rty)) mir_b_drop(b, rv);
+    MirValue err = (ret_owned && !sa_view_err) ? mir_b_alt_take(b, rv, sd->id, 1, 0, ety)
+                                               : mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
+    if ((!ret_owned || sa_view_err) && mir_needs_drop(hl->cx->module, ety)) err = mir_b_clone(b, err, ety);
+    if (rv_drops) {
+      if (sa_view_err) mir_b_drop(b, rv);
+      else mir_b_alt_release(b, rv, sd->id, 1, 1u);
+    }
     return mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), ret_ty);
   }
   const LowerPick pk = lower_pick_begin(b, mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, rv), mir_b_iconst(b, 0)), ret_ty, MM_MOVE);
   MirValue ok_res = MIR_NONE;
   if (sa->cases[0].nfields == 1) {
-    const MirValue v = mir_b_alt_get(b, rv, sd->id, 0, 0, sa->cases[0].fields[0].ty);
-    if (ret_owned) mir_b_forget(b, rv);
+    const MirTy oty = sa->cases[0].fields[0].ty;
+    const bool sa_ok_bor = mir_owns(sa->borrowed, 0);
+    MirValue v = (ret_owned && !sa_ok_bor) ? mir_b_alt_take(b, rv, sd->id, 0, 0, oty)
+                                           : mir_b_alt_get(b, rv, sd->id, 0, 0, oty);
+    if ((!ret_owned || sa_ok_bor) && !mir_owns(da->borrowed, 0) && mir_needs_drop(hl->cx->module, oty)) {
+      v = mir_b_clone(b, v, oty);
+    }
+    if (rv_drops) mir_b_alt_release(b, rv, sd->id, 0, 1u);
     ok_res = mir_b_emit(b, MOP_AltNew, &v, 1, mir_imm_case(dd->id, 0), ret_ty);
   } else {
-    if (ret_owned) mir_b_forget(b, rv);
+    if (rv_drops) mir_b_alt_release(b, rv, sd->id, 0, 0u);
     ok_res = mir_b_emit(b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), ret_ty);
   }
   lower_pick_else(b, &pk, ok_res);
-  const MirValue err = mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
-  if (ret_owned) mir_b_forget(b, rv);
   const uint32_t err_case = !ret_owned && da->ncases == 3 && mir_owns(da->borrowed, 2) ? 2u : 1u;
+  MirValue err = (ret_owned && !sa_view_err) ? mir_b_alt_take(b, rv, sd->id, 1, 0, ety)
+                                             : mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
+  if ((!ret_owned || sa_view_err) && !mir_owns(da->borrowed, err_case) && mir_needs_drop(hl->cx->module, ety)) {
+    err = mir_b_clone(b, err, ety);
+  }
+  if (rv_drops) {
+    if (sa_view_err) mir_b_drop(b, rv);
+    else mir_b_alt_release(b, rv, sd->id, 1, 1u);
+  }
   return lower_pick_end(b, &pk, mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, err_case), ret_ty));
 }
 

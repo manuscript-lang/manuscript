@@ -51,10 +51,14 @@ static MirTy lower_function(Lower *cx, MsTy ty) {
     if ((params[i].flags & MS_PARAM_MOVE) != 0 && i < 32) owned |= UINT64_C(1) << i;
     if (by_addr) owned |= UINT64_C(1) << (MIR_FN_VAR_SHIFT + i);
   }
-  const MirTy ret = lower_type(cx, NULL, ms_ty_result(table, ty));
+  const MsTy ret_ms = ms_ty_result(table, ty);
+  const MirTy ret = lower_type(cx, NULL, ret_ms);
   const MirTyData *rk = mir_ty_data(cx->module, ret);
   const bool iface_view = rk->kind == MK_IFACE || (rk->is_opt && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE);
-  const bool ret_borrowed = ms_ty_result_ref(table, ty) && mir_needs_drop(cx->module, ret) && !iface_view;
+  const bool ret_borrowed =
+      ms_ty_result_ref(table, ty) &&
+      (mir_needs_drop(cx->module, ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms))) &&
+      !iface_view;
   return mir_ty_fn(cx->module, tys, (uint32_t)count, ret, owned, ret_borrowed);
 }
 
@@ -109,6 +113,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     if (lower_array_owned(cx->module, elem_ty)) {
       const MirTy storage = mir_ty_array(cx->module, elem_ty, len);
       lower_ty_map_put(&cx->types, ty, storage);
+      lower_source_list_push(&cx->sources, (LowerSource){storage, ty});
       return storage;
     }
   }
@@ -273,9 +278,11 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     }
     const MsMethod *declared = ms_check_operation_declaration(cx->program, ty, op);
     methods[i].consumes = declared != NULL && declared->consuming;
+    const MsTy ret_ms = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, fn), subst.vars, subst.args, subst.count);
     methods[i].ret = lower_type(cx, &subst, ms_ty_result(&cx->program->types, fn));
-    methods[i].ret_borrowed = declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
-                              mir_needs_drop(cx->module, methods[i].ret);
+    methods[i].ret_borrowed =
+        declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
+        (mir_needs_drop(cx->module, methods[i].ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms)));
     const MsTypeRef *written = declared != NULL ? declared->func.result : NULL;
     if (!lower_ty_is_view(cx->module, methods[i].ret) && hir_written_place(cx->program, fn, written) != HIR_PLACE_NONE) {
       /* The operation returns the address of a part: like the function behind it, it takes every parameter it does
@@ -356,8 +363,11 @@ static MirTy lower_by_kind(Lower *cx, MsTy ty) {
   const MsTyTable *table = &cx->program->types;
   const MsBuiltin builtin = ms_ty_builtin(table, ty);
   const MsTyKind kind = ms_ty_kind(table, ty);
-  if (builtin == MS_BUILTIN_Nullable && kind == MS_TY_ALTERNATIVE)
-    return mir_ty_opt(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
+  if (builtin == MS_BUILTIN_Nullable && kind == MS_TY_ALTERNATIVE) {
+    const MirTy opt = mir_ty_opt(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
+    lower_source_list_push(&cx->sources, (LowerSource){opt, ty});
+    return opt;
+  }
   if (builtin == MS_BUILTIN_Ref) return mir_ty_ref(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
   switch (kind) {
     case MS_TY_PRIMITIVE: return primitive(builtin);
