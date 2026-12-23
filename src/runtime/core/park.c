@@ -225,6 +225,7 @@ void ms_park_set_deadline(MsSched *sched, MsTask *task, int64_t at_ns) {
   task->deadline = MS_NO_DEADLINE;
   int64_t at = at_ns < 0 ? MS_NO_DEADLINE : at_ns;
   if (!ms_task_shielded(task) && task->read_limit < at) at = task->read_limit;
+  if (!ms_task_shielded(task) && task->defer_at != 0 && task->defer_at < at) at = task->defer_at;
   if (at == MS_NO_DEADLINE) return;
   task->deadline = at;
   prk_arm_timer(sched, (MsTimer){.deadline = at, .handle = task->handle, .kind = MS_TIMER_WAKE});

@@ -60,7 +60,13 @@ static bool pwait_drop_closure_local(MsPromise id, MsPromiseCell *cell) {
   if (!cell_claim_deferred(cell, promise_id_gen(id), 0, 0)) return false;
   MsObj *const closure = cell->closure;
   cell->closure = NULL;
-  if (closure != NULL) msrt_obj_drop(closure);
+  if (closure != NULL) {
+    MsFaultText drop_msg = {0};
+    ms_shield_enter();
+    (void)promise_drop_closure(closure, MS_GUARD_CANCELLED, &drop_msg);
+    ms_shield_exit();
+    ms_fault_text_free(&drop_msg);
+  }
   return true;
 }
 
