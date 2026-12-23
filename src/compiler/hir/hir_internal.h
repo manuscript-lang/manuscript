@@ -130,4 +130,28 @@ void hir_check_move_of_borrowed_op(MsCheckProgram *prog, const HirFunc *fn, cons
                                    HirOperand op, MsPos pos, bool *reported);
 bool hir_places_overlap(const MsCheckProgram *prog, const HirFunc *fn, HirPlaceId aid, HirPlaceId bid);
 
+enum {
+  OS_BORROWED = 1u << 0,
+  OS_CARRIES = 1u << 1,
+  OS_ORIG_TEMP = 1u << 2,
+  OS_ORIG_IMM = 1u << 3,
+  OS_CONST_LIT = 1u << 4,
+  OS_FIELD_ALIAS = 1u << 5,
+  OS_FULL_BORROW = 1u << 6,
+  OS_CLONED_CAP = 1u << 7,
+};
+
+typedef struct HirOwnState {
+  MsArena *arena;
+  uint8_t *f;
+  uint64_t *orig_params, **orig_locals;
+  HirLocal *orig_local, *orig_imm_loc;
+  HirPlaceId *alias_place;
+  uint32_t *scope_depth, *orig_scope, nw;
+} HirOwnState;
+
+void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, const HirProgram *hir,
+                                     const HirFunc *fn, const HirOwnState *st, const HirLiveSet *lv,
+                                     const HirLocal *carriers, uint32_t ncarriers);
+
 #endif

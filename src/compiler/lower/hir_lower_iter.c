@@ -413,6 +413,7 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     hl_emit_unwind_check(hl);
     return rv->flag ? res : hl_unwrap_iter_result(hl, res, p.next_mty);
   }
+  if (p.next_fn == MIR_NONE) return mir_b_opt_none(hl->b, p.next_mty);
   const MirFunc *nf = &hl->cx->module->funcs.ptr[p.next_fn];
   MirValue args[8];
   const MirValue cur_ptr = p.cur_mty == MIR_PTR ? mir_b_load(hl->b, hl->slots[cur_loc], MIR_PTR) : hl->slots[cur_loc];

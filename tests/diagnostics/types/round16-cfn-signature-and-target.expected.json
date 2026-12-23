@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`c_fn` cannot use a `var` parameter; pass a `Ptr[T]` instead",
+        "position": {
+          "file": "round16-cfn-signature-and-target.ms",
+          "line": 21,
+          "column": 10,
+          "offset": 440
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`c_fn` needs a Manuscript function, not an `extern fn`; wrap the external call in a top-level `fn`",
+        "position": {
+          "file": "round16-cfn-signature-and-target.ms",
+          "line": 24,
+          "column": 10,
+          "offset": 468
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`c_fn` needs a concrete non-generic function; wrap the specialized call in a top-level `fn`",
+        "position": {
+          "file": "round16-cfn-signature-and-target.ms",
+          "line": 27,
+          "column": 31,
+          "offset": 517
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a generic function value requires explicit specialization; write gen_cb[Type] or call it with arguments",
+        "position": {
+          "file": "round16-cfn-signature-and-target.ms",
+          "line": 27,
+          "column": 36,
+          "offset": 522
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`c_fn` needs a Manuscript function with a body; wrap the intrinsic call in a top-level `fn`",
+        "position": {
+          "file": "round16-cfn-signature-and-target.ms",
+          "line": 30,
+          "column": 10,
+          "offset": 545
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "for requires List, Set, Map, a ReadStream, or an Iterator, found T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with 'fn var Type.next() T?!' and 'fn var Type.close() Void!', or Iterator with 'fn var Type.next() T?'",
+        "position": {
+          "file": "round16-cfn-signature-and-target.ms",
+          "line": 37,
+          "column": 5,
+          "offset": 621
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/round16-cfn-signature-and-target.ms:21:10: type: `c_fn` cannot use a `var` parameter; pass a `Ptr[T]` instead\n    |\n 21 |     a := c_fn(mut_cb)\n    |          ^\n<DIR>/round16-cfn-signature-and-target.ms:24:10: type: `c_fn` needs a Manuscript function, not an `extern fn`; wrap the external call in a top-level `fn`\n    |\n 24 |     b := c_fn(ext_cb)\n    |          ^\n<DIR>/round16-cfn-signature-and-target.ms:27:31: type: `c_fn` needs a concrete non-generic function; wrap the specialized call in a top-level `fn`\n    |\n 27 |     g CFn[fn(Int32) Int32] := c_fn(gen_cb)\n    |                               ^\n<DIR>/round16-cfn-signature-and-target.ms:27:36: type: a generic function value requires explicit specialization; write gen_cb[Type] or call it with arguments\n    |\n 27 |     g CFn[fn(Int32) Int32] := c_fn(gen_cb)\n    |                                    ^\n<DIR>/round16-cfn-signature-and-target.ms:30:10: type: `c_fn` needs a Manuscript function with a body; wrap the intrinsic call in a top-level `fn`\n    |\n 30 |     p := c_fn(panic)\n    |          ^\n<DIR>/round16-cfn-signature-and-target.ms:37:5: type: for requires List, Set, Map, a ReadStream, or an Iterator, found T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with 'fn var Type.next() T?!' and 'fn var Type.close() Void!', or Iterator with 'fn var Type.next() T?'\n    |\n 37 |     for item in x {\n    |     ^\n6 errors; fix them and re-run\n"
+    }
+  }
+}

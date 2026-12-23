@@ -235,11 +235,30 @@ MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, 
                            .c_abi = !ms_span_starts_with_text(ss, "msrt_") && !ms_span_starts_with_text(ss, "msstd_")};
     res = mir_b_call_rt(&b, mir_extern_intern(cx->module, &ext), pvals + 1, argc);
   } else if (named->decl != NULL && named->decl->kind == MS_D_FN && named->decl->u.fn.bodiless) {
-    HirLowerCtx mini = {.cx = cx, .facts = hl->facts, .subst = hl->subst, .b = &b, .unwind_bb = MIR_NONE};
-    res = hl_emit_map_from_entries(&mini, pvals[1], stub.ret, true);
+    const MsSpan fn_nm = ms_names_span(cx->program->names, named->name);
+    if (ms_span_is_text(fn_nm, "panic")) {
+      const MirTy stys[1] = {MIR_STR};
+      (void)mir_b_call_rt(&b, mir_extern_get(cx->module, ms_span_of_text("msrt_panic"), stys, 1, MIR_VOID, false, MR_POSTS_FAULT),
+                          &pvals[1], 1);
+      res = stub.ret == MIR_VOID ? MIR_NONE : mir_b_emit0(&b, MOP_Const, (MirImm){.tag = MI_NONE, .a = 1u}, stub.ret);
+    } else if (ms_span_is_text(fn_nm, "map_from_entries")) {
+      HirLowerCtx mini = {.cx = cx, .facts = hl->facts, .subst = hl->subst, .b = &b, .unwind_bb = MIR_NONE};
+      res = hl_emit_map_from_entries(&mini, pvals[1], stub.ret, true);
+    } else {
+      if (pvals != stack_p) ms_free(pvals);
+      (void)lower_install_built(cx, slot, &b, false, MFK_CLOSURE, ML_INTERNAL);
+      (void)lower_fail(cx, "cannot take function value of intrinsic '%.*s'", (int)fn_nm.len, (const char *)fn_nm.ptr);
+      return mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), dst_ty);
+    }
   } else {
     uint32_t callee = MIR_NONE;
-    (void)hl_resolve_fn_val_callee(cx, hl->facts, hl->subst, rv->ref_id, id, &callee);
+    if (!hl_resolve_fn_val_callee(cx, hl->facts, hl->subst, rv->ref_id, id, &callee) || callee == MIR_NONE) {
+      if (pvals != stack_p) ms_free(pvals);
+      (void)lower_install_built(cx, slot, &b, false, MFK_CLOSURE, ML_INTERNAL);
+      const MsSpan fn_nm = ms_names_span(cx->program->names, named->name);
+      (void)lower_fail(cx, "cannot resolve function value '%.*s'", (int)fn_nm.len, (const char *)fn_nm.ptr);
+      return mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), dst_ty);
+    }
     const MirFunc *cf = &cx->module->funcs.ptr[callee];
     b.func.display = cf->display;
     MirValue stack_a[16], stack_df[16];
@@ -487,6 +506,11 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
         hl_release_moved_param(cx, &b, pvals[i + 1], stub.params[i + 1].ty);
       }
     }
+  } else if (callee == MIR_NONE) {
+    if (pvals != stack_p) ms_free(pvals);
+    (void)lower_install_built(cx, slot, &b, false, MFK_CLOSURE, ML_INTERNAL);
+    (void)lower_fail(cx, "cannot resolve bound method value");
+    return mir_b_emit0(hl->b, MOP_Const, mir_imm_none(), dst_ty);
   } else {
     const MirFunc *cf = &cx->module->funcs.ptr[callee];
     b.func.display = cf->display;

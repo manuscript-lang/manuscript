@@ -859,7 +859,9 @@ void body_extend_variadic(Body *body, const MsExpr *call, Target *target) {
 void body_check_c_signature(Body *body, MsPos pos, const char *name, MsTy fn_ty) {
   const MsTyTable *t = &body->program->types; const MsTyParam *params = ms_ty_params(t, fn_ty);
   for (size_t i = 0; i < ms_ty_param_count(t, fn_ty); i++) {
-    if (!ms_ty_has_invalid(t, params[i].ty) && !c_value(body, params[i].ty)) {
+    if ((params[i].flags & MS_PARAM_VAR) != 0) {
+      body_reportf(body, pos, MS_CHECK_TYPE, "`%s` cannot use a `var` parameter; pass a `Ptr[T]` instead", name);
+    } else if (!ms_ty_has_invalid(t, params[i].ty) && !c_value(body, params[i].ty)) {
       body_reportf(body, pos, MS_CODE(3000, 18), "`%s` parameter type %T is not a C value (a number, `Bool`, `Ptr`, or `ConstPtr`)", name, params[i].ty);
     }
   }
@@ -904,6 +906,12 @@ void body_check_c_call(Body *body, const MsExpr *expr, MsRef ref, MsTy result, c
       const MsSymbol *fsym = v->kind == MS_E_NAME && body_find_local(body, v->u.sym) == NULL ? body_find_symbol(body, v->u.sym) : NULL;
       if (fsym == NULL || fsym->decl == NULL || fsym->decl->kind != MS_D_FN || ms_ty_kind(t, arg_tys[0]) != MS_TY_FUNCTION) {
         body_reportf(body, expr->pos, MS_CHECK_TYPE, "`c_fn` needs a top-level function; C has no place to keep a closure's captures, so pass state through a `Ptr[Void]` argument");
+      } else if (fsym->native == MS_NATIVE_EXTERN || fsym->decl->u.fn.external) {
+        body_reportf(body, expr->pos, MS_CHECK_TYPE, "`c_fn` needs a Manuscript function, not an `extern fn`; wrap the external call in a top-level `fn`");
+      } else if (fsym->decl->u.fn.type_params.len > 0 || fsym->var_count > 0 || ms_ty_has_variable(t, arg_tys[0])) {
+        body_reportf(body, expr->pos, MS_CHECK_TYPE, "`c_fn` needs a concrete non-generic function; wrap the specialized call in a top-level `fn`");
+      } else if (fsym->decl->u.fn.bodiless) {
+        body_reportf(body, expr->pos, MS_CHECK_TYPE, "`c_fn` needs a Manuscript function with a body; wrap the intrinsic call in a top-level `fn`");
       } else body_check_c_signature(body, expr->pos, "c_fn", arg_tys[0]);
     }
     return;
