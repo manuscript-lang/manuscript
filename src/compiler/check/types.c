@@ -550,7 +550,9 @@ static bool clonable(MsCheckProgram *program, MsTy ty) {
 }
 
 bool ms_check_decided_by_method(MsCheckProgram *program, MsTy ty, MsProperty property) {
-  return property == MS_PROPERTY_EQUAL ? has_own_method(program, ty, "equals", 1, MS_BUILTIN_Bool, true) : has_own_method(program, ty, "hash", 0, MS_BUILTIN_Int, false);
+  if (property == MS_PROPERTY_CLONABLE) return declares_clone(program, ty);
+  return property == MS_PROPERTY_EQUAL ? has_own_method(program, ty, "equals", 1, MS_BUILTIN_Bool, true)
+                                       : has_own_method(program, ty, "hash", 0, MS_BUILTIN_Int, false);
 }
 
 static bool compute(MsCheckProgram *program, MsTy ty, MsProperty prop) {
