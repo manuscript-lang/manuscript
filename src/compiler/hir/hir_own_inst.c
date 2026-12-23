@@ -55,6 +55,97 @@ void hir_check_move_of_borrowed_op(MsCheckProgram *prog, const HirFunc *fn, cons
   }
 }
 
+static bool parse_u64_lit(MsSpan raw, uint64_t *out) {
+  if (raw.len == 0) return false;
+  uint64_t base = 10, val = 0;
+  size_t i = 0;
+  if (raw.len >= 2 && raw.ptr[0] == '0') {
+    if (raw.ptr[1] == 'x' || raw.ptr[1] == 'X') { base = 16; i = 2; }
+    else if (raw.ptr[1] == 'b' || raw.ptr[1] == 'B') { base = 2; i = 2; }
+    else if (raw.ptr[1] == 'o' || raw.ptr[1] == 'O') { base = 8; i = 2; }
+  }
+  bool any = false;
+  for (; i < raw.len; i++) {
+    const uint8_t c = raw.ptr[i];
+    if (c == '_') continue;
+    uint64_t d = base;
+    if (c >= '0' && c <= '9') d = (uint64_t)(c - '0');
+    else if (c >= 'a' && c <= 'f') d = (uint64_t)(c - 'a' + 10);
+    else if (c >= 'A' && c <= 'F') d = (uint64_t)(c - 'A' + 10);
+    if (d >= base || val > (UINT64_MAX - d) / base) return false;
+    val = val * base + d;
+    any = true;
+  }
+  if (!any) return false;
+  *out = val;
+  return true;
+}
+
+static const HirRvalue *single_const_def(const HirFunc *fn, HirLocal loc) {
+  for (int hop = 0; hop < 4; hop++) {
+    if (loc >= fn->locals.len || (fn->locals.ptr[loc].flags & HIR_LF_VAR) != 0) return NULL;
+    const HirRvalue *found = NULL;
+    for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+      const HirBlockData *bb = &fn->blocks.ptr[bi];
+      for (size_t si = 0; si < bb->stmts.len; si++) {
+        const HirStmt *s = &bb->stmts.ptr[si];
+        if (s->kind != HS_ASSIGN || s->dst >= fn->places.len || fn->places.ptr[s->dst].proj_len != 0 ||
+            fn->places.ptr[s->dst].root != loc) continue;
+        if (found != NULL) return NULL;
+        found = &s->rvalue;
+      }
+    }
+    if (found == NULL) return NULL;
+    if ((found->kind == HRV_USE || found->kind == HRV_CONVERT) && found->a.place < fn->places.len &&
+        fn->places.ptr[found->a.place].proj_len == 0) {
+      loc = fn->places.ptr[found->a.place].root;
+      continue;
+    }
+    return found;
+  }
+  return NULL;
+}
+
+static bool const_index_disjoint(const MsCheckProgram *prog, const HirFunc *fn, HirLocal la, HirLocal lb) {
+  if (la == lb) return false;
+  const HirRvalue *ra = single_const_def(fn, la), *rb = single_const_def(fn, lb);
+  if (ra == NULL || rb == NULL || ra->kind != rb->kind) return false;
+  if (ra->kind == HRV_CONST_INT) {
+    uint64_t va = ra->ref_id, vb = rb->ref_id;
+    if (ra->expr != NULL) {
+      if (ra->expr->kind != MS_E_NUMBER || !parse_u64_lit(ms_names_span(prog->names, ra->expr->u.sym), &va)) return false;
+    }
+    if (rb->expr != NULL) {
+      if (rb->expr->kind != MS_E_NUMBER || !parse_u64_lit(ms_names_span(prog->names, rb->expr->u.sym), &vb)) return false;
+    }
+    return va != vb;
+  }
+  if (ra->kind == HRV_CONST_BOOL) return ra->flag != rb->flag;
+  if (ra->kind == HRV_CONST_TEXT && ra->expr != NULL && rb->expr != NULL && ra->expr->kind == MS_E_TEXT &&
+      rb->expr->kind == MS_E_TEXT && ra->expr->u.text.len == 1 && rb->expr->u.text.len == 1 &&
+      ra->expr->u.text.ptr[0].expr == NULL && rb->expr->u.text.ptr[0].expr == NULL) {
+    return !ms_span_equal(ra->expr->u.text.ptr[0].lit, rb->expr->u.text.ptr[0].lit);
+  }
+  return false;
+}
+
+bool hir_places_overlap(const MsCheckProgram *prog, const HirFunc *fn, HirPlaceId aid, HirPlaceId bid) {
+  if (aid == HIR_NO_PLACE || bid == HIR_NO_PLACE || aid >= fn->places.len || bid >= fn->places.len) return false;
+  const HirPlace a = fn->places.ptr[aid], b = fn->places.ptr[bid];
+  if (a.root != b.root) return false;
+  const uint32_t n = a.proj_len < b.proj_len ? a.proj_len : b.proj_len;
+  for (uint32_t i = 0; i < n; i++) {
+    const HirProj pa = fn->projs.ptr[a.proj_at + i], pb = fn->projs.ptr[b.proj_at + i];
+    if (pa.kind == HP_INDEX && pb.kind == HP_INDEX) {
+      if (const_index_disjoint(prog, fn, pa.idx, pb.idx)) return false;
+      continue;
+    }
+    if (pa.kind == HP_INDEX || pb.kind == HP_INDEX) continue;
+    if (pa.kind != pb.kind || pa.idx != pb.idx) return false;
+  }
+  return true;
+}
+
 bool hir_ref_is_mutating(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy recv_ty) {
   if (expr == NULL) return false;
   const MsRef *ref = ms_facts_ref(facts, expr->id);

@@ -137,16 +137,16 @@ static bool merge_alias_place(OwnState *st, const HirFunc *fn, HirLocal dr, HirP
   if (src_p < fn->places.len) {
     const HirPlace sp = fn->places.ptr[src_p];
     if (st->alias_place[sp.root] != HIR_NO_PLACE) eff = st->alias_place[sp.root];
-    else if (sp.proj_len > 0 && fn->projs.ptr[sp.proj_at].kind == HP_FIELD) eff = src_p;
+    else if (sp.proj_len > 0 && (fn->projs.ptr[sp.proj_at].kind == HP_FIELD || fn->projs.ptr[sp.proj_at].kind == HP_INDEX)) eff = src_p;
   }
   if (st->alias_place[dr] == HIR_NO_PLACE) { st->alias_place[dr] = eff; return true; }
   if (st->alias_place[dr] != eff && st->alias_place[dr] != ALIAS_PLACE_ANY) { st->alias_place[dr] = ALIAS_PLACE_ANY; return true; }
   return false;
 }
-static bool place_disjoint(const HirFunc *fn, const OwnState *st, HirLocal h, HirPlaceId ap) {
+static bool place_disjoint(const MsCheckProgram *prog, const HirFunc *fn, const OwnState *st, HirLocal h, HirPlaceId ap) {
   return st->alias_place[h] < fn->places.len && ap < fn->places.len &&
          fn->places.ptr[st->alias_place[h]].root == fn->places.ptr[ap].root &&
-         !hir_place_overlaps(fn, ap, st->alias_place[h]);
+         !hir_places_overlap(prog, fn, ap, st->alias_place[h]);
 }
 static void report_freeze(MsCheckProgram *prog, const HirFunc *fn, const OwnState *st, const HirLiveSet *lv,
                           const uint64_t *cur, const HirLocal *carriers, uint32_t ncarriers, HirLocal owner,
@@ -162,7 +162,7 @@ static void report_freeze(MsCheckProgram *prog, const HirFunc *fn, const OwnStat
     if (map_val_only && !os_has(st, h, OS_FULL_BORROW)) continue;
     if (is_move && os_has(st, h, OS_CLONED_CAP)) continue;
     const bool is_var_alias = (fn->locals.ptr[h].flags & (HIR_LF_VAR | HIR_LF_ALIAS)) == (HIR_LF_VAR | HIR_LF_ALIAS);
-    const bool disjoint = is_var_alias && os_has(st, h, OS_FIELD_ALIAS) && place_disjoint(fn, st, h, access_place);
+    const bool disjoint = is_var_alias && os_has(st, h, OS_FIELD_ALIAS) && place_disjoint(prog, fn, st, h, access_place);
     if ((only_var_alias && (!is_var_alias || disjoint)) || (field_ok && disjoint)) continue;
     reported[owner] = true;
     const MsName onm = local_display_name(fn, owner);
@@ -219,9 +219,9 @@ static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, 
             const HirPlaceId kp = ar != jp.root && st->alias_place[ar] < np ? st->alias_place[ar] : t.args[k].place;
             const HirPlaceId je = ar != jp.root && st->alias_place[jp.root] < np ? st->alias_place[jp.root] : t.args[j].place;
             const HirLocal kr = fn->places.ptr[kp].root;
-            const bool ov = ((jm || !is_copy_ty(prog, jp.ty) || ms_ty_is(&prog->types, jp.ty, MS_BUILTIN_Ref)) && hir_place_overlaps(fn, kp, je)) ||
-                            (borrows_from(st, jp.root, kr) && !place_disjoint(fn, st, jp.root, kp)) ||
-                            ((fn->locals.ptr[ar].flags & HIR_LF_ALIAS) != 0 && borrows_from(st, ar, jp.root) && !place_disjoint(fn, st, ar, je));
+            const bool ov = ((jm || !is_copy_ty(prog, jp.ty) || ms_ty_is(&prog->types, jp.ty, MS_BUILTIN_Ref)) && hir_places_overlap(prog, fn, kp, je)) ||
+                            (borrows_from(st, jp.root, kr) && !place_disjoint(prog, fn, st, jp.root, kp)) ||
+                            ((fn->locals.ptr[ar].flags & HIR_LF_ALIAS) != 0 && borrows_from(st, ar, jp.root) && !place_disjoint(prog, fn, st, ar, je));
             if (ov) {
               reported[ar] = true;
               own_reportf(prog, fn->module, t.pos, "argument overlaps with mutated `%N` in the same call; avoid borrowing and mutating `%N` together",
