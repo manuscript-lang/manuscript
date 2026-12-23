@@ -28,6 +28,10 @@ static uint8_t finish_bytes(const uint8_t *data, size_t len, MsBytes *out) {
   return MS_STATUS_OK;
 }
 
+static const uint8_t crypto_empty_byte = 0;
+
+static const uint8_t *crypto_non_null(MsSpan s) { return s.ptr != NULL ? s.ptr : &crypto_empty_byte; }
+
 static uint8_t take_bytes(uint8_t *buf, size_t len, size_t cap, MsBytes *out) {
   if (len == 0) {
     ms_free(buf);
