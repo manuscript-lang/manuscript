@@ -779,3 +779,11 @@ void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, con
     }
   }
 }
+
+void hir_unwind_drops_append(HirProgram *hir, HirLocal extra, HirLocal **drops, uint32_t *n) {
+  HirLocal *nd = MS_ARENA_NEW_ARRAY(&hir->arena, HirLocal, (size_t)*n + 1u);
+  for (uint32_t i = 0; i < *n; i++) nd[i] = (*drops)[i];
+  nd[*n] = extra;
+  *drops = nd;
+  (*n)++;
+}

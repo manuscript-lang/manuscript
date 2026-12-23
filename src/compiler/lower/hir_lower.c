@@ -302,7 +302,9 @@ static void hl_seal_succs(MirBuilder *b, size_t nblocks, const HirTerm *t, const
 }
 
 bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stub, uint32_t func_slot,
-                        const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure) {
+                        const LowerSubst *subst, const HirFunc *hfn_in, MirTy recv_mty, bool is_closure) {
+  const HirFunc hfn_snap = *hfn_in;
+  const HirFunc *hfn = &hfn_snap;
   MirBuilder b;
   mir_b_init(&b, cx->module, stub->name, stub->params, stub->nparams, stub->ret);
   b.func.display = stub->display;

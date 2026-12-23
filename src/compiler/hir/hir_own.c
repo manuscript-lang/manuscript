@@ -653,8 +653,11 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
         if (s.rvalue.kind == HRV_USE && s.rvalue.a.mode == HIR_COPY && s.rvalue.a.place < nplaces &&
             fn->places.ptr[s.rvalue.a.place].proj_len > 0 && fn->places.ptr[s.dst].proj_len == 0 &&
             ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, fn->places.ptr[s.dst].ty)) fn->locals.ptr[droot].flags |= HIR_LF_ALIAS;
-        if (emit && hir != NULL && hir_stmt_may_unwind(fn, &s))
-          hir_collect_unwind_drops(hir, fn, pix->unwind_cand, ms->st, ms->active, ms->n_active, fn->places.ptr[s.dst].proj_len == 0 ? s.dst : HIR_NO_PLACE, &s.unwind_drops, &s.nunwind_drops);
+        if (emit && hir != NULL && hir_stmt_may_unwind(fn, &s)) {
+          hir_collect_unwind_drops(hir, fn, pix->unwind_cand, ms->st, ms->active, ms->n_active,
+                                   fn->places.ptr[s.dst].proj_len == 0 ? s.dst : HIR_NO_PLACE, &s.unwind_drops, &s.nunwind_drops);
+          if (replaced_old != HIR_NO_PLACE) hir_unwind_drops_append(hir, fn->places.ptr[replaced_old].root, &s.unwind_drops, &s.nunwind_drops);
+        }
         const uint8_t prev_dst = ms->st[s.dst];
         ms_set(ms, s.dst, HSTATE_LIVE);
         FOR_LOCAL_PLACES(pix, droot, i) { if (hir_place_is_strict_ancestor(fn, s.dst, i)) ms_set(ms, i, HSTATE_LIVE); }

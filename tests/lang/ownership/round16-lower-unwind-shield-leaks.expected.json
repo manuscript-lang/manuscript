@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "defaults:true\nclose:stream\nclose:outer-res\nstream-err:true\nmap-fault:true\ngeneric-fault:true\nstep:boxed\ndone:boxed\nboxed-fault:true\nenter:boom-normal\nclose:sib-normal\nshield-normal-fault:true\nenter:boom-unwind\nclose:sib-unwind\nshield-unwind-fault:true\n",
+    "stderr": ""
+  }
+}

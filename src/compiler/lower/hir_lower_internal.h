@@ -184,6 +184,7 @@ bool hl_is_all_opt_record(const MirModule *m, MirTy ty);
 void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *modes, MirTy *tys, uint32_t *cnt);
 void hl_emit_unwind_check_dropping_list(HirLowerCtx *hl, const MirValue *vals, const bool *drop, uint32_t count);
 void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v);
+MirValue hl_emit_shielded_close_result(HirLowerCtx *hl, uint32_t slot_result_fn, MirValue addr);
 MirValue hl_emit_clone_dropping(HirLowerCtx *hl, MirValue v, MirTy ty, const MirValue *vals, const bool *drop,
                                 uint32_t count);
 MirValue hl_emit_clone(HirLowerCtx *hl, MirValue v, MirTy ty);
@@ -219,7 +220,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
 uint32_t hl_build_default_thunk(Lower *cx, uint32_t expr_mod, const MsExpr *def, MsParams prev, const MsDef *rec_def,
                                 MsTy self_ty, const LowerSubst *dsubst, MirTy drecv, MirTy thunk_ret,
                                 MsName display, MirBuilder *fallback_b, const MirValue *fallback_args,
-                                const HirFunc *pre_hfn, const HirFunc **hfn_out, MirParam **mp_out);
+                                const HirFunc *pre_hfn, uint32_t *nparams_out, MirParam **mp_out);
 MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
 typedef struct HlConvDrop {
   MirValue val;

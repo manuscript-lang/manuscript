@@ -32,6 +32,7 @@ void hir_promote_dying_result_alias(HirFunc *fn, const HirTerm *t, uint32_t npla
 void hir_collect_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand, const uint8_t *st,
                               const uint32_t *active, uint32_t n_active, HirPlaceId exclude_root,
                               HirLocal **out_drops, uint32_t *out_n);
+void hir_unwind_drops_append(HirProgram *hir, HirLocal extra, HirLocal **drops, uint32_t *n);
 void hir_attach_drop_unwinds(const MsCheckProgram *prog, HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand,
                              const uint8_t *st, const uint32_t *active, uint32_t n_active, HirPlaceId exclude_root,
                              HirStmtList *out, size_t from);

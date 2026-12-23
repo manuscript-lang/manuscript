@@ -388,6 +388,22 @@ static void test_fault_inside_shield_and_nested_guard(void) {
   CHECK(ms_cancel_flag() == 0);
   atomic_store_explicit(&task->unwind.hdr.cancel, 0, memory_order_relaxed);
 
+  /* Cancellation inside a shield is deferred until shield exit, whereas faults unwind immediately. */
+  ms_cancel_deliver();
+  CHECK(!ms_unwinding());
+  CHECK(task->unwind.held_unwinding);
+  task->unwind.held_unwinding = false;
+
+  ms_fault_post_text(MS_FAULT_KIND_FAULT, "in-shield fault");
+  CHECK(ms_unwinding());
+  /* Nested shield entered while unwinding at depth 1 pauses unwinding for depth 2 and restores it on exit. */
+  ms_shield_enter();
+  CHECK(!ms_unwinding());
+  ms_shield_exit();
+  CHECK(ms_unwinding());
+  CHECK(ms_unwinding_take());
+  ms_fault_text_release(&task->unwind.pending);
+
   /* Faults posted inside a shield must still set unwinding and be caught by ms_guard_call. */
   MsFaultText msg = {0};
   const MsGuardStatus st = ms_guard_call(guard_post_fault, NULL, &msg);

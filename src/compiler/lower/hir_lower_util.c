@@ -33,7 +33,7 @@ void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause) {
       const uint32_t idx = i - 1;
       if (hl->res_closer[idx] == MIR_NONE || hl->res_live[idx] == MIR_NONE) continue;
       if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
-      if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, true, false);
+      if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, true, true);
     }
     hl_call_void_rt(hl, "msrt_shield_exit");
     if (unwind_pause) hl_call_void_rt(hl, "msrt_unwinding_resume");
@@ -180,6 +180,23 @@ void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v) {
 
 void hl_emit_unwind_check(HirLowerCtx *hl) { hl_emit_unwind_check_dropping_list(hl, NULL, NULL, 0); }
 
+MirValue hl_emit_shielded_close_result(HirLowerCtx *hl, uint32_t slot_result_fn, MirValue addr) {
+  hl_call_void_rt(hl, "msrt_shield_enter");
+  const MirValue res = mir_b_call1(hl->b, slot_result_fn, addr);
+  if (hl->cx->unwinding == MIR_NONE) {
+    hl->cx->unwinding =
+        mir_extern_get(hl->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+  }
+  const MirValue inner_unw = mir_b_call_rt(hl->b, hl->cx->unwinding, NULL, 0);
+  const MirBlock inner_ok = lower_branch_fail(hl->b, inner_unw, true, true);
+  hl_call_void_rt(hl, "msrt_shield_exit");
+  hl_emit_unwind_exit(hl);
+  mir_b_switch_to(hl->b, inner_ok);
+  hl_call_void_rt(hl, "msrt_shield_exit");
+  hl_emit_unwind_check_dropping(hl, res);
+  return res;
+}
+
 void hl_emit_unwind_check_conv_drops(HirLowerCtx *hl, const HlConvDrop *drops, uint32_t n) {
   if (hl->is_drop && !hl->stub->closer) return;
   if (hl->cx->unwinding == MIR_NONE) {
@@ -211,7 +228,8 @@ MirValue hl_emit_clone(HirLowerCtx *hl, MirValue v, MirTy ty) {
 
 MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
   HirProgram *hir = ms_hir_attach(hl->cx->program);
-  const HirFunc *child = &hir->funcs.ptr[child_id];
+  const HirFunc child_snap = hir->funcs.ptr[child_id];
+  const HirFunc *child = &child_snap;
   const uint32_t ncaps = (uint32_t)child->captures.len;
   const bool escapes = ms_facts_use(hl->facts, child->node) == MS_USE_MOVE;
   bool borrows = false;

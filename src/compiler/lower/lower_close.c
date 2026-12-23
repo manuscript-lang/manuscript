@@ -70,10 +70,18 @@ static uint32_t close_iface(Lower *cx, MsTy ty) {
 
 static uint32_t part_close(Lower *cx, MsTy ty);
 
+static void close_part_shielded(MirBuilder *b, uint32_t close, MirValue item) {
+  const uint32_t enter =
+      mir_extern_get(b->module, ms_span_of_text("msrt_shield_enter"), NULL, 0, MIR_VOID, false, MR_SHIELD_ENTER);
+  const uint32_t exit =
+      mir_extern_get(b->module, ms_span_of_text("msrt_shield_exit"), NULL, 0, MIR_VOID, false, MR_SHIELD_EXIT);
+  (void)mir_b_call_rt(b, enter, NULL, 0);
+  lower_close_check(b, mir_b_call1(b, close, item));
+  (void)mir_b_call_rt(b, exit, NULL, 0);
+}
+
 static void close_taken(MirBuilder *b, const Part *parts, uint32_t count) {
-  MirValue results[MAX_PARTS];
-  for (uint32_t i = 0; i < count; i++) results[i] = mir_b_call1(b, parts[i].close, parts[i].value);
-  for (uint32_t i = 0; i < count; i++) lower_close_check(b, results[i]);
+  for (uint32_t i = 0; i < count; i++) close_part_shielded(b, parts[i].close, parts[i].value);
   mir_b_ret(b, mir_b_unit(b));
 }
 
@@ -157,7 +165,7 @@ void lower_emit_list_close_body(Lower *cx, MirBuilder *b, MirValue list, MirValu
     mir_b_def_var(b, at, reverse ? idx : mir_b_binop(b, MOP_IAdd, idx, mir_b_iconst(b, 1)));
     const MirValue slot = mir_b_emit2(b, MOP_PtrAdd, ptr, mir_b_binop(b, MOP_IMul, idx, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
     const MirValue item = mir_b_take(b, slot, elem_ty);
-    if (part_close != MIR_NONE) lower_close_check(b, mir_b_call1(b, part_close, item));
+    if (part_close != MIR_NONE) close_part_shielded(b, part_close, item);
     else mir_b_drop(b, item);
     mir_b_jmp(b, header);
     mir_b_seal_block(b, header);
@@ -209,7 +217,7 @@ static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
   mir_b_cond(b, live, body, header);
   mir_b_enter(b, body);
   const MirValue vp = mir_b_ptr_field(b, entry, slot_id, 2);
-  lower_close_check(b, mir_b_call1(b, close, mir_b_load_or_take(b, vp, val_ty, mir_needs_drop(cx->module, val_ty))));
+  close_part_shielded(b, close, mir_b_load_or_take(b, vp, val_ty, mir_needs_drop(cx->module, val_ty)));
   if (mir_needs_drop(cx->module, key_ty)) mir_b_drop(b, mir_b_take(b, mir_b_ptr_field(b, entry, slot_id, 1), key_ty));
   mir_b_jmp(b, header);
   mir_b_seal_block(b, header);
@@ -248,7 +256,7 @@ static void emit_array(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
     mir_b_def_var(b, at, idx);
     const MirValue slot = mir_b_emit2(b, MOP_PtrAdd, holder, mir_b_binop(b, MOP_IMul, idx, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
     const MirValue item = mir_b_take(b, slot, elem_ty);
-    if (close != MIR_NONE) lower_close_check(b, mir_b_call1(b, close, item));
+    if (close != MIR_NONE) close_part_shielded(b, close, item);
     else mir_b_drop(b, item);
     mir_b_jmp(b, header);
     mir_b_seal_block(b, header);
@@ -329,11 +337,18 @@ static bool close_thunks(Lower *cx, uint32_t method, MirTy ty, uint32_t *silent)
 
 void lower_close_check(MirBuilder *b, MirValue result) {
   if (result == MIR_NONE || !lower_result_def(b->module, mir_b_ty(b, result), NULL)) return;
+  const uint32_t unw_ext =
+      mir_extern_get(b->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+  const MirBlock done = mir_b_new_block(b), check = mir_b_new_block(b);
+  mir_b_cond_seal(b, mir_b_call_rt(b, unw_ext, NULL, 0), done, check);
+  mir_b_switch_to(b, check);
   const MirBlock ok = lower_branch_fail(b, mir_b_icmp(b, MCC_NE, mir_b_alt_tag(b, result), mir_b_iconst(b, OK_CASE)), true, false);
   const uint32_t post = mir_extern_get(b->module, ms_span_of_text("msrt_panic"), &(const MirTy){MIR_STR}, 1, MIR_VOID, false, MR_POSTS_FAULT);
   (void)mir_b_call_rt1(b, post, mir_b_str_cstr(b, NO_ERROR_MESSAGE));
   mir_b_jmp_enter(b, ok);
   mir_b_drop_if_owned(b, result);
+  mir_b_jmp(b, done);
+  mir_b_switch_to(b, done);
 }
 
 static bool lowerable(uint16_t flags) {
@@ -390,7 +405,9 @@ uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty) {
   if (found != MIR_NONE) return found;
   MirBuilder b;
   const MirValue block = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, MIR_VOID);
+  (void)mir_b_call_rt(&b, lower_rt_extern(cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false), NULL, 0);
   (void)mir_b_call1(&b, silent, block);
+  (void)mir_b_call_rt(&b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
   mir_b_free(&b, block);
   mir_b_ret(&b, mir_b_unit(&b));
   return lower_b_finish(&b);
@@ -754,8 +771,13 @@ static MirBlock hl_unwind_bit_begin(HirLowerCtx *hl, uint32_t idx, uint8_t bit_i
 static void hl_emit_unwind_leaf_action(HirLowerCtx *hl, MsTy ct, MirTy mty, MirValue addr) {
   const bool is_res = ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, ct);
   const uint32_t cl = is_res ? lower_resource_closer(hl->cx, ct, mty) : MIR_NONE;
-  if (cl != MIR_NONE) (void)mir_b_call1(hl->b, cl, addr);
-  else if (mir_needs_drop(hl->cx->module, mty)) mir_b_drop(hl->b, mir_b_take(hl->b, addr, mty));
+  if (cl != MIR_NONE) {
+    hl_call_void_rt(hl, "msrt_shield_enter");
+    (void)mir_b_call1(hl->b, cl, addr);
+    hl_call_void_rt(hl, "msrt_shield_exit");
+  } else if (mir_needs_drop(hl->cx->module, mty)) {
+    mir_b_drop(hl->b, mir_b_take(hl->b, addr, mty));
+  }
 }
 
 static void hl_emit_unwind_node(HirLowerCtx *hl, uint32_t idx, const HlUnwindPlan *plan, MsTy ct, MirTy mty,
