@@ -262,7 +262,8 @@ void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy exp
 }
 
 static bool is_place_expr(const Body *body, const MsExpr *e) {
-  if (e == NULL || (e->kind != MS_E_NAME && e->kind != MS_E_MEMBER && e->kind != MS_E_INDEX)) return false;
+  MsExpr *left = NULL, *index = NULL;
+  if (e == NULL || (e->kind != MS_E_NAME && e->kind != MS_E_MEMBER && !ms_expr_index(e, &left, &index))) return false;
   const MsRef *ref = ms_facts_ref(body->facts, e->id);
   return ref == NULL || ref->kind != MS_REF_CASE;
 }

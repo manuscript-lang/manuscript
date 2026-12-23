@@ -1,0 +1,357 @@
+/* compiler/hir/hir_own_inst.c: generic resource-move checks, closure resource duplication checks, and shared ownership queries. */
+#include "compiler/hir/hir_internal.h"
+#include "base/alloc.h"
+#include "compiler/check/methods.h"
+#include "compiler/check/properties.h"
+
+bool hir_call_is_clone(const MsCheckProgram *prog, const MsExpr *expr) {
+  return expr != NULL && expr->kind == MS_E_CALL && expr->u.call.callee != NULL &&
+         expr->u.call.callee->kind == MS_E_MEMBER &&
+         ms_span_is_text(ms_names_span(prog->names, expr->u.call.callee->u.member.name), "clone");
+}
+
+bool hir_ref_is_mutating(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy recv_ty) {
+  if (expr == NULL) return false;
+  const MsRef *ref = ms_facts_ref(facts, expr->id);
+  if (ref == NULL) return false;
+  if (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE) {
+    const MsMethodEntry *me = ms_check_method_at(prog, ref->decl.module, ref->decl.node);
+    if (me != NULL && me->source != NULL && me->source->mutating) return true;
+    return me != NULL && ms_ty_kind(&prog->types, me->ty) == MS_TY_FUNCTION &&
+           ms_ty_param_count(&prog->types, me->ty) > 0 &&
+           (ms_ty_params(&prog->types, me->ty)[0].flags & MS_PARAM_VAR) != 0;
+  }
+  if (ref->kind != MS_REF_OPERATION) return false;
+  const MsExpr *mem = expr->kind == MS_E_APPLY ? expr->u.apply.left : expr;
+  const MsTy candidates[2] = {recv_ty, ref->owner};
+  const MsDecl *decl = NULL;
+  for (uint32_t c = 0; c < 2 && decl == NULL; c++) {
+    if (candidates[c] == MS_TY_NONE) continue;
+    const MsTy rty = ms_ty_unref(&prog->types, candidates[c]);
+    const MsTyRow *row = ms_ty_row(&prog->types, rty);
+    const MsDef *def = row->def != 0 ? ms_defs_get(&prog->defs, row->def) : NULL;
+    if (def != NULL && def->symbol != 0 && prog->symbols.ptr[def->symbol].decl != NULL &&
+        prog->symbols.ptr[def->symbol].decl->kind == MS_D_INTERFACE) {
+      decl = prog->symbols.ptr[def->symbol].decl;
+    }
+  }
+  if (decl == NULL) return false;
+  const MsMethod *m = ref->index < decl->u.iface.methods.len ? decl->u.iface.methods.ptr[ref->index] : NULL;
+  if (mem != NULL && mem->kind == MS_E_MEMBER) {
+    for (uint32_t i = 0; i < decl->u.iface.methods.len; i++) {
+      if (decl->u.iface.methods.ptr[i]->func.name == mem->u.member.name) {
+        m = decl->u.iface.methods.ptr[i];
+        break;
+      }
+    }
+  }
+  return m != NULL && m->mutating;
+}
+
+static bool assign_is_owned_sink(MsCheckProgram *prog, const HirFunc *fn, HirPlaceId dst) {
+  if (dst >= fn->places.len) return false;
+  const HirPlace dp = fn->places.ptr[dst];
+  if (dp.proj_len > 0) return true;
+  if ((fn->locals.ptr[dp.root].flags & HIR_LF_VAR) == 0 || (fn->locals.ptr[dp.root].flags & HIR_LF_ALIAS) != 0) {
+    return false;
+  }
+  const MsTy dt = fn->locals.ptr[dp.root].ty;
+  return dt == MS_TY_NONE ||
+         (!ms_ty_is(&prog->types, dt, MS_BUILTIN_Ref) && !ms_check_look_record(prog, dt));
+}
+
+/* ---- Generic monomorphization resource-move check (replaces ms_own_moves_instance) ---- */
+
+static bool op_moves_param_res(MsCheckProgram *prog, const HirFunc *root_fn, const HirFunc *fn, const HirLocal *bfrom,
+                               HirOperand op, bool owned_sink, const MsTy *vars, const MsTy *args, uint32_t count,
+                               MsPos pos, MsPos *at, MsName *who) {
+  if ((!owned_sink && op.mode != HIR_MOVE) || op.place >= fn->places.len) return false;
+  const HirLocal src = bfrom[fn->places.ptr[op.place].root];
+  if (src == HIR_NO_LOCAL) return false;
+  const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[op.place].ty, vars, args, count);
+  if (pt == MS_TY_NONE || ms_ty_is(&prog->types, pt, MS_BUILTIN_Ref) || ms_check_look_record(prog, pt) ||
+      !ms_check_holds_resource(prog, pt)) {
+    return false;
+  }
+  *at = pos;
+  *who = root_fn->locals.ptr[src].name;
+  return true;
+}
+
+static uint64_t call_borrow_arg_mask(MsCheckProgram *prog, const MsCall *call, const HirFunc *fn, const HirTerm *t) {
+  uint64_t cm = 0;
+  if (call == NULL || t->dst >= fn->places.len || hir_call_is_clone(prog, t->expr)) return 0;
+  const MsTy dty = fn->places.ptr[t->dst].ty;
+  if (call->constructor && ms_check_look_record(prog, dty)) {
+    for (uint32_t k = 0; k < t->nargs && k < 63; k++) cm |= UINT64_C(1) << k;
+    return cm;
+  }
+  if (call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_METHOD) {
+    const uint64_t rm = hir_result_borrow_mask(prog, call->callee.decl.module, call->callee.decl.node);
+    if ((rm & HIR_RESULT_BORROWED) != 0) cm |= rm & ~HIR_RESULT_BORROWED;
+  }
+  for (uint32_t k = 0; k < call->arg_count && k < 63; k++) {
+    if ((call->args[k].flags & MS_PARAM_HOLD) != 0) cm |= UINT64_C(1) << k;
+  }
+  return cm;
+}
+
+static bool func_moves_bfrom(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *root_fn, const HirFunc *fn,
+                             HirLocal *bfrom, bool ret_borrowed, const MsTy *vars, const MsTy *args, uint32_t count,
+                             MsPos *at, MsName *who) {
+  const uint32_t nl = (uint32_t)fn->locals.len, np = (uint32_t)fn->places.len;
+  const MsFacts *facts = &prog->modules.ptr[fn->module].facts;
+  for (bool chg = true; chg;) {
+    chg = false;
+    for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+      const HirBlockData *bb = &fn->blocks.ptr[bi];
+      for (size_t si = 0; si < bb->stmts.len; si++) {
+        const HirStmt s = bb->stmts.ptr[si];
+        if (s.kind != HS_ASSIGN || s.dst >= np || s.rvalue.a.place >= np) continue;
+        if (s.rvalue.kind != HRV_USE && s.rvalue.kind != HRV_CONVERT && s.rvalue.kind != HRV_ADDR_OF &&
+            s.rvalue.kind != HRV_PROBE) {
+          continue;
+        }
+        if (assign_is_owned_sink(prog, fn, s.dst)) continue;
+        const HirLocal dr = fn->places.ptr[s.dst].root, src = bfrom[fn->places.ptr[s.rvalue.a.place].root];
+        if (src != HIR_NO_LOCAL && bfrom[dr] == HIR_NO_LOCAL) { bfrom[dr] = src; chg = true; }
+      }
+      const HirTerm t = bb->term;
+      if (t.kind == HT_CALL && t.dst < np) {
+        const MsCall *call = ms_facts_call(facts, t.ast);
+        const uint64_t cm = call_borrow_arg_mask(prog, call, fn, &t);
+        const HirLocal dr = fn->places.ptr[t.dst].root;
+        for (uint32_t k = 0; cm != 0 && k < t.nargs && k < 63 && bfrom[dr] == HIR_NO_LOCAL; k++) {
+          if (((cm >> k) & 1u) != 0 && t.args[k].place < np) {
+            const HirLocal src = bfrom[fn->places.ptr[t.args[k].place].root];
+            if (src != HIR_NO_LOCAL) { bfrom[dr] = src; chg = true; }
+          }
+        }
+      }
+    }
+  }
+  bool bad = false;
+  for (size_t bi = 0; !bad && bi < fn->blocks.len; bi++) {
+    const HirBlockData *bb = &fn->blocks.ptr[bi];
+    for (size_t si = 0; !bad && si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind != HS_ASSIGN) continue;
+      if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
+        const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];
+        const bool ch_esc = ms_facts_use(facts, ch->node) == MS_USE_MOVE;
+        bool any_cap = false;
+        for (size_t ci = 0; !bad && ci < ch->captures.len; ci++) {
+          const HirLocal ol = ch->captures.ptr[ci].outer_local;
+          if (ol >= nl || bfrom[ol] == HIR_NO_LOCAL) continue;
+          any_cap = true;
+          if (!ch_esc && !ch->captures.ptr[ci].moves) continue;
+          const MsTy pt = ms_ty_subst(&prog->types, fn->locals.ptr[ol].ty, vars, args, count);
+          if (pt != MS_TY_NONE && ms_check_holds_resource(prog, pt)) {
+            *at = s.pos;
+            *who = root_fn->locals.ptr[bfrom[ol]].name;
+            bad = true;
+          }
+        }
+        if (!bad && !ch_esc && any_cap) {
+          const uint32_t cnl = (uint32_t)ch->locals.len;
+          HirLocal *cbfrom = ms_alloc(((size_t)cnl + 1) * sizeof *cbfrom);
+          for (uint32_t i = 0; i <= cnl; i++) cbfrom[i] = HIR_NO_LOCAL;
+          for (size_t ci = 0; ci < ch->captures.len; ci++) {
+            const HirLocal ol = ch->captures.ptr[ci].outer_local, il = ch->captures.ptr[ci].inner_local;
+            if (ol < nl && il < cnl && bfrom[ol] != HIR_NO_LOCAL) cbfrom[il] = bfrom[ol];
+          }
+          bad = func_moves_bfrom(prog, hir, root_fn, ch, cbfrom, false, vars, args, count, at, who);
+          ms_free(cbfrom);
+        }
+        continue;
+      }
+      if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
+        const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b};
+        const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
+        const uint32_t nops = ops == mops ? 2u : s.rvalue.nargs;
+        for (uint32_t k = 0; !bad && k < nops; k++) {
+          bad = op_moves_param_res(prog, root_fn, fn, bfrom, ops[k], true, vars, args, count, s.pos, at, who);
+        }
+      } else if ((s.rvalue.kind == HRV_USE || s.rvalue.kind == HRV_CONVERT) && assign_is_owned_sink(prog, fn, s.dst)) {
+        bad = op_moves_param_res(prog, root_fn, fn, bfrom, s.rvalue.a, true, vars, args, count, s.pos, at, who);
+      } else if (s.rvalue.kind == HRV_ITER_INIT) {
+        bad = op_moves_param_res(prog, root_fn, fn, bfrom, s.rvalue.a, false, vars, args, count, s.pos, at, who);
+      }
+    }
+    const HirTerm t = bb->term;
+    if (!bad && t.kind == HT_RETURN && !ret_borrowed && t.value.place < np && t.value.ast != 0) {
+      const HirLocal src = bfrom[fn->places.ptr[t.value.place].root];
+      if (src != HIR_NO_LOCAL) {
+        const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[t.value.place].ty, vars, args, count);
+        if (pt != MS_TY_NONE && !ms_ty_is(&prog->types, pt, MS_BUILTIN_Ref) && !ms_check_look_record(prog, pt) &&
+            (hir_ty_needs_drop(prog, pt) || ms_check_holds_resource(prog, pt))) {
+          *at = t.pos;
+          *who = root_fn->locals.ptr[src].name;
+          bad = true;
+        }
+      }
+    } else if (!bad && t.kind == HT_CALL) {
+      const MsCall *call = ms_facts_call(facts, t.ast);
+      const bool own_ctor =
+          call != NULL && call->constructor && (t.dst >= np || !ms_check_look_record(prog, fn->places.ptr[t.dst].ty));
+      for (uint32_t k = 0; !bad && k < t.nargs; k++) {
+        const bool own_arg =
+            own_ctor || (call != NULL && k < call->arg_count && (call->args[k].flags & MS_PARAM_MOVE) != 0);
+        bad = op_moves_param_res(prog, root_fn, fn, bfrom, t.args[k], own_arg, vars, args, count, t.pos, at, who);
+      }
+    }
+  }
+  return bad;
+}
+
+bool hir_moves_instance(MsCheckProgram *prog, uint32_t module, MsNode node, const MsFunc *func, const MsTy *vars,
+                        const MsTy *args, uint32_t count, MsPos *at, MsName *who) {
+  (void)func;
+  HirProgram *hir = ms_hir_attach(prog);
+  const HirFunc *fn = ms_hir_find_func(hir, module, node);
+  if (fn == NULL) return false;
+  const uint32_t nl = (uint32_t)fn->locals.len;
+  HirLocal *bfrom = ms_alloc(((size_t)nl + 1) * sizeof *bfrom);
+  for (uint32_t i = 0; i <= nl; i++) bfrom[i] = HIR_NO_LOCAL;
+  for (uint32_t p = 0; p < fn->nparams; p++) {
+    if ((fn->locals.ptr[p].flags & (HIR_LF_MOVE | HIR_LF_VAR)) == 0) bfrom[p] = p;
+  }
+  const bool ret_borrowed = hir_result_is_borrowed(prog, module, node);
+  const bool bad = func_moves_bfrom(prog, hir, fn, fn, bfrom, ret_borrowed, vars, args, count, at, who);
+  ms_free(bfrom);
+  return bad;
+}
+
+/* ---- Resource-owning closure duplication check ---- */
+
+static bool check_res_fn_copy(MsCheckProgram *prog, const HirFunc *fn, const bool *res_fn, HirOperand op, MsPos pos) {
+  if (op.place >= fn->places.len || op.mode == HIR_MOVE) return false;
+  if (!res_fn[fn->places.ptr[op.place].root]) return false;
+  hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE,
+              "closure owns a resource and cannot be copied; move it at its last use");
+  return true;
+}
+
+void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn) {
+  const uint32_t nl = (uint32_t)fn->locals.len, np = (uint32_t)fn->places.len;
+  if (nl == 0 || fn->blocks.len == 0) return;
+  const MsFacts *facts = &prog->modules.ptr[fn->module].facts;
+  bool *res_fn = ms_alloc_zeroed((size_t)nl + 1);
+  bool any = false;
+  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+    const HirBlockData *bb = &fn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind != HS_ASSIGN || s.dst >= np) continue;
+      const HirLocal dr = fn->places.ptr[s.dst].root;
+      if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
+        const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];
+        if (ms_facts_use(facts, ch->node) != MS_USE_MOVE) continue;
+        for (size_t ci = 0; ci < ch->captures.len; ci++) {
+          const HirLocal ol = ch->captures.ptr[ci].outer_local;
+          if (ol >= nl || !ch->captures.ptr[ci].moves) continue;
+          const MsTy oty = fn->locals.ptr[ol].ty;
+          if (oty != MS_TY_NONE && ms_check_holds_resource(prog, oty) &&
+              !ms_check_property(prog, oty, MS_PROPERTY_CLONABLE)) {
+            res_fn[dr] = any = true;
+            break;
+          }
+        }
+      } else if (s.rvalue.kind == HRV_REF && s.rvalue.a.place < np && s.rvalue.ref_id != 0 &&
+                 ms_facts_use(facts, s.rvalue.ref_id) == MS_USE_MOVE && s.rvalue.a.mode == HIR_MOVE) {
+        const MsTy sty = fn->places.ptr[s.rvalue.a.place].ty;
+        if (sty != MS_TY_NONE && ms_check_holds_resource(prog, sty) &&
+            !ms_check_property(prog, sty, MS_PROPERTY_CLONABLE)) {
+          res_fn[dr] = any = true;
+        }
+      }
+    }
+  }
+  if (!any) { ms_free(res_fn); return; }
+  for (bool chg = true; chg;) {
+    chg = false;
+    for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+      const HirBlockData *bb = &fn->blocks.ptr[bi];
+      for (size_t si = 0; si < bb->stmts.len; si++) {
+        const HirStmt s = bb->stmts.ptr[si];
+        if (s.kind != HS_ASSIGN || s.dst >= np) continue;
+        const HirLocal dr = fn->places.ptr[s.dst].root;
+        if (res_fn[dr]) continue;
+        if ((s.rvalue.kind == HRV_USE || s.rvalue.kind == HRV_CONVERT) && s.rvalue.a.place < np &&
+            res_fn[fn->places.ptr[s.rvalue.a.place].root]) {
+          res_fn[dr] = chg = true;
+        } else if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
+          const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b};
+          const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
+          const uint32_t nops = ops == mops ? 2u : s.rvalue.nargs;
+          for (uint32_t k = 0; k < nops; k++) {
+            if (ops[k].place < np && res_fn[fn->places.ptr[ops[k].place].root]) { res_fn[dr] = chg = true; break; }
+          }
+        } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
+          const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];
+          if (ms_facts_use(facts, ch->node) == MS_USE_MOVE) {
+            for (size_t ci = 0; ci < ch->captures.len; ci++) {
+              const HirLocal ol = ch->captures.ptr[ci].outer_local;
+              if (ol < nl && res_fn[ol]) { res_fn[dr] = chg = true; break; }
+            }
+          }
+        }
+      }
+      const HirTerm t = bb->term;
+      if (t.kind == HT_CALL && t.dst < np && !res_fn[fn->places.ptr[t.dst].root]) {
+        const MsCall *call = ms_facts_call(facts, t.ast);
+        if (call != NULL && call->constructor) {
+          for (uint32_t k = 0; k < t.nargs; k++) {
+            if (t.args[k].place < np && res_fn[fn->places.ptr[t.args[k].place].root]) {
+              res_fn[fn->places.ptr[t.dst].root] = chg = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+    const HirBlockData *bb = &fn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind != HS_ASSIGN) continue;
+      if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
+        const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b};
+        const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
+        const uint32_t nops = ops == mops ? 2u : s.rvalue.nargs;
+        for (uint32_t k = 0; k < nops; k++) (void)check_res_fn_copy(prog, fn, res_fn, ops[k], s.pos);
+      } else if ((s.rvalue.kind == HRV_USE || s.rvalue.kind == HRV_CONVERT) && assign_is_owned_sink(prog, fn, s.dst)) {
+        (void)check_res_fn_copy(prog, fn, res_fn, s.rvalue.a, s.pos);
+      } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
+        const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];
+        if (ms_facts_use(facts, ch->node) == MS_USE_MOVE) {
+          for (size_t ci = 0; ci < ch->captures.len; ci++) {
+            const HirLocal ol = ch->captures.ptr[ci].outer_local;
+            if (ol < nl && res_fn[ol] && !ch->captures.ptr[ci].moves) {
+              hir_reportf(prog, fn->module, s.pos, MS_CHECK_TYPE,
+                          "closure owns a resource and cannot be copied; move it at its last use");
+            }
+          }
+        }
+      }
+    }
+    const HirTerm t = bb->term;
+    if (t.kind == HT_CALL) {
+      const MsCall *call = ms_facts_call(facts, t.ast);
+      if (hir_call_is_clone(prog, t.expr) && t.nargs > 0 && t.args[0].place < np &&
+          res_fn[fn->places.ptr[t.args[0].place].root]) {
+        hir_reportf(prog, fn->module, t.pos, MS_CHECK_TYPE, "closure owns a resource and cannot be cloned");
+      } else if (call != NULL) {
+        for (uint32_t k = 0; k < t.nargs; k++) {
+          if (call->constructor || (k < call->arg_count && (call->args[k].flags & MS_PARAM_MOVE) != 0)) {
+            (void)check_res_fn_copy(prog, fn, res_fn, t.args[k], t.pos);
+          }
+        }
+      }
+    } else if (t.kind == HT_RETURN) {
+      (void)check_res_fn_copy(prog, fn, res_fn, t.value, t.pos);
+    }
+  }
+  ms_free(res_fn);
+}

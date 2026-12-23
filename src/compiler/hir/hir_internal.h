@@ -87,6 +87,9 @@ bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const 
                               const HirTerm *t, uint32_t k, MsTy dst_ty, bool is_ok_in_borrow);
 bool hir_type_ref_has_ref(const MsTypeRef *t);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
+bool hir_call_is_clone(const MsCheckProgram *prog, const MsExpr *expr);
+bool hir_ref_is_mutating(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy recv_ty);
+void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn);
 
 void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceId *roots, const uint8_t *proj_moved, uint32_t nlocals, uint32_t nplaces, const uint8_t *st, MsPos pos, HirDiagList *diags);
 bool hir_place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *fn, const uint32_t *first,

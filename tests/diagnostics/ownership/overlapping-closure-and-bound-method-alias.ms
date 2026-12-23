@@ -45,3 +45,5 @@ fn bad_call_closure_with_captured() Void {
 	cb(xs)
 }
 // expect-error: MS3000 24:5 callable argument mutates `xs` which is also borrowed in the same call; avoid mutating `xs` during the call
+// expect-error: MS3000 29:5 callable argument mutates `xs` which is also borrowed in the same call; avoid mutating `xs` during the call
+// expect-error: MS3000 35:5 callable argument mutates `xs` which is also borrowed in the same call; avoid mutating `xs` during the call

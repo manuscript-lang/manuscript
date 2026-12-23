@@ -247,8 +247,8 @@ static bool hl_bound_resolve_method(Lower *cx, const MsFacts *facts, const Lower
   return true;
 }
 
-static const MsExpr *hl_iface_op_default(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
-                                         const MsRef *ref, uint32_t mid, uint32_t param_idx, uint32_t *mod_out) {
+static const MsMethod *hl_iface_op_decl(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
+                                        const MsRef *ref, uint32_t mid, uint32_t *mod_out) {
   MsSymbolId sym = fn_symbol_at(cx, ref->decl);
   if (sym == 0 && mem != NULL && mem->kind == MS_E_MEMBER) {
     const MsTy raw = ms_facts_type(facts, mem->u.member.left->id);
@@ -273,8 +273,14 @@ static const MsExpr *hl_iface_op_default(Lower *cx, const MsFacts *facts, const 
       }
     }
   }
+  if (m != NULL && mod_out != NULL) *mod_out = cx->program->symbols.ptr[sym].module;
+  return m;
+}
+
+static const MsExpr *hl_iface_op_default(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
+                                         const MsRef *ref, uint32_t mid, uint32_t param_idx, uint32_t *mod_out) {
+  const MsMethod *m = hl_iface_op_decl(cx, facts, subst, mem, ref, mid, mod_out);
   if (m == NULL || param_idx >= m->func.params.len) return NULL;
-  if (mod_out != NULL) *mod_out = cx->program->symbols.ptr[sym].module;
   return m->func.params.ptr[param_idx]->def;
 }
 
@@ -326,7 +332,12 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   const MsExpr *mem = rv->expr != NULL && rv->expr->kind == MS_E_APPLY ? rv->expr->u.apply.left : rv->expr;
   uint32_t callee = MIR_NONE;
   bool mutating = false;
-  if (ref->kind == MS_REF_METHOD) (void)hl_bound_resolve_method(cx, hl->facts, hl->subst, rv, ref, &callee, &mutating);
+  if (ref->kind == MS_REF_METHOD) {
+    (void)hl_bound_resolve_method(cx, hl->facts, hl->subst, rv, ref, &callee, &mutating);
+  } else if (ref->kind == MS_REF_OPERATION) {
+    const MsMethod *op_decl = hl_iface_op_decl(cx, hl->facts, hl->subst, mem, ref, ref->index, NULL);
+    mutating = op_decl != NULL && op_decl->mutating;
+  }
 
   MirTy cap_ty = MIR_VOID;
   bool scoped = false;
@@ -351,13 +362,23 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   if (d->nargs == 0 && !mutating && hl_bound_is_len_or_empty(cx, mem, cap_ty, &is_empty)) {
     res = hl_emit_len_or_empty_val(cx, &b, cap0, cap_ty, stub.ret, is_empty);
   } else if (ref->kind == MS_REF_OPERATION) {
-    const MirTyData *rd = mir_ty_data(cx->module, cap_ty);
+    MirTy iface_ty = cap_ty;
+    if (mutating) {
+      const MirTy expected = hl_post_conv_mty(cx, hl->facts, hl->subst, hl->hfn, rv->a, hl->receiver_mty);
+      const MirTyData *ed = expected != MIR_NONE ? mir_ty_data(cx->module, expected) : NULL;
+      iface_ty = ed != NULL && ed->kind == MK_REF ? ed->elem : expected;
+    }
+    const MirTyData *rd = mir_ty_data(cx->module, iface_ty);
     const uint32_t mid = hl_member_op_index(cx, hl->facts, hl->subst, mem, ref->index);
     const MirMethodSig *msig = &cx->module->ifaces.ptr[rd->id].methods[mid];
     MirValue stack_a[17], stack_df[16];
     MirValue *args = d->nargs + 1 <= 17 ? stack_a : ms_alloc((d->nargs + 1u) * sizeof *args);
     MirValue *drop_flags = d->nargs <= 16 ? stack_df : ms_alloc((d->nargs + 1u) * sizeof *drop_flags);
-    args[0] = cap0;
+    MirValue self_val = mutating ? mir_b_load(&b, cap0, iface_ty) : cap0;
+    if (!mutating && msig->consumes && mir_needs_drop(cx->module, iface_ty)) {
+      self_val = mir_b_clone(&b, self_val, iface_ty);
+    }
+    args[0] = self_val;
     for (uint32_t i = 0; i < d->nargs; i++) {
       uint32_t dmod = ref->decl.module;
       const MsExpr *def = hl_iface_op_default(cx, hl->facts, hl->subst, mem, ref, mid, i, &dmod);
@@ -367,9 +388,9 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
     }
     if (msig->ret == MIR_PTR && stub.ret != MIR_PTR) {
       MirTy given[17];
-      given[0] = cap_ty;
+      given[0] = iface_ty;
       for (uint32_t i = 0; i < d->nargs; i++) given[i + 1] = msig->params[i];
-      const uint32_t reader = lower_operation_reader(cx, cap_ty, mid, mir_ty_data(cx->module, stub.ret)->is_opt,
+      const uint32_t reader = lower_operation_reader(cx, iface_ty, mid, mir_ty_data(cx->module, stub.ret)->is_opt,
                                                      given, d->nargs + 1, stub.ret);
       res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, reader, args, d->nargs + 1),
                                   cx->module->funcs.ptr[reader].ret_borrowed, &stub);
