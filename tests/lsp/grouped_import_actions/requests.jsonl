@@ -1,0 +1,7 @@
+{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"processId": null, "rootUri": "$ROOT_URI", "capabilities": {}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT_URI/grouped.ms","languageId":"manuscript","version":1,"text":"import (\n\tstdout from \"@std/io/io.ms\",\n\tmin from \"@std/math/math.ms\",\n)\n\nfn main() Void {\n\tx := max(min(1, 2), 3)\n\tvoid stdout().write(f\"{x}\")\n}\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"$ROOT_URI/grouped.ms"},"range":{"start":{"line":0,"character":0},"end":{"line":9,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT_URI/org.ms","languageId":"manuscript","version":1,"text":"import seconds from \"@std/time.ms\"\nimport (\n\tstdout from \"@std/io/io.ms\",\n\tmin from \"@std/math/math.ms\",\n)\n\nfn main() Void {\n\t_ := seconds(1)\n\tx := min(1, 2)\n\tvoid stdout().write(f\"{x}\")\n}\n"}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"$ROOT_URI/org.ms"},"range":{"start":{"line":0,"character":0},"end":{"line":11,"character":0}},"context":{"diagnostics":[],"only":["source.organizeImports"]}}}
+{"jsonrpc": "2.0", "id": 4, "method": "shutdown"}
+{"jsonrpc": "2.0", "method": "exit"}
