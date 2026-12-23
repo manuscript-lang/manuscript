@@ -484,3 +484,59 @@ fn contains_value(haystack, needle &JsonValue) Bool {
 		_ => to_text(haystack).contains(to_text(needle))
 	}
 }
+
+export fn is_blank_byte(b UInt8) Bool {
+	return b == b' ' or b == b'\t' or b == b'\n' or b == b'\r'
+}
+
+fn is_comment_start(source &String, start UInt) Bool {
+	s := source.view(start, source.length())
+	cut UInt := if (
+		s.starts_with("-") and (s.length() == 1 or is_blank_byte(s.view_bytes()[1]))
+	) {
+		1
+	} else {
+		0
+	}
+	return s.view(cut, s.length()).trim_start().starts_with("#")
+}
+
+fn scan_string_end(raw &Bytes, start UInt) UInt {
+	var i = start + 1
+
+	while i < raw.length() {
+		if raw[i] == b'\\' and i + 1 < raw.length() {
+			i += 2
+		} else if raw[i] == b'"' {
+			return i + 1
+		} else {
+			i += 1
+		}
+	}
+
+	return raw.length()
+}
+
+export fn find_action_close(source &String, start UInt) UInt? {
+	if is_comment_start(source, start) {
+		rel := source.view(start, source.length()).index_of("}}")
+		if rel == null { return null }
+
+		return start + rel
+	}
+
+	raw := source.view_bytes()
+	var i = start
+
+	while i < raw.length() {
+		if raw[i] == b'"' {
+			i = scan_string_end(raw, i)
+		} else if raw[i] == b'}' and i + 1 < raw.length() and raw[i + 1] == b'}' {
+			return i
+		} else {
+			i += 1
+		}
+	}
+
+	return null
+}

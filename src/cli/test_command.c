@@ -124,7 +124,7 @@ static int run_plan(MsArena *arena, const TestJob *job, Plan *plan) {
   const MsTestOptions *options = job->options;
   if (options->shuffled) {
     test_plan_shuffle(plan, options->shuffle_seed);
-    test_print(stdout, ms_message_format(arena, "shuffle seed: %z\n", (size_t)options->shuffle_seed));
+    test_print(stdout, ms_message_format(arena, "shuffle seed: %d\n", options->shuffle_seed));
   }
   const bool filtered = options->filter.len > 0 || options->names.len > 0 || options->matching.len > 0 || options->exclude.len > 0;
   if (plan->count == 0 && filtered) {

@@ -196,7 +196,12 @@ _Static_assert(offsetof(MsCertInfo, dns_names) == 48, "MsCertInfo layout");
 _Static_assert(offsetof(MsCertInfo, not_before) == 72, "MsCertInfo layout");
 _Static_assert(offsetof(MsCertInfo, not_after) == 80, "MsCertInfo layout");
 
-typedef enum MsZlibFormat { MS_ZLIB_GZIP = 0, MS_ZLIB_ZLIB = 1, MS_ZLIB_DEFLATE = 2 } MsZlibFormat;
+typedef enum MsZlibFormat {
+  MS_ZLIB_GZIP = 0,
+  MS_ZLIB_ZLIB = 1,
+  MS_ZLIB_DEFLATE = 2,
+  MS_ZLIB_DEFLATE_WS = 3
+} MsZlibFormat;
 
 typedef enum MsZlibFlush { MS_ZLIB_PUSH = 0, MS_ZLIB_SYNC = 1, MS_ZLIB_FINISH = 2 } MsZlibFlush;
 

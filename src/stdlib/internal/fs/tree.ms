@@ -18,33 +18,49 @@ import (
 
 GLOB_CHARACTERS := "*?[]{}()!"
 
-type GlobPatternSpec {
+export type GlobPatternSpec {
 	glob CompiledGlob
 	directories_only, absolute Bool
 	beyond CompiledGlob?
 }
 
-fn without_dot_segments(pattern &String) String {
+fn without_dot_segments(pattern &String, windows Bool) String {
 	parts := pattern.split("/").filter(seg => not seg.is_empty() and seg != ".")
-	leading := if pattern.starts_with("/") { "/" } else { "" }
+	leading := if windows and pattern.starts_with("//") {
+		"//"
+	} else if pattern.starts_with("/") {
+		"/"
+	} else {
+		""
+	}
 	return f"{leading}{parts.join("/")}"
 }
 
-fn compile_pattern_one(pattern &String) GlobPatternSpec! {
+export fn compile_glob_pattern_for(pattern &String, windows Bool) GlobPatternSpec! {
 	if has_nul(pattern) or pattern.view_bytes().decode_utf8() == null {
 		return error(invalid_input())
 	}
 
-	cleaned := without_dot_segments(pattern)
-	glob := compile_glob_raw(false, cleaned)?
+	raw := pattern.view_bytes()
+	slashed := if windows {
+		lossy_utf8(bytes_to_slashes(true, raw))
+	} else {
+		pattern.clone()
+	}
+	cleaned := without_dot_segments(slashed, windows)
+	glob := compile_glob_raw(windows, cleaned)?
 	var beyond CompiledGlob? = null
 	if cleaned.length() > 3 and cleaned.ends_with("/**") {
-		beyond = compile_glob_raw(false, f"{cleaned}/*")?
+		beyond = compile_glob_raw(windows, f"{cleaned}/*")?
 	}
 	return ok(GlobPatternSpec(
-		glob: glob, directories_only: pattern.ends_with("/"),
-		absolute: pattern.starts_with("/"), beyond: beyond
+		glob: glob, directories_only: slashed.ends_with("/"),
+		absolute: bytes_is_absolute(windows, raw), beyond: beyond
 	))
+}
+
+fn compile_pattern_one(pattern &String) GlobPatternSpec! {
+	return compile_glob_pattern_for(pattern, path_host_windows())
 }
 
 fn compile_pattern_list(patterns &List[String]) List[GlobPatternSpec]! {
@@ -93,8 +109,7 @@ fn has_glob_character(part &String) Bool {
 	return false
 }
 
-fn pattern_base(root &Bytes, pattern &String) Bytes {
-	windows := path_host_windows()
+export fn pattern_base_for(root &Bytes, pattern &String, windows Bool) Bytes {
 	pat_bytes := pattern.view_bytes()
 	var base = root.clone()
 	var scan_from UInt = 0
@@ -105,20 +120,32 @@ fn pattern_base(root &Bytes, pattern &String) Bytes {
 		scan_from = p.body
 	}
 
-	tail := pattern.view(scan_from, pattern.length())
+	tail := if windows {
+		lossy_utf8(
+			bytes_to_slashes(
+				true, pat_bytes.view(scan_from, pat_bytes.length())
+			)
+		)
+	} else {
+		pattern.view(scan_from, pattern.length()).clone()
+	}
 
 	for part in tail.split("/") {
 		if part.is_empty() or part == "." { continue }
 		if has_glob_character(part) { break }
 
 		if part == ".." {
-			base = bytes_dirname(path_host_windows(), base)
+			base = bytes_dirname(windows, base)
 		} else {
-			base = bytes_join(path_host_windows(), base, part.view_bytes())
+			base = bytes_join(windows, base, part.view_bytes())
 		}
 	}
 
 	return base
+}
+
+fn pattern_base(root &Bytes, pattern &String) Bytes {
+	return pattern_base_for(root, pattern, path_host_windows())
 }
 
 fn collect_starts(root &Bytes, patterns &List[String]) List[Bytes] {

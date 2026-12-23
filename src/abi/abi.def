@@ -109,6 +109,7 @@ enum MsZlibFormat MS_ZLIB_ ZLIB_
   GZIP 0
   ZLIB 1
   DEFLATE 2
+  DEFLATE_WS 3
 end
 
 enum MsZlibFlush MS_ZLIB_ ZLIB_

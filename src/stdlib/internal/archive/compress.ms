@@ -6,7 +6,8 @@ import (
 
 	ms_zlib_decode, ms_zlib_decoder_free, ms_zlib_decoder_new, ms_zlib_encode,
 	ms_zlib_encoder_free, ms_zlib_encoder_new from "@std/internal/abi/crypto.ms",
-	ZLIB_DEFLATE, ZLIB_FINISH, ZLIB_PUSH, ZLIB_SYNC, ZlibDecoder as AbiZlibDecoder,
+	ZLIB_DEFLATE, ZLIB_DEFLATE_WS, ZLIB_FINISH, ZLIB_PUSH, ZLIB_SYNC,
+	ZlibDecoder as AbiZlibDecoder,
 	ZlibEncoder as AbiZlibEncoder from "@std/internal/abi/types.ms",
 )
 
@@ -103,7 +104,7 @@ export fn zlib_ws_deflate(data &Bytes) Bytes {
 WS_INFLATE_TRAILER Bytes := Bytes([0, 0, 255, 255, 1, 0, 0, 255, 255])
 
 export fn zlib_ws_inflate(data &Bytes, max_bytes UInt?) Bytes! {
-	var dec = zlib_decoder_new(COMPRESS_DEFLATE, max_bytes)?
+	var dec = zlib_decoder_new(ZLIB_DEFLATE_WS, max_bytes)?
 	head := dec.step(data, false)?
 	tail := dec.step(WS_INFLATE_TRAILER, true)?
 	if tail.is_empty() { return ok(head) }

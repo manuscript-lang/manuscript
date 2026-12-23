@@ -15,7 +15,7 @@
 
 void test_options_env(MsArena *arena, const MsTestOptions *options, MsSpanList *env) {
   if (options->runs > 0) ms_span_list_push(env, ms_message_format(arena, "MS_TEST_RUNS=%z", (size_t)options->runs));
-  if (options->has_seed) ms_span_list_push(env, ms_message_format(arena, "MS_TEST_SEED=%z", (size_t)options->seed));
+  if (options->has_seed) ms_span_list_push(env, ms_message_format(arena, "MS_TEST_SEED=%d", options->seed));
   if (options->fuzz_ms > 0) ms_span_list_push(env, ms_message_format(arena, "MS_TEST_FUZZ_MS=%z", (size_t)options->fuzz_ms));
   if (options->bench_time_ms > 0) {
     ms_span_list_push(env, ms_message_format(arena, "MS_BENCH_TIME_MS=%z", (size_t)options->bench_time_ms));

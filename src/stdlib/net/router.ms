@@ -176,14 +176,15 @@ fn var Router.options(
 fn var Router.mount(prefix &String, routes Router) Void! {
 	if prefix.ends_with("/") and prefix != "/" { return error(invalid_pattern(prefix)) }
 
+	void parse_pattern(prefix)?
+
 	var mounted = routes
 	base := if prefix == "/" { "" } else { prefix.clone() }
 	offset := self.groups.length()
-	self.groups.extend(take_all(mounted.groups))
-
-	own := self.groups.length()
-	self.groups.append(take_all(mounted.middleware))
+	own := offset + mounted.groups.length()
 	mounted.routes.reverse()
+
+	var staged List[Route] = []
 
 	while true {
 		popped := mounted.routes.pop()
@@ -191,8 +192,14 @@ fn var Router.mount(prefix &String, routes Router) Void! {
 
 		var route = popped
 		remount(route, base, own, offset)?
-		insert(self.routes, route)?
+		check_duplicate(self.routes, route)?
+		check_duplicate(staged, route)?
+		staged.append(route)
 	}
+
+	self.groups.extend(take_all(mounted.groups))
+	self.groups.append(take_all(mounted.middleware))
+	self.routes.extend(staged)
 }
 
 // Adds middleware around every route and around the 404, 405 and OPTIONS answers.
@@ -244,8 +251,7 @@ fn Router.call(request &HttpRequest) HttpResponse! {
 	return finished(state)
 }
 
-// Adds a route unless one with the same method and shape exists.
-fn insert(var routes &List[Route], route Route) Void! {
+fn check_duplicate(routes &List[Route], route &Route) Void! {
 	shape := shape_of(route.segments)
 	for existing in routes {
 		if existing.method == route.method and shape_of(existing.segments) == shape {
@@ -258,6 +264,11 @@ fn insert(var routes &List[Route], route Route) Void! {
 			))
 		}
 	}
+}
+
+// Adds a route unless one with the same method and shape exists.
+fn insert(var routes &List[Route], route Route) Void! {
+	check_duplicate(routes, route)?
 	routes.append(route)
 }
 

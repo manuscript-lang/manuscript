@@ -47,12 +47,11 @@ fn ndots_value(word &Bytes, from UInt) UInt {
 	var value UInt = 0
 
 	for i in from..word.length() {
-		if value >= 15 { break }
-
 		b := word.get(i)
 		if b < b'0' or b > b'9' { break }
 
 		value = value * 10 + (b - b'0').to_uint64()
+		if value >= 15 { return 15 }
 	}
 
 	return value

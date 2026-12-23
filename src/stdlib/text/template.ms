@@ -267,11 +267,11 @@ fn var Run.branch(branches &List[Branch], otherwise &List[Node], depth UInt) Voi
 	for branch in branches {
 		verdict := self.eval(branch.cond, false)?
 		if truthy(verdict) {
-			return self.nodes(branch.body, depth + 1)
+			return self.nodes(branch.body, depth)
 		}
 	}
 
-	return self.nodes(otherwise, depth + 1)
+	return self.nodes(otherwise, depth)
 }
 
 fn var Run.each(
@@ -280,7 +280,7 @@ fn var Run.each(
 	collection := self.eval(source, false)?
 	var rows = loop_rows(collection)
 	count := rows.length()
-	if count == 0 { return self.nodes(otherwise, depth + 1) }
+	if count == 0 { return self.nodes(otherwise, depth) }
 
 	for i in 0..count {
 		var frame = Map[String, JsonValue]()
@@ -288,7 +288,7 @@ fn var Run.each(
 		frame.add("loop", loop_info(i, count))
 		self.frames.append(frame)
 
-		result := self.nodes(body, depth + 1)
+		result := self.nodes(body, depth)
 		void self.frames.pop()
 		if result.is_error() { return result }
 	}
@@ -297,7 +297,7 @@ fn var Run.each(
 fn var Run.include(name &Expr, depth UInt) Void! {
 	key := to_text(self.eval(name, true)?)
 	limit := self.max_depth
-	if limit != null and depth > limit {
+	if limit != null and depth >= limit {
 		return error(partial_depth_error(name: key, limit: limit))
 	}
 

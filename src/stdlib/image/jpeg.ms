@@ -347,14 +347,21 @@ fn var JpegDecoder.ready_member(head &JpegScanHeader, m UInt) Void! {
 fn var JpegDecoder.restart_at(data &Bytes, var bits &JpegBits) Void! {
 	bits.count = 0
 	bits.acc = 0
-	if bits.pos + 1 >= data.length() or data.get(bits.pos) != 0xFF {
+	if bits.pos >= data.length() or data.get(bits.pos) != 0xFF {
 		return error(bad("missing JPEG restart marker"))
 	}
 
-	rst := data.get(bits.pos + 1)
+	while bits.pos < data.length() and data.get(bits.pos) == 0xFF {
+		bits.pos += 1
+	}
+	if bits.pos >= data.length() {
+		return error(bad("missing JPEG restart marker"))
+	}
+
+	rst := data.get(bits.pos)
 	if rst < 0xD0 or rst > 0xD7 { return error(bad("missing JPEG restart marker")) }
 
-	bits.pos += 2
+	bits.pos += 1
 	bits.eobrun = 0
 	for c in bits.scan.members {
 		self.comps[c].pred = 0

@@ -390,7 +390,7 @@ static int bench_input(MsArena *arena, const MsInvocation *invocation) {
     const TestPlan plan = in.plan;
     if (options.shuffled) {
       test_plan_shuffle(&in.plan, options.shuffle_seed);
-      test_print(stdout, ms_message_format(arena, "shuffle seed: %z\n", (size_t)options.shuffle_seed));
+      test_print(stdout, ms_message_format(arena, "shuffle seed: %d\n", options.shuffle_seed));
     }
     const size_t repeat = options.list ? 1 : options.repeat;
     TestDocument document = {.bench = true, .repeat = repeat, .has_shuffle = options.shuffled,

@@ -1,6 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	JsonValue from "@std/data/json.ms",
+
+	find_action_close, is_blank_byte from "@std/internal/template/value.ms",
 )
 
 // Template errors. Each message names the line, path, filter or partial but never
@@ -126,41 +128,6 @@ type Tok {
 	text String
 }
 
-// Whether the byte at `at` is a space, tab or line break.
-fn is_blank_byte(b UInt8) Bool {
-	return b == b' ' or b == b'\t' or b == b'\n' or b == b'\r'
-}
-
-// An action's text up to the first closing delimiter, even when its body holds a
-// literal opener, and the text after it.
-type ActionText {
-	raw, tail String
-	closed Bool
-}
-
-fn read_action(pieces &List[String], var index &UInt) ActionText {
-	var chunks = List[String]()
-
-	while index < pieces.length() {
-		piece := pieces[index]
-		index += 1
-
-		close := piece.index_of("}}")
-
-		if close != null {
-			chunks.append(piece.view(0, close).clone())
-			return ActionText(
-				raw: chunks.join("{{"),
-				tail: piece.view((close) + 2, piece.length()).clone(), closed: true
-			)
-		}
-
-		chunks.append(piece.clone())
-	}
-
-	return ActionText(raw: "", tail: "", closed: false)
-}
-
 // An action body without its `-` trim markers, and which sides asked for trimming.
 type Trimmed {
 	body String
@@ -183,47 +150,51 @@ fn trim_markers(raw &String) Trimmed {
 
 fn tokenize(source &String) List[Token]! {
 	var tokens = List[Token]()
-
-	// Splitting once keeps lexing linear: each piece starts right after an opening
-	// delimiter.
-	pieces := source.split("{{")
-	var literal = pieces[0].clone()
-	var index UInt = 1
+	var pos UInt = 0
 	var line UInt = 1
 	var trim_next = false
 
-	while index < pieces.length() {
-		var text = literal.clone()
-		if trim_next { text = text.trim_start().clone() }
+	while pos < source.length() {
+		open_rel := source.view(pos, source.length()).index_of("{{")
+		if open_rel == null { break }
 
-		act := read_action(pieces, index)
-		if not act.closed {
+		open := pos + open_rel
+		literal := source.view(pos, open)
+		var text = if trim_next { literal.trim_start().clone() } else { literal.clone() }
+		close := find_action_close(source, open + 2)
+		if close == null {
 			return error(syntax_error(
 				line: line + text.count("\n"), reason: "unterminated action"
 			))
 		}
 
+		raw_action := source.view(open + 2, close)
 		action_line := line + literal.count("\n")
-		marks := trim_markers(act.raw)
+		marks := trim_markers(raw_action)
 		if marks.before { text = text.trim_end().clone() }
 		trim_next = marks.after
 		if not text.is_empty() {
 			tokens.append(Token(action: false, body: text, line: line))
 		}
-		if not marks.body.trim().starts_with("#") {
+
+		trimmed_body := marks.body.trim()
+		if not trimmed_body.starts_with("#") {
 			tokens.append(
 				Token(
-					action: true, body: marks.body.trim().clone(), line: action_line
+					action: true, body: trimmed_body.clone(), line: action_line
 				)
 			)
 		}
-		line = action_line + act.raw.count("\n")
-		literal = act.tail
+		line = action_line + raw_action.count("\n")
+		pos = close + 2
 	}
 
-	var last = literal.clone()
-	if trim_next { last = last.trim_start().clone() }
-	tokens.append(Token(action: false, body: last, line: line))
+	rest := source.view(pos, source.length())
+	tokens.append(Token(
+		action: false,
+		body: if trim_next { rest.trim_start().clone() } else { rest.clone() },
+		line: line
+	))
 	return ok(tokens)
 }
 

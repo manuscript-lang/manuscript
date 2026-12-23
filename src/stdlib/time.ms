@@ -380,8 +380,9 @@ An unknown zone returns `EINVAL`.
 */
 fn Timestamp.format(pattern, zone &String) String! {
 	resolved := load(zone)?
-	at := resolved.at(self.seconds)
-	return ok(time_timestamp_format(self, pattern, at.offset, at.abbreviation))
+	norm := normalize_timestamp(self)
+	at := resolved.at(norm.seconds)
+	return ok(time_timestamp_format(norm, pattern, at.offset, at.abbreviation))
 }
 
 // Date and time fields of a timestamp in one time zone.
