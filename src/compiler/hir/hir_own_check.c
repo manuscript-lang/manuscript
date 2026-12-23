@@ -271,17 +271,15 @@ static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, 
     for (size_t si = bb->stmts.len; si-- > 0;) {
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind == HS_STORAGE_DEAD && s.local < nl && s.local >= fn->nparams) {
+        const HirLocal ret_r = t.kind == HT_RETURN && t.value.place < np ? fn->places.ptr[t.value.place].root : HIR_NO_LOCAL;
         for (uint32_t ci = 0; ci < ncarriers; ci++) {
           const HirLocal h = carriers[ci];
           const uint32_t slot = lv->slot[h];
-          if (h == s.local || slot == UINT32_MAX || !hir_live_bit(cur, slot) || !borrows_from(st, h, s.local) ||
-              (fn->locals.ptr[h].flags & HIR_LF_TEMP) != 0 || fn->locals.ptr[h].name == MS_NAME_EMPTY || reported[h]) {
-            continue;
-          }
+          if (h == s.local || h == ret_r || slot == UINT32_MAX || !hir_live_bit(cur, slot) || !borrows_from(st, h, s.local) || reported[h]) continue;
           reported[h] = true;
-          own_reportf(prog, fn->module, s.pos,
-                      "borrow `%N` outlives its owner `%N`; declare `%N` in an outer scope or clone before storing",
-                      local_display_name(fn, h), local_display_name(fn, s.local), local_display_name(fn, s.local));
+          const MsName hnm = local_display_name(fn, h), snm = local_display_name(fn, s.local);
+          if (hnm != MS_NAME_EMPTY) own_reportf(prog, fn->module, s.pos, "borrow `%N` outlives its owner `%N`; declare `%N` in an outer scope or clone before storing", hnm, snm, snm);
+          else own_reportf(prog, fn->module, s.pos, "borrow outlives its owner `%N`; declare `%N` in an outer scope or clone before storing", snm, snm);
         }
       } else if (s.kind == HS_ASSIGN && s.dst < np) {
         const HirPlace dp = fn->places.ptr[s.dst];
@@ -782,6 +780,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
           const MsTy sty = fn->places.ptr[s.rvalue.a.place].ty;
           const bool is_mut = hir_ref_is_mutating(prog, facts, s.rvalue.expr, sty);
+          if (is_mut && ((fn->locals.ptr[sr].flags & HIR_LF_VAR) == 0 || (os_has(&st, sr, OS_BORROWED) && os_has(&st, sr, OS_ORIG_IMM)))) report_imm_borrow(prog, fn, &st, sr, s.pos, false);
           if (is_mut) (void)bit_set(ensure_bits_row(&scratch, mut_mask, dr, st_nw), sr);
           if (s.rvalue.ref_id != 0 && ms_facts_use(facts, s.rvalue.ref_id) == MS_USE_MOVE &&
               (is_mut || (s.rvalue.a.mode != HIR_MOVE && !is_copy_ty(prog, sty)) || os_has(&st, sr, OS_BORROWED) ||

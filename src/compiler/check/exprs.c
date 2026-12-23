@@ -311,8 +311,9 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
                           : (found.ptr[0].operation != NULL
                                  ? ms_check_operation_declaration(body->program, receiver, found.ptr[0].operation)
                                  : NULL);
-    if (src != NULL && !body->quiet && src->mutating && home == NULL) {
-      report_ownership(body, expr->pos, "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure");
+    if (src != NULL && !body->quiet && src->mutating) {
+      if (home == NULL) report_ownership(body, expr->pos, "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure");
+      else if (!home->is_var) body_reportf(body, expr->pos, MS_CHECK_TYPE, "cannot take a mutating method value of immutable `%N`; declare `%N` as `var` or pass `var`", home->name, home->name);
     }
     check_bound_method_value(body, expr->pos, src, receiver, ty);
     if (home != NULL && takes_element_mutator(t, ty, receiver)) report_ownership(body, expr->pos, "this method takes a callback that can change the receiver's elements, so it cannot be used as a value; call it, or write a closure");
