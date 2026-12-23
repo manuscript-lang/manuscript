@@ -448,7 +448,7 @@ static uint8_t transfer_outcome(MsCurlTransfer *t, MsString *err) {
   *err = static_text(t->error[0] != '\0' ? t->error : curl_easy_strerror(t->result));
   return MS_STATUS_FAILED;
 }
-static bool wait_change(MsCurlTransfer *t) {
+static uint32_t wait_change(MsCurlTransfer *t) {
   if (ms_sched_can_park()) {
     const uint64_t tok = ms_token_new(MS_TOKEN_REMOTE);
     if (tok != 0) {
@@ -458,13 +458,13 @@ static bool wait_change(MsCurlTransfer *t) {
       uv_mutex_lock(&t->lock);
       t->waiter = 0;
       ms_token_free(tok);
-      return (r & MS_WAIT_CANCELLED) != 0;
+      return r;
     }
   }
   t->plain_waiter = true;
   uv_cond_wait(&t->cond, &t->lock);
   t->plain_waiter = false;
-  return false;
+  return 0;
 }
 static void transfer_close_sync(MsCurlTransfer *t) {
   uv_mutex_lock(&t->lock);
@@ -587,13 +587,15 @@ uint8_t msstd_curl_transfer_start(void *c, const MsString *method, const MsStrin
   configure_easy(t, method, url, hdrs, body, send_body != 0, has_dl != 0, dl);
   submit(CMD_START, t, NULL, false);
   uv_mutex_lock(&t->lock);
-  while (!t->head_done && !t->done)
-    if (wait_change(t)) {
+  while (!t->head_done && !t->done) {
+    const uint32_t w = wait_change(t);
+    if ((w & (MS_WAIT_CANCELLED | MS_WAIT_TIMEOUT)) != 0) {
       uv_mutex_unlock(&t->lock);
       transfer_close_sync(t);
       transfer_unref(t);
-      return MS_STATUS_CANCELLED;
+      return (w & MS_WAIT_CANCELLED) != 0 ? MS_STATUS_CANCELLED : MS_STATUS_TIMED_OUT;
     }
+  }
   const bool ready = t->head_done;
   MsString text = ms_string_empty();
   const uint8_t status = ready ? MS_STATUS_OK : transfer_outcome(t, &text);
@@ -653,10 +655,15 @@ uint8_t ms_curl_transfer_read(void *obj, int64_t max, MsBytes *out, MsErr *err) 
       uv_mutex_unlock(&t->lock);
       return status == MS_STATUS_OK ? MS_STATUS_NONE : finish_with(status, &text, err);
     }
-    if (wait_change(t)) {
+    const uint32_t w = wait_change(t);
+    if ((w & MS_WAIT_CANCELLED) != 0) {
       uv_mutex_unlock(&t->lock);
       msstd_curl_transfer_close(obj);
       return MS_STATUS_CANCELLED;
+    }
+    if ((w & MS_WAIT_TIMEOUT) != 0) {
+      uv_mutex_unlock(&t->lock);
+      return MS_STATUS_TIMED_OUT;
     }
   }
 }

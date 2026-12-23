@@ -138,7 +138,7 @@ MsPoolWait ms_pool_run_shielded(MsPoolJobFn run, void *data) {
   PoolJob *j = pool_submit_or_inline(run, NULL, data);
   if (j == NULL) return MS_POOL_DONE;
   const uint32_t got = ms_token_park(j->token, -1);
-  if ((got & MS_WAIT_CANCELLED) != 0) {
+  if (got != 0) {
     uv_mutex_lock(&pool.lock);
     atomic_fetch_add(&pool.finish_waiters, 1);
     while (atomic_load(&j->state) != JOB_DONE) uv_cond_wait(&pool.finished, &pool.lock);
@@ -168,9 +168,9 @@ bool ms_pool_admit(size_t bytes, bool *cancelled) {
   pool.waiters_tail = w;
   uv_mutex_unlock(&pool.lock);
   const uint32_t got = ms_token_park(tok, -1);
-  const bool canceled = (got & MS_WAIT_CANCELLED) != 0;
+  const bool aborted = got != 0;
   bool granted = true;
-  if (canceled) {
+  if (aborted) {
     uv_mutex_lock(&pool.lock);
     granted = true;
     for (Waiter *prev = NULL, *at = pool.waiters_head; at != NULL; prev = at, at = at->next) {
@@ -187,9 +187,9 @@ bool ms_pool_admit(size_t bytes, bool *cancelled) {
     uv_mutex_unlock(&pool.lock);
   }
   ms_token_free(tok);
-  if (canceled) {
+  if (aborted) {
     if (granted) ms_pool_release();
-    *cancelled = true;
+    *cancelled = (got & MS_WAIT_CANCELLED) != 0;
     return false;
   }
   return true;

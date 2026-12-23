@@ -396,11 +396,11 @@ uint8_t msstd_process_command_run_raw(const MsString *prog, const MsList *args, 
       }
       break;
     }
-    if ((res & MS_WAIT_CANCELLED) != 0) {
+    if ((res & (MS_WAIT_CANCELLED | MS_WAIT_TIMEOUT)) != 0) {
       child_kill_group(c);
       child_sig(c, true);
       child_wait_finished(c);
-      status = ms_std_text("cancelled", err);
+      status = (res & MS_WAIT_CANCELLED) != 0 ? ms_std_text("cancelled", err) : ms_std_status(MS_STATUS_TIMED_OUT, err);
       break;
     }
   }
@@ -468,7 +468,8 @@ uint8_t msstd_process_subprocess_wait(void *h, uint8_t has_timeout, int64_t time
       return ms_std_status(MS_STATUS_OK, err);
     }
     if ((res & MS_WAIT_CANCELLED) != 0) return ms_std_text("cancelled", err);
-    if (dl != MS_NO_DEADLINE && ms_sched_now() >= dl) return ms_std_status(MS_STATUS_TIMED_OUT, err);
+    if ((res & MS_WAIT_TIMEOUT) != 0 || (dl != MS_NO_DEADLINE && ms_sched_now() >= dl))
+      return ms_std_status(MS_STATUS_TIMED_OUT, err);
   }
 }
 uint8_t msstd_process_replace_raw(const MsString *prog, const MsList *args, const MsList *env_pairs, MsErr *err) {
