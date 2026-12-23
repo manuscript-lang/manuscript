@@ -673,7 +673,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
   const MirTyData *cd = call->callee.kind == MS_REF_METHOD && total == 1 && dst_ty == mir_b_ty(hl->b, args[0])
                             ? mir_ty_data(hl->cx->module, dst_ty)
                             : NULL;
-  if (cd != NULL && cd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[cd->id].clone_fn1 == callee + 1 &&
+  const MirTypeDef *ctd = cd != NULL && cd->kind == MK_TYPE ? &hl->cx->module->type_defs.ptr[cd->id] : NULL;
+  if (ctd != NULL && ctd->clone_fn1 == callee + 1 &&
+      (ctd->bytes || ctd->seq_elem1 != 0 || ctd->map_key1 != 0 || ctd->drop_fn1 != 0) &&
       hl->b->func.name != cf->name) {
     const MirValue cv = mir_b_clone(hl->b, args[0], dst_ty);
     for (uint32_t i = 0; i < nconv_drops; i++) mir_b_drop(hl->b, conv_drops[i]);

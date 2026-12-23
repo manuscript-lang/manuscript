@@ -105,7 +105,12 @@ static bool lower_inst(LowerCx *cx, MirFunc *func, MirInst *inst, MirValue *rema
   if (inst->op == MOP_MoveOut) { remap[inst->res] = resolve_remap(remap, inst->args[0]); *any_remap = true; return true; }
   if (mir_release_is_forget(inst)) return true;
   if (inst->op == MOP_Clone) {
-    const MirValue src = resolve_remap(remap, inst->args[0]); const MirTy ty = mir_value_ty(func, src); const LowerKind k = kind_of(cx, ty);
+    const MirValue src = resolve_remap(remap, inst->args[0]); const MirTy ty = mir_value_ty(func, src);
+    const MirTyData *d = mir_ty_data(cx->module, mir_ty_unscoped(ty));
+    if (d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].clone_fn1 != 0) {
+      to_call(inst, cx->module->type_defs.ptr[d->id].clone_fn1 - 1); return false;
+    }
+    const LowerKind k = kind_of(cx, ty);
     if (k == LK_PLAIN || (k == LK_STR && cx->str_literal[src])) { remap[inst->res] = src; *any_remap = true; return true; }
     lower_rc_op(cx, inst, k, ty, true); return false;
   }
