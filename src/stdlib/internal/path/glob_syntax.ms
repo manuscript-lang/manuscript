@@ -459,53 +459,30 @@ fn is_group_start(chars &List[Int], at, limit UInt) Bool {
 	return kind and chars[at + 1] == 40
 }
 
-type GroupScan {
-	escaped, in_class Bool
-	class_len UInt
-}
+fn group_skip(chars &List[Int], at, limit UInt) UInt? {
+	c := chars[at]
+	if c == 92 { return if at + 1 < limit { at + 2 } else { limit } }
+	if c != 91 { return null }
 
-// Returns true when scalar `c` is a structural character outside escapes and `[...]`.
-fn var GroupScan.structural(c Int) Bool {
-	if self.escaped {
-		self.escaped = false
-		return false
-	}
+	end := class_end(chars, at, limit)
+	if end == null { return null }
 
-	if self.in_class {
-		if c == 93 and self.class_len > 0 {
-			self.in_class = false
-			self.class_len = 0
-		} else if c == 92 {
-			self.escaped = true
-			self.class_len += 1
-		} else {
-			self.class_len += 1
-		}
-
-		return false
-	}
-
-	if c == 92 {
-		self.escaped = true
-		return false
-	}
-
-	if c == 91 {
-		self.in_class = true
-		self.class_len = 0
-		return false
-	}
-
-	return true
+	return end + 1
 }
 
 fn group_end(chars &List[Int], start, limit UInt) UInt? {
 	var depth = 1
-	var scan = GroupScan(escaped: false, in_class: false, class_len: 0)
+	var i UInt = start
 
-	for i in start..limit {
+	while i < limit {
+		next := group_skip(chars, i, limit)
+
+		if next != null {
+			i = next
+			continue
+		}
+
 		c := chars[i]
-		if not scan.structural(c) { continue }
 
 		if c == 40 {
 			depth += 1
@@ -513,35 +490,40 @@ fn group_end(chars &List[Int], start, limit UInt) UInt? {
 			depth -= 1
 			if depth == 0 { return i }
 		}
+
+		i += 1
 	}
 
 	return null
 }
 
-fn parse_group_alts(
-	chars &List[Int], body_start, end_idx UInt, depth Int
-) List[GlobSeq]! {
-	var alternatives = List[GlobSeq]()
+fn group_splits(chars &List[Int], start, end_idx UInt) List[UInt] {
+	var splits = List[UInt]()
 	var nested = 0
-	var alt_start = body_start
-	var scan = GroupScan(escaped: false, in_class: false, class_len: 0)
+	var i UInt = start
 
-	for i in body_start..end_idx {
+	while i < end_idx {
+		next := group_skip(chars, i, end_idx)
+
+		if next != null {
+			i = next
+			continue
+		}
+
 		c := chars[i]
-		if not scan.structural(c) { continue }
 
 		if c == 40 {
 			nested += 1
 		} else if c == 41 {
 			nested -= 1
 		} else if c == 124 and nested == 0 {
-			alternatives.append(parse_sequence(chars, alt_start, i, depth + 1)?)
-			alt_start = i + 1
+			splits.append(i)
 		}
+
+		i += 1
 	}
 
-	alternatives.append(parse_sequence(chars, alt_start, end_idx, depth + 1)?)
-	return ok(alternatives)
+	return splits
 }
 
 fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
@@ -550,7 +532,15 @@ fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	end_idx := group_end(chars, start + 2, limit)
 	if end_idx == null { return error(invalid_input()) }
 
-	alternatives := parse_group_alts(chars, start + 2, end_idx, depth)?
+	var alternatives = List[GlobSeq]()
+	var alt_start = start + 2
+
+	for split in group_splits(chars, start + 2, end_idx) {
+		alternatives.append(parse_sequence(chars, alt_start, split, depth + 1)?)
+		alt_start = split + 1
+	}
+
+	alternatives.append(parse_sequence(chars, alt_start, end_idx, depth + 1)?)
 	return ok(ParsedAtom(
 		atom: GlobAtom(
 			kind: AtomKind.Group, group_kind: group_kind_of(chars[start]),

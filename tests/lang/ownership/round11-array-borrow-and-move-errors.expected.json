@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate `a` while a borrow of it is still live; finish using the borrow first, or clone before mutating",
+        "position": {
+          "file": "round11-array-borrow-and-move-errors.ms",
+          "line": 18,
+          "column": 5,
+          "offset": 385
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`tok` was already moved; clone it before moving, borrow it instead, or stop using it after the move",
+        "position": {
+          "file": "round11-array-borrow-and-move-errors.ms",
+          "line": 26,
+          "column": 5,
+          "offset": 533
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot move borrowed value `tok` into a new owner; call `.clone()` to copy it, or mark the parameter `move`",
+        "position": {
+          "file": "round11-array-borrow-and-move-errors.ms",
+          "line": 31,
+          "column": 5,
+          "offset": 642
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/round11-array-borrow-and-move-errors.ms:18:5: type: cannot mutate `a` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 18 |     a[0] = []\n    |     ^\n<DIR>/round11-array-borrow-and-move-errors.ms:26:5: type: `tok` was already moved; clone it before moving, borrow it instead, or stop using it after the move\n    |\n 26 |     a[1] = tok\n    |     ^\n<DIR>/round11-array-borrow-and-move-errors.ms:31:5: type: cannot move borrowed value `tok` into a new owner; call `.clone()` to copy it, or mark the parameter `move`\n    |\n 31 |     a[0] = tok\n    |     ^\n3 errors; fix them and re-run\n"
+    }
+  }
+}

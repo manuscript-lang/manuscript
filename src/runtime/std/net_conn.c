@@ -213,7 +213,7 @@ void ms_net_core_close(MsNetCore *c, bool wait) {
   atomic_fetch_add(&c->references, 1);
   if (atomic_load(&c->users) == 0) release_socket(c);
   if (token != 0) {
-    (void)ms_token_park(token, -1);
+    ms_token_park_shielded(token);
     ms_token_free(token);
   }
   ms_net_core_unref(c);

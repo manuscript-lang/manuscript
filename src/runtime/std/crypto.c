@@ -53,7 +53,7 @@ uint8_t ms_crypto_digest(int64_t alg, const MsBytes *data, MsBytes *out, MsErr *
   uint8_t buf[EVP_MAX_MD_SIZE];
   unsigned size = 0;
   const MsSpan in = ms_bytes_span(data);
-  if (EVP_Digest(in.ptr, in.len, buf, &size, md, NULL) == 0) return ms_std_status(MS_STATUS_FAILED, err);
+  if (EVP_Digest(crypto_non_null(in), in.len, buf, &size, md, NULL) == 0) return ms_std_status(MS_STATUS_FAILED, err);
   return finish_bytes(buf, size, out);
 }
 
@@ -61,7 +61,8 @@ uint8_t ms_crypto_digest(int64_t alg, const MsBytes *data, MsBytes *out, MsErr *
 static size_t hmac_raw(int64_t alg, MsSpan key, MsSpan data, uint8_t buf[EVP_MAX_MD_SIZE]) {
   size_t n = 0;
   const char *name = hash_names[alg];
-  if (EVP_Q_mac(NULL, "HMAC", NULL, name, NULL, key.ptr, key.len, data.ptr, data.len, buf, EVP_MAX_MD_SIZE, &n) == NULL)
+  if (EVP_Q_mac(NULL, "HMAC", NULL, name, NULL, crypto_non_null(key), key.len, crypto_non_null(data), data.len, buf,
+                EVP_MAX_MD_SIZE, &n) == NULL)
     return 0;
   return n;
 }
@@ -85,8 +86,8 @@ uint8_t ms_crypto_pbkdf2(int64_t alg, const MsBytes *password, const MsBytes *sa
   const MsSpan pw = ms_bytes_span(password), sl = ms_bytes_span(salt);
   if (pw.len > INT32_MAX || sl.len > INT32_MAX) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   uint8_t *buf = ms_alloc((size_t)length);
-  if (PKCS5_PBKDF2_HMAC((const char *)pw.ptr, (int)pw.len, sl.ptr, (int)sl.len, (int)iterations, md, (int)length,
-                        buf) != 1) {
+  if (PKCS5_PBKDF2_HMAC((const char *)crypto_non_null(pw), (int)pw.len, crypto_non_null(sl), (int)sl.len,
+                        (int)iterations, md, (int)length, buf) != 1) {
     OPENSSL_cleanse(buf, (size_t)length);
     ms_free(buf);
     return ms_std_status(MS_STATUS_FAILED, err);
@@ -108,9 +109,9 @@ uint8_t ms_crypto_hkdf(int64_t alg, const MsBytes *secret, const MsBytes *salt, 
   const char *digest = hash_names[alg];
   OSSL_PARAM params[] = {
       OSSL_PARAM_construct_utf8_string(OSSL_KDF_PARAM_DIGEST, (char *)(uintptr_t)digest, 0),
-      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_KEY, (void *)(uintptr_t)sec.ptr, sec.len),
-      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_SALT, (void *)(uintptr_t)sl.ptr, sl.len),
-      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_INFO, (void *)(uintptr_t)inf.ptr, inf.len),
+      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_KEY, (void *)(uintptr_t)crypto_non_null(sec), sec.len),
+      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_SALT, (void *)(uintptr_t)crypto_non_null(sl), sl.len),
+      OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_INFO, (void *)(uintptr_t)crypto_non_null(inf), inf.len),
       OSSL_PARAM_construct_end(),
   };
   uint8_t *result = ms_alloc((size_t)length);
@@ -175,7 +176,8 @@ static void hasher_start_hmac(Hasher *h, int64_t alg, MsSpan key) {
   if (h->mac_init == NULL) return;
   OSSL_PARAM params[2] = {OSSL_PARAM_construct_utf8_string("digest", (char *)(uintptr_t)hash_names[alg], 0),
                           OSSL_PARAM_construct_end()};
-  if (EVP_MAC_init(h->mac_init, key.ptr, key.len, params) == 0 || (h->mac_cur = EVP_MAC_CTX_dup(h->mac_init)) == NULL)
+  if (EVP_MAC_init(h->mac_init, crypto_non_null(key), key.len, params) == 0 ||
+      (h->mac_cur = EVP_MAC_CTX_dup(h->mac_init)) == NULL)
     hasher_fail(h);
 }
 
@@ -419,7 +421,8 @@ uint8_t ms_poly1305(const MsBytes *key_b, const MsBytes *data_b, MsBytes *out, M
   if (key.len != 32) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   uint8_t tag[GCM_TAG];
   size_t n = 0;
-  if (EVP_Q_mac(NULL, "POLY1305", NULL, NULL, NULL, key.ptr, key.len, data.ptr, data.len, tag, sizeof tag, &n) == NULL)
+  if (EVP_Q_mac(NULL, "POLY1305", NULL, NULL, NULL, key.ptr, key.len, crypto_non_null(data), data.len, tag, sizeof tag,
+                &n) == NULL)
     return ms_std_status(MS_STATUS_FAILED, err);
   return finish_bytes(tag, n, out);
 }

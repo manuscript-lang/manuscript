@@ -1,0 +1,159 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 46,
+          "column": 25,
+          "offset": 1020
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "escaping closure cannot borrow `s`; clone `s` first or move it at its last use",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 52,
+          "column": 5,
+          "offset": 1104
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "escaping method value cannot borrow `xs`; move `xs` at its last use or wrap in a closure",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 60,
+          "column": 5,
+          "offset": 1239
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "returned borrow outlives its owner; return an owned `.clone()` instead",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 61,
+          "column": 5,
+          "offset": 1255
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "escaping method value cannot borrow `c`; move `c` at its last use or wrap in a closure",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 66,
+          "column": 5,
+          "offset": 1348
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "returned borrow outlives its owner; return an owned `.clone()` instead",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 66,
+          "column": 5,
+          "offset": 1348
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "escaping method value cannot borrow `c`; move `c` at its last use or wrap in a closure",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 71,
+          "column": 5,
+          "offset": 1444
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "returned borrow outlives its owner; return an owned `.clone()` instead",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 71,
+          "column": 5,
+          "offset": 1444
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "escaping closure cannot capture borrowed value `h`; clone it before the closure or keep the closure local",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 75,
+          "column": 5,
+          "offset": 1505
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 81,
+          "column": 5,
+          "offset": 1615
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "closure owns a resource and cannot be cloned",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 87,
+          "column": 12,
+          "offset": 1738
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`f` was already moved; clone it before moving, borrow it instead, or stop using it after the move",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 94,
+          "column": 5,
+          "offset": 1858
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating",
+        "position": {
+          "file": "round9-closure-clone-and-escape-regressions.ms",
+          "line": 101,
+          "column": 8,
+          "offset": 1981
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/round9-closure-clone-and-escape-regressions.ms:46:25: type: a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure\n    |\n 46 |     f := make_counter().bump\n    |                         ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:52:5: type: escaping closure cannot borrow `s`; clone `s` first or move it at its last use\n    |\n 52 |     f := () => s.length()\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:60:5: type: escaping method value cannot borrow `xs`; move `xs` at its last use or wrap in a closure\n    |\n 60 |     f := xs.append\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:61:5: type: returned borrow outlives its owner; return an owned `.clone()` instead\n    |\n 61 |     return f.clone()\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:66:5: type: escaping method value cannot borrow `c`; move `c` at its last use or wrap in a closure\n    |\n 66 |     return c.inc\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:66:5: type: returned borrow outlives its owner; return an owned `.clone()` instead\n    |\n 66 |     return c.inc\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:71:5: type: escaping method value cannot borrow `c`; move `c` at its last use or wrap in a closure\n    |\n 71 |     return c.bump\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:71:5: type: returned borrow outlives its owner; return an owned `.clone()` instead\n    |\n 71 |     return c.bump\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:75:5: type: escaping closure cannot capture borrowed value `h`; clone it before the closure or keep the closure local\n    |\n 75 |     f := () => use_handle(h)\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:81:5: type: cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`\n    |\n 81 |     return f.clone()\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:87:12: type: closure owns a resource and cannot be cloned\n    |\n 87 |     g := f.clone()\n    |            ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:94:5: type: `f` was already moved; clone it before moving, borrow it instead, or stop using it after the move\n    |\n 94 |     return [f, f]\n    |     ^\n<DIR>/round9-closure-clone-and-escape-regressions.ms:101:8: type: cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n     |\n 101 |     xs.append(3)\n     |        ^\n13 errors; fix them and re-run\n"
+    }
+  }
+}

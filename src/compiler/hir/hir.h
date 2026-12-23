@@ -116,6 +116,7 @@ typedef enum HirStmtKind {
   HS_STORAGE_LIVE, /* local enters scope */
   HS_STORAGE_DEAD, /* local leaves scope */
   HS_DROP,         /* drop place (optional flag_local != HIR_NO_LOCAL) */
+  HS_RELEASE_BOX,  /* free boxed enum shell of dst for case local after partial field drops */
   HS_SET_FLAG,     /* flag_local = flag_val */
   HS_NOP
 } HirStmtKind;
@@ -128,6 +129,8 @@ typedef struct HirStmt {
   HirPlaceId dst;
   HirLocal local;      /* for STORAGE_LIVE/DEAD, or drop flag_local */
   HirRvalue rvalue;
+  HirLocal *unwind_drops; /* live non-resource locals to drop if this stmt faults/unwinds */
+  uint32_t nunwind_drops;
 } HirStmt;
 MS_LIST_DEFINE(HirStmtList, hir_stmt_list, HirStmt)
 
@@ -277,33 +280,8 @@ static inline bool hir_expr_may_mutate(const MsFacts *facts, const MsExpr *e) {
   }
 }
 
-static inline bool hir_ty_contains_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target) {
-  ty = ms_ty_unref(&prog->types, ty);
-  if (ty == MS_TY_NONE || target == NULL) return false;
-  if (ms_check_def_of(prog, ty) == target) return true;
-  const size_t argc = ms_ty_arg_count(&prog->types, ty);
-  const MsTy *args = argc > 0 ? ms_ty_args(&prog->types, ty) : NULL;
-  for (size_t i = 0; i < argc; i++) {
-    if (hir_ty_contains_def(prog, args[i], target)) return true;
-  }
-  return false;
-}
-
-static inline bool hir_ty_references_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target) {
-  if (hir_ty_contains_def(prog, ty, target)) return true;
-  const MsDef *def = ty != MS_TY_NONE ? ms_check_def_of(prog, ms_ty_unref(&prog->types, ty)) : NULL;
-  for (uint32_t i = 0; def != NULL && i < def->fields.len; i++) {
-    if (hir_ty_contains_def(prog, def->fields.ptr[i].ty, target)) return true;
-  }
-  return false;
-}
-
-static inline bool hir_def_is_self_recursive(const MsCheckProgram *prog, const MsDef *def) {
-  for (uint32_t i = 0; def != NULL && i < def->fields.len; i++) {
-    if (hir_ty_references_def(prog, def->fields.ptr[i].ty, def)) return true;
-  }
-  return false;
-}
+bool hir_ty_references_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target);
+bool hir_def_is_self_recursive(const MsCheckProgram *prog, const MsDef *def);
 
 typedef enum HirDiagKind {
   HDIAG_USE_AFTER_MOVE,

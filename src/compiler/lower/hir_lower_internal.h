@@ -13,6 +13,8 @@ typedef struct HlUnwindPad {
   uint32_t next_bucket;
 } HlUnwindPad;
 
+typedef struct HlUnwindPlan HlUnwindPlan;
+
 typedef struct HirLowerCtx {
   Lower *cx;
   const MsFacts *facts;
@@ -23,10 +25,12 @@ typedef struct HirLowerCtx {
   MirVar *vars;
   MirTy *local_tys;
   uint8_t *borrowed_local;
+  uint8_t *owned_written;
   uint8_t *c_view_local;
   uint32_t *res_closer;
   MirValue *res_live;
   MirValue *res_field_mask;
+  HlUnwindPlan **res_field_plans;
   bool has_res_unwind;
   bool has_drop_unwind;
   MirBlock *mblocks;
@@ -36,7 +40,8 @@ typedef struct HirLowerCtx {
   uint32_t ret_alt_id;
   MirTy err_ty;
   MirTy opt_err_ty;
-  const HirTerm *cur_call;
+  const HirLocal *cur_unwind_drops;
+  uint32_t cur_nunwind_drops;
   const MirFunc *stub;
   uint32_t poff;
   bool is_drop;
@@ -47,9 +52,11 @@ typedef struct HirLowerCtx {
   HlUnwindPad *unwind_pads;
   uint32_t unwind_pad_len, unwind_pad_cap;
   uint32_t *unwind_pad_head;
+  const MirValue *def_drop_flags;
 } HirLowerCtx;
 
 void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause);
+void hl_emit_cur_ssa_drops(HirLowerCtx *hl);
 void hl_emit_unwind_pads(HirLowerCtx *hl);
 void hl_res_field_mask_init(HirLowerCtx *hl);
 void hl_res_field_mask_update(HirLowerCtx *hl, HirPlaceId pid, bool live);
@@ -164,15 +171,18 @@ void hl_emit_simd_store(HirLowerCtx *hl, MirValue seq, MirValue index, MirValue 
 MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t);
 bool hl_emit_cfn_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out);
-MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty);
-void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys, uint32_t n);
+MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty, MirValue *wb_addr);
+void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys, const MirValue *wb_addrs, uint32_t n);
 bool hl_is_int_wrapper(const MirModule *m, MirTy ty);
 bool hl_is_plain_enum_ty(const MirModule *m, MirTy ty);
 bool hl_is_all_opt_record(const MirModule *m, MirTy ty);
 void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *modes, MirTy *tys, uint32_t *cnt);
+void hl_emit_unwind_check_dropping_list(HirLowerCtx *hl, const MirValue *vals, const bool *drop, uint32_t count);
 void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v);
-void hl_emit_unwind_check_many(HirLowerCtx *hl, const MirValue *vals, const bool *drop, uint32_t n);
 void hl_emit_unwind_check_slot(HirLowerCtx *hl, MirValue slot, MirTy ty);
+MirValue hl_emit_clone_dropping(HirLowerCtx *hl, MirValue v, MirTy ty, const MirValue *vals, const bool *drop,
+                                uint32_t count);
+MirValue hl_emit_clone(HirLowerCtx *hl, MirValue v, MirTy ty);
 bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stub, uint32_t func_slot,
                         const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure);
 bool hl_check_place_ref_view(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
@@ -207,20 +217,38 @@ uint32_t hl_build_default_thunk(Lower *cx, uint32_t expr_mod, const MsExpr *def,
                                 MsName display, MirBuilder *fallback_b, const MirValue *fallback_args,
                                 const HirFunc *pre_hfn, const HirFunc **hfn_out, MirParam **mp_out);
 MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
+typedef struct HlConvDrop {
+  MirValue val;
+  bool opt_box_only;
+} HlConvDrop;
+
+static inline void hl_emit_conv_drops(HirLowerCtx *hl, const HlConvDrop *drops, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    if (drops[i].opt_box_only) {
+      const MirTyData *vd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, drops[i].val));
+      mir_b_alt_release(hl->b, drops[i].val, vd->id, MIR_OPT_SOME, UINT32_MAX);
+    } else {
+      mir_b_drop(hl->b, drops[i].val);
+    }
+  }
+}
+
 MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, uint32_t param_idx,
-                             MirTy dst_ty, const MirValue *prev_args, MirValue *err_out, MirTy *err_ty_out);
+                             MirTy dst_ty, const MirValue *prev_args, const HlConvDrop *conv_drops,
+                             uint32_t nconv_drops, uint64_t owned_mask, MirValue *err_out, MirTy *err_ty_out);
 MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MirFunc *cf, uint32_t param_idx,
                                          MirTy dst_ty, MirValue err_res, MirTy err_rty, const MirValue *args,
-                                         const MirValue *dbslots, const MirTy *dbtys, uint32_t dnbox,
-                                         const MirValue *conv_drops, uint32_t nconv_drops);
+                                         const MirValue *dbslots, const MirTy *dbtys, const MirValue *dwb, uint32_t dnbox,
+                                         const HlConvDrop *conv_drops, uint32_t nconv_drops);
 MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
                             uint32_t fallback);
 bool hl_emit_embed_bytes(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
-MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty, bool owned);
+MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MsTy from_ms, MirTy to_ty, bool owned);
 void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *opt_params, uint8_t *mir_reachable);
 void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags);
+const MsExpr *hl_const_expr(Lower *cx, const MsRef *ref);
 MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx);
 MirValue hl_run_synthetic_native(Lower *cx, const MsFacts *facts, const LowerSubst *subst, MirBuilder *b,
                                  const MsExpr *mem, const MsRef *ref, MsTy callee_ty, MirTy recv_slot,
@@ -255,7 +283,7 @@ static inline void hl_clear_res_live(HirLowerCtx *hl, HirLocal loc) {
     mir_b_store(hl->b, hl->res_live[loc], mir_b_bconst(hl->b, false));
   }
   if (loc != HIR_NO_LOCAL && hl->res_field_mask != NULL && hl->res_field_mask[loc] != MIR_NONE) {
-    mir_b_store(hl->b, hl->res_field_mask[loc], mir_b_iconst(hl->b, 0));
+    mir_b_store(hl->b, hl->res_field_mask[loc], mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
   }
 }
 

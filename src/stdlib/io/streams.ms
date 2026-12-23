@@ -78,7 +78,10 @@ export fn collect[T](input ReadStream[T], max_items UInt?) List[T]! {
 	var source = input
 	var items List[T] = []
 
-	for item in source {
+	while true {
+		item := source.next()?
+		if item == null { break }
+
 		items.append(item)
 		if not within(items.length(), max_items) {
 			return error(limit_exceeded())
@@ -110,8 +113,12 @@ fn read_chunks(input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 	var first Bytes? = null
 	var total UInt = 0
 
-	for chunk in source {
-		total += chunk.length()
+	while true {
+		chunk := source.next()?
+		if chunk == null { break }
+
+		n := chunk.length()
+		total += n
 		if not within(total, max_bytes) {
 			return error(limit_exceeded())
 		}
@@ -122,7 +129,7 @@ fn read_chunks(input ReadStream[Bytes], max_bytes UInt?) Bytes! {
 		first = null
 		if held != null { all.append_bytes(held) }
 
-		if total == chunk.length() {
+		if total == n {
 			first = chunk
 		} else {
 			all.append_bytes(chunk)
@@ -144,7 +151,10 @@ export fn copy[T](input ReadStream[T], output WriteStream[T]) Int! {
 	var sink = output
 	var count = 0
 
-	for item in source {
+	while true {
+		item := source.next()?
+		if item == null { break }
+
 		sink.write(item)?
 		count += 1
 	}

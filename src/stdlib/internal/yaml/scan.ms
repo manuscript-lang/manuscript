@@ -485,7 +485,7 @@ fn quoted_or_nested(text &String) Bool {
 fn names_node(text &String, at UInt) Bool {
 	// Quoted or bracketed text is scanned structurally, where a blank can sit inside
 	// it.
-	if quoted_or_nested(text) { return false }
+	if quoted_or_nested(text.view(0, at)) { return false }
 
 	bytes := text.view_bytes()
 	var start UInt = at

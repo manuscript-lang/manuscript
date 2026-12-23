@@ -105,8 +105,8 @@ MirValue hl_call_join(HirLowerCtx *hl, const char *name_text, const MirTy *param
   return mir_b_call_rt(hl->b, mir_extern_intern(hl->cx->module, &def), args, nparams);
 }
 
-static MirValue hl_emit_value_text_cleanup(HirLowerCtx *hl, MirValue val, MirTy ty, MsNode ast,
-                                           const MirValue *prev, const bool *drop, uint32_t nprev) {
+static MirValue hl_emit_value_text_in(HirLowerCtx *hl, MirValue val, MirTy ty, MsNode ast,
+                                      const MirValue *prior, const bool *prior_drop, uint32_t nprior) {
   if (ty == MIR_STR) return mir_b_clone(hl->b, val, MIR_STR);
   const MsTy raw = ast != 0 ? ms_facts_type(hl->facts, ast) : MS_TY_NONE;
   const MsTy checked = raw != MS_TY_NONE
@@ -115,16 +115,14 @@ static MirValue hl_emit_value_text_cleanup(HirLowerCtx *hl, MirValue val, MirTy 
   const uint32_t own = checked != MS_TY_NONE ? lower_named_method(hl->cx, checked, MS_HOOK_TO_STRING) : MIR_NONE;
   if (own != MIR_NONE && hl->cx->module->funcs.ptr[own].nparams == 1 && hl->cx->module->funcs.ptr[own].ret == MIR_STR) {
     const MirValue res = mir_b_call1(hl->b, own, val);
-    if (nprev > 0) hl_emit_unwind_check_many(hl, prev, drop, nprev);
-    else hl_emit_unwind_check(hl);
+    hl_emit_unwind_check_dropping_list(hl, prior, prior_drop, nprior);
     return res;
   }
   const MirTyData *d = mir_ty_data(hl->cx->module, ty);
   if (d != NULL && d->kind == MK_IFACE) {
     const uint32_t mid = hl->cx->module->ifaces.ptr[d->id].nmethods - 1u;
     const MirValue res = mir_b_emit1(hl->b, MOP_Call, val, (MirImm){.tag = MI_METHOD, .a = d->id, .b = mid}, MIR_STR);
-    if (nprev > 0) hl_emit_unwind_check_many(hl, prev, drop, nprev);
-    else hl_emit_unwind_check(hl);
+    hl_emit_unwind_check_dropping_list(hl, prior, prior_drop, nprior);
     return res;
   }
   static const char *const SCALAR_TEXT[MIR_BUILTIN_TYPES] = {
@@ -150,7 +148,7 @@ static MirValue hl_emit_value_text_cleanup(HirLowerCtx *hl, MirValue val, MirTy 
 }
 
 MirValue hl_emit_value_text(HirLowerCtx *hl, MirValue val, MirTy ty, MsNode ast) {
-  return hl_emit_value_text_cleanup(hl, val, ty, ast, NULL, NULL, 0);
+  return hl_emit_value_text_in(hl, val, ty, ast, NULL, NULL, 0);
 }
 
 MirValue hl_emit_make_text(HirLowerCtx *hl, const HirRvalue *rv) {
@@ -177,7 +175,7 @@ MirValue hl_emit_make_text(HirLowerCtx *hl, const HirRvalue *rv) {
     } else if (pty == MIR_INT || pty == MIR_UINT64) {
       any_int = true;
     } else {
-      pv = hl_emit_value_text_cleanup(hl, pv, pty, op.ast, vals, drop, i);
+      pv = hl_emit_value_text_in(hl, pv, pty, op.ast, vals, drop, i);
       pty = MIR_STR;
       drop[i] = true;
     }
@@ -319,9 +317,10 @@ bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint
   return false;
 }
 
-MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty) {
+MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty, MirValue *wb_addr) {
   *box_slot = MIR_NONE;
   *box_ty = MIR_VOID;
+  if (wb_addr != NULL) *wb_addr = MIR_NONE;
   for (size_t i = 0; i < hl->facts->conversions.len; i++) {
     const MsConversion *c = &hl->facts->conversions.ptr[i];
     if (c->node == op.ast && c->kind == MS_CONV_INTERFACE_VIEW) {
@@ -333,12 +332,28 @@ MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, Mir
       return *box_slot;
     }
   }
+  if (wb_addr != NULL && op.place < hl->hfn->places.len && hl_place_is_c_view(hl, op.place)) {
+    MirTy cur = MIR_VOID;
+    const MirValue addr = hl_place_addr(hl, op.place, &cur);
+    if (addr != MIR_NONE && cur != MIR_NONE && cur != MIR_VOID && cur != MIR_PTR && !mir_needs_drop(hl->cx->module, cur)) {
+      const MirValue val = hl_c_load_val(hl, addr, cur);
+      *box_ty = cur;
+      *box_slot = mir_b_slot(hl->b, cur);
+      mir_b_store(hl->b, *box_slot, val);
+      *wb_addr = addr;
+      return *box_slot;
+    }
+  }
   return hl_var_arg_addr(hl, op.place);
 }
 
-void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys, uint32_t n) {
+void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys, const MirValue *wb_addrs, uint32_t n) {
   for (uint32_t i = 0; i < n; i++) {
     if (slots[i] == MIR_NONE) continue;
+    if (wb_addrs != NULL && wb_addrs[i] != MIR_NONE) {
+      hl_c_store_val(hl, wb_addrs[i], mir_b_load(hl->b, slots[i], tys[i]), tys[i]);
+      continue;
+    }
     const MirValue taken = mir_b_take(hl->b, slots[i], tys[i]);
     if (mir_needs_drop(hl->cx->module, tys[i])) mir_b_drop(hl->b, taken);
   }
@@ -367,8 +382,8 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
         val = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, vty == MIR_STR ? "msrt_string_borrow" : "msrt_bytes_borrow",
                                                    &p, 1, vty, true),
                             &val, 1);
-      } else if (mir_needs_drop(hl->cx->module, vty)) {
-        val = mir_b_clone(hl->b, val, vty);
+      } else if (mir_needs_clone(hl->cx->module, vty)) {
+        val = hl_emit_clone(hl, val, vty);
       }
       continue;
     }
@@ -382,12 +397,15 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
     } else if (c->kind == MS_CONV_OPTIONAL_WRAP) {
       const MirTy elem = mir_ty_data(hl->cx->module, to)->elem;
       if (mir_b_ty(hl->b, val) != to && !(mir_b_ty(hl->b, val) == MIR_PTR && elem != MIR_PTR)) {
+        bool boxed_inner = false;
         if (mir_b_ty(hl->b, val) != elem && mir_ty_data(hl->cx->module, elem)->kind == MK_IFACE) {
           val = hl_emit_iface_box(hl, val, c->from, ms_ty_args(&hl->cx->program->types, c->to)[0], elem, want_owned);
+          boxed_inner = true;
         } else if (mir_b_ty(hl->b, val) != elem && mir_ty_data(hl->cx->module, elem)->kind == MK_FN) {
-          val = hl_emit_adapt_fn(hl, val, elem, want_owned);
+          val = hl_emit_adapt_fn(hl, val, c->from, elem, want_owned);
+          boxed_inner = true;
         }
-        val = want_owned ? mir_b_opt_some(hl->b, val, to) : mir_b_opt_view(hl->b, val, to);
+        val = (want_owned || boxed_inner) ? mir_b_opt_some(hl->b, val, to) : mir_b_opt_view(hl->b, val, to);
       }
     } else if (c->kind == MS_CONV_NARROW) {
       const MirTy vty = mir_b_ty(hl->b, val);
@@ -400,12 +418,12 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
       if (rto != MIR_NONE && mir_ty_data(hl->cx->module, rto)->kind == MK_REF) continue;
       if (mir_ty_data(hl->cx->module, mir_b_ty(hl->b, val))->kind == MK_REF) {
         val = mir_b_load(hl->b, val, to);
-        if (want_owned && mir_needs_drop(hl->cx->module, to)) val = mir_b_clone(hl->b, val, to);
+        if (want_owned && mir_needs_clone(hl->cx->module, to)) val = hl_emit_clone(hl, val, to);
       }
     } else if (c->kind == MS_CONV_INTERFACE_VIEW) {
       if (mir_b_ty(hl->b, val) != to) val = hl_emit_iface_box(hl, val, c->from, c->to, to, want_owned);
     } else if (c->kind == MS_CONV_FUNCTION_VALUE) {
-      if (mir_b_ty(hl->b, val) != to) val = hl_emit_adapt_fn(hl, val, to, want_owned);
+      if (mir_b_ty(hl->b, val) != to) val = hl_emit_adapt_fn(hl, val, c->from, to, want_owned);
     }
   }
   return val;

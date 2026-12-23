@@ -47,7 +47,7 @@ static MirValue thunk_result_to_owned(Lower *cx, MirBuilder *b, MirValue res, Mi
   if (sa->cases[0].nfields == 1 && da->cases[0].nfields == 1) {
     const MirTy ok_ty = sa->cases[0].fields[0].ty;
     MirValue v = mir_b_alt_get(b, res, sd->id, 0, 0, ok_ty);
-    if ((sa->borrowed & 1u) != 0 && (da->borrowed & 1u) == 0 && mir_needs_drop(cx->module, ok_ty)) v = mir_b_clone(b, v, ok_ty);
+    if ((sa->borrowed & 1u) != 0 && (da->borrowed & 1u) == 0 && mir_needs_clone(cx->module, ok_ty)) v = mir_b_clone(b, v, ok_ty);
     mir_b_forget(b, res);
     ok_res = mir_b_emit(b, MOP_AltNew, &v, 1, mir_imm_case(dd->id, 0), sig_ret);
   } else {
@@ -84,15 +84,31 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   if (!by_addr) args[0] = mir_b_load_or_take(&b, args[0], data_ty, takes_recv);
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (wrapped[i] != MIR_NONE) unwrap_iface_self(&b, args, i, target.params[i].ty, moved[i]);
   MirValue res = mir_b_call(&b, method, args, target.nparams);
+  const bool need_adapt =
+      res != MIR_NONE &&
+      ((target.ret != sig->ret &&
+        (target.ret == MIR_PTR ||
+         (lower_result_def(cx->module, target.ret, NULL) && lower_result_def(cx->module, sig->ret, NULL)))) ||
+       (target.ret == sig->ret &&
+        (target.ret_borrowed || (target.ret_view && lower_is_iface_or_opt(cx->module, sig->ret))) &&
+        !b.func.ret_borrowed && mir_needs_clone(cx->module, sig->ret)));
+  if (need_adapt) {
+    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+    const MirBlock ok = lower_branch_fail(&b, mir_b_call_rt(&b, cx->unwinding, NULL, 0), true, true);
+    for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (moved[i]) release_moved_iface(&b, wrapped[i]);
+    if (takes_recv) mir_b_free(&b, block);
+    lower_ret_undef(&b, b.func.ret_borrowed);
+    mir_b_switch_to(&b, ok);
+  }
   if (res != MIR_NONE && target.ret != sig->ret) {
     if (target.ret == MIR_PTR && sig->ret != MIR_PTR) {
       res = mir_b_load(&b, res, sig->ret);
-      if (!b.func.ret_borrowed && mir_needs_drop(cx->module, sig->ret)) res = mir_b_clone(&b, res, sig->ret);
+      if (!b.func.ret_borrowed && mir_needs_clone(cx->module, sig->ret)) res = mir_b_clone(&b, res, sig->ret);
     } else if (lower_result_def(cx->module, target.ret, NULL) && lower_result_def(cx->module, sig->ret, NULL)) {
       res = thunk_result_to_owned(cx, &b, res, target.ret, sig->ret);
     }
   } else if (res != MIR_NONE && (target.ret_borrowed || (target.ret_view && lower_is_iface_or_opt(cx->module, sig->ret))) &&
-             !b.func.ret_borrowed && mir_needs_drop(cx->module, sig->ret)) {
+             !b.func.ret_borrowed && mir_needs_clone(cx->module, sig->ret)) {
     res = mir_b_clone(&b, res, sig->ret);
   }
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (moved[i]) release_moved_iface(&b, wrapped[i]);
@@ -180,7 +196,7 @@ MirValue lower_place_read(Lower *cx, MirBuilder *b, MirValue addr, MirTy ret, bo
   mir_b_switch_to(b, ok);
   MirValue part = nullable ? lower_opt_view_at(b, addr, ret)
                            : mir_ty_data(cx->module, ret)->kind == MK_VOID ? mir_b_unit(b) : mir_b_load(b, addr, ret);
-  if (!ret_borrowed && mir_needs_drop(cx->module, ret)) {
+  if (!ret_borrowed && mir_needs_clone(cx->module, ret)) {
     const MirTyData *rd = mir_ty_data(cx->module, ret);
     part = rd->kind == MK_IFACE    ? mir_b_emit1(b, MOP_IfaceNew, part, mir_imm_none(), ret)
            : mir_tydata_is_alt(rd) ? mir_b_emit1(b, MOP_Conv, part, mir_imm_kind(MCA_ALT_BORROW), ret)
@@ -202,7 +218,7 @@ uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool 
   if (nparams > LOWER_MAX_ARGS) return (void)lower_fail(cx, "an interface operation takes too many arguments"), MIR_NONE;
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)nparams + 1);
   for (uint32_t i = 0; i < nparams; i++) mp[i] = (MirParam){params[i], (uint8_t)(i > 0 && mir_owns(sig->owned, i - 1) ? MM_MOVE : MM_BORROW)};
-  const bool ret_borrowed = mir_needs_drop(cx->module, ret);
+  const bool ret_borrowed = mir_needs_clone(cx->module, ret);
   MirBuilder b;
   mir_b_init(&b, cx->module, name, mp, nparams, ret);
   b.func.ret_borrowed = ret_borrowed;
@@ -242,15 +258,12 @@ bool lower_parse_float_lit(MsSpan text, bool is_f32, bool neg, double *out) {
   MsStrBuild clean = ms_strbuild_new();
   for (size_t i = 0; i < text.len; i++) if (text.ptr[i] != '_') ms_strbuild_append_byte(&clean, text.ptr[i]);
   double v = 0;
-  const MsSpan w = ms_strbuild_span(&clean);
   bool ok = true;
-  if (is_f32 && w.len < 128) {
-    char buf[128];
-    __builtin_memcpy(buf, w.ptr, w.len);
-    buf[w.len] = '\0';
-    v = (double)strtof(buf, NULL);
+  if (is_f32) {
+    ms_strbuild_append_byte(&clean, '\0');
+    v = (double)strtof((const char *)clean.bytes.ptr, NULL);
   } else {
-    ok = ms_parse_float(w, &v) == MS_PARSE_FLOAT_OK;
+    ok = ms_parse_float(ms_strbuild_span(&clean), &v) == MS_PARSE_FLOAT_OK;
   }
   ms_strbuild_free(&clean);
   if (neg) v = -v;
@@ -395,6 +408,17 @@ static bool encode_const(ConstEval *ev, const MsExpr *e, MirTy ty, ConstRecipe *
   if (e->kind == MS_E_BOOL) { cpush(out, e->u.flag ? 1 : 0); return ty == MIR_BOOL; }
   if (ty == MIR_BOOL || !eval_number(ev, e, ty, &bits)) return false;
   cpush(out, (int64_t)bits); return true;
+}
+
+bool lower_constant_is_view(Lower *cx, const MsFacts *facts, const MsExpr *expr) {
+  if (expr == NULL || (expr->kind != MS_E_LIST && expr->kind != MS_E_MAP)) return false;
+  ConstEval ev = {.cx = cx, .facts = facts, .check_ty = true};
+  const MirTy ty = cnode_ty(&ev, expr);
+  if (!mir_ty_is_list(cx->module, ty, NULL) && !mir_ty_is_map_or_set(cx->module, ty)) return false;
+  ConstRecipe r = {0};
+  const bool ok = encode_const(&ev, expr, ty, &r) && r.words.len != 0 && r.words.ptr[0] != 0;
+  mir_int64list_free(&r.words);
+  return ok;
 }
 
 MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, const MsExpr *expr) {
@@ -543,7 +567,7 @@ static uint32_t forwarding_closure(Lower *cx, MirTy fn_ty, uint32_t callee) {
   test_closure_begin(cx, &b, MIR_NONE, fn_ty, &slot, values, nparams);
   const MirFunc reserved = cx->module->funcs.ptr[slot], target = cx->module->funcs.ptr[callee];
   const MirValue res = mir_b_call(&b, callee, values + 1, nparams - 1);
-  if (res != MIR_NONE && target.ret_borrowed && !reserved.ret_borrowed && mir_needs_drop(cx->module, reserved.ret)) {
+  if (res != MIR_NONE && target.ret_borrowed && !reserved.ret_borrowed && mir_needs_clone(cx->module, reserved.ret)) {
     lower_b_discard(&b);
     return lower_fail_val(cx, "a function value returns what its function borrows: the result type must say so, or the function must return an owner");
   }

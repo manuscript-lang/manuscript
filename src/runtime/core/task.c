@@ -118,6 +118,7 @@ void ms_task_destroy(MsSched *sched, MsTask *task) {
   ms_free(task->obj_drops.pending);
   ms_free(task->drop_queue.pending);
   ms_fault_text_free(&task->message);
+  ms_fault_text_free(&task->unwind.pending);
   ms_free(task);
 }
 
@@ -131,6 +132,7 @@ void ms_task_recycle(MsSched *sched, MsTask *task) {
   ms_free(task->obj_drops.pending);
   ms_free(task->drop_queue.pending);
   ms_fault_text_free(&task->message);
+  ms_fault_text_free(&task->unwind.pending);
   *task = (MsTask){0};
   task->argument = sched->spare_tasks;
   sched->spare_tasks = task;

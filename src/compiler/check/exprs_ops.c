@@ -201,11 +201,14 @@ static MsTy number_type(Body *body, const MsExpr *expr, MsTy expected, bool nega
   }
   if (kind == NUMBER_FLOAT) {
     const MsTy sized = is_sized_float(body, expected) ? expected : MS_TY_NONE;
-    char buf[128];
-    if (!body->quiet && text.len != 0 && text.len < sizeof buf) {
-      memcpy(buf, text.ptr, text.len); buf[text.len] = '\0';
+    if (!body->quiet && text.len != 0) {
+      MsStrBuild clean = ms_strbuild_new();
+      for (size_t i = 0; i < text.len; i++) if (text.ptr[i] != '_') ms_strbuild_append_byte(&clean, text.ptr[i]);
       const bool narrow = sized != MS_TY_NONE && ms_ty_is(&body->program->types, sized, MS_BUILTIN_Float32);
-      if (!(narrow ? isfinite(strtof(buf, NULL)) : isfinite(strtod(buf, NULL)))) {
+      ms_strbuild_append_byte(&clean, '\0');
+      const bool finite = narrow ? isfinite(strtof((const char *)clean.bytes.ptr, NULL)) : isfinite(strtod((const char *)clean.bytes.ptr, NULL));
+      ms_strbuild_free(&clean);
+      if (!finite) {
         body_reportf(body, expr->pos, MS_CODE(3070, 0), "%s", narrow ? "Float literal is outside finite binary32 range; use a smaller magnitude (about 3.4e38 at most)"
                                                                      : "Float literal is outside finite binary64 range; use a smaller magnitude (about 1.8e308 at most)");
       }

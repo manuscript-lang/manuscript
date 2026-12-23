@@ -171,6 +171,9 @@ fn Path.to_namespaced_path() Path {
 	}
 
 	cleaned := self.normalize().text
+	if cleaned.starts_with("\\\\?\\") or cleaned.starts_with("\\\\.\\") {
+		return Path(cleaned, true)
+	}
 	if cleaned.starts_with("\\\\") {
 		return Path(f"\\\\?\\UNC\\{cleaned.view(2, cleaned.length())}", true)
 	}

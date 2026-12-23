@@ -2,12 +2,13 @@
 
 import (
 	Bytes from "@std/bytes.ms",
+	max_int, min_int from "@std/math/math.ms",
 
 	ByteCursor, ascii_digit, ascii_letter from "@std/internal/text/ascii.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
 	sys_localtime_file from "@std/internal/time/sys.ms",
-	date_from_days, days_from_civil, is_leap, parse_hhmm_offset, time_system_zone,
-	time_zone_data from "@std/internal/time/time.ms",
+	date_from_days, days_from_civil, is_leap, parse_hhmm_offset, saturating_local,
+	time_system_zone, time_zone_data from "@std/internal/time/time.ms",
 )
 
 // Time zones for @std/time: UTC, fixed offsets such as `+05:30`, the host's local zone
@@ -51,9 +52,9 @@ fn rule_at(rule &Footer, unix Int) ZoneAt {
 	saving := rule.dst
 	if saving == null { return standard }
 
-	year := date_from_days(floor_div(unix + rule.std_offset, 86400)).year
-	begin := rule_seconds(saving.start, year) - rule.std_offset
-	finish := rule_seconds(saving.end, year) - saving.offset
+	year := date_from_days(floor_div(saturating_local(unix, rule.std_offset), 86400)).year
+	begin := saturating_local(rule_seconds(saving.start, year), -rule.std_offset)
+	finish := saturating_local(rule_seconds(saving.end, year), -saving.offset)
 	var summer = false
 
 	if begin < finish {
@@ -434,7 +435,10 @@ fn rule_seconds(rule &Rule, year Int) Int {
 		day = days_from_civil(year, 1, 1) + rule.day
 	}
 
-	return day * 86400 + rule.time
+	if day > max_int / 86400 { return max_int }
+	if day < min_int / 86400 { return min_int }
+
+	return saturating_local(day * 86400, rule.time)
 }
 
 // `[+-]hh:mm` as seconds east of UTC, or null.

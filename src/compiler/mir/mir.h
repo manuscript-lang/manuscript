@@ -233,6 +233,7 @@ MS_LIST_DEFINE(MirFuncList, mir_func_list, MirFunc)
 typedef struct MirField { MsName name; MirTy ty; uint32_t default_fn1; bool borrowed; } MirField;
 typedef struct MirTypeDef {
   MsName name; MirField *fields; uint32_t nfields;
+  MirField *union_members; uint32_t nunion_members;
   bool opaque, native, decimal, bytes, c_struct, c_packed, c_union;
   uint32_t seq_elem1, map_key1, map_val1, map_slot1, shared_elem1, text_fn1, json_fn1, drop_fn1, clone_fn1;
 } MirTypeDef;
@@ -361,6 +362,9 @@ static inline bool mir_ty_is_set(const MirModule *m, MirTy type, MirTy *key_out)
 static inline bool mir_tydata_is_alt(const MirTyData *d) { return d->kind == MK_ALTERNATIVE && !d->is_opt; }
 static inline MirTy mir_opt_elem(const MirModule *m, MirTy opt) { return mir_ty_data(m, opt)->elem; }
 bool mir_needs_drop(const MirModule *module, MirTy type);
+bool mir_needs_clone(const MirModule *module, MirTy type);
+bool mir_clone_is_pure(const MirModule *module, MirTy type);
+bool mir_clone_can_unwind(const MirModule *module, MirTy type);
 
 enum { MIR_FN_VAR_SHIFT = 32 };
 static inline bool mir_owns(uint64_t owned, uint32_t i) { return i < 32 && ((owned >> i) & 1) != 0; }

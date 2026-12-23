@@ -56,12 +56,29 @@ typedef struct MsEdge {
   IoRing *ring;
   EdgeRowList rows;
   uint32_t serial;
+  bool overflow;
 } MsEdge;
 enum { EDGE_DRAIN_BATCH = 64 };
 
 static size_t edge_drain(MsEdge *edge, IoRing *ring) {
   struct epoll_event evs[EDGE_DRAIN_BATCH];
   size_t queued = 0;
+  if (edge->overflow) {
+    bool complete = true;
+    for (size_t fd = 0; fd < edge->rows.len; fd++) {
+      EdgeRow *row = &edge->rows.ptr[fd];
+      if (row->cookie == 0 || row->armed == 0) continue;
+      const uint32_t hit = (row->ready & MS_IO_BIT_HUP) != 0 ? row->armed : (row->armed & row->ready);
+      if (hit == 0) continue;
+      if (!ring_push(ring, (MsIoReady){.fd = (uintptr_t)fd, .bits = hit})) {
+        complete = false;
+        break;
+      }
+      queued++;
+      row->armed &= (uint8_t)~hit;
+    }
+    if (complete) edge->overflow = false;
+  }
   for (;;) {
     const uint32_t room = EVENT_CAPACITY - ring_len(ring);
     if (room == 0) return queued;
@@ -79,11 +96,14 @@ static size_t edge_drain(MsEdge *edge, IoRing *ring) {
                                  ? (MS_IO_BIT_READ | MS_IO_BIT_WRITE | MS_IO_BIT_HUP)
                                  : 0);
       row->ready |= (uint8_t)bits;
-      const uint32_t hit = row->armed & bits;
+      const uint32_t hit = (row->ready & MS_IO_BIT_HUP) != 0 ? row->armed : (row->armed & bits);
       if (hit != 0) {
-        (void)ring_push(ring, (MsIoReady){.fd = (uintptr_t)fd, .bits = hit});
-        queued++;
-        row->armed &= (uint8_t)~bits;
+        if (ring_push(ring, (MsIoReady){.fd = (uintptr_t)fd, .bits = hit})) {
+          queued++;
+          row->armed &= (uint8_t)~hit;
+        } else {
+          edge->overflow = true;
+        }
       }
     }
     if (n < batch) return queued;
@@ -298,7 +318,12 @@ void *ms_io_reactor_loop(MsIoReactor *reactor) { return &reactor->loop; }
 static MsIoReactor *reactor_of(const uv_handle_t *h) { return uv_loop_get_data(uv_handle_get_loop(h)); }
 static void on_wake(uv_async_t *h) { reactor_of((const uv_handle_t *)h)->woken = true; }
 static void on_timer(uv_timer_t *h) { (void)h; }
-static bool reactor_pending(const MsIoReactor *r) { return ring_len(&r->ring) > 0 || r->woken; }
+static bool reactor_pending(const MsIoReactor *r) {
+#ifdef __linux__
+  if (r->edge != NULL && r->edge->overflow) return true;
+#endif
+  return ring_len(&r->ring) > 0 || r->woken;
+}
 
 #ifdef _WIN32
 enum { SPIN_BELOW_NS = 1000000, NS_PER_TICK = 100 };
@@ -558,7 +583,11 @@ MsIoWatch ms_io_watch(int fd, uint32_t events) {
       row->armed |= (uint8_t)bits;
       return MS_IO_WATCH_ARMED;
     }
-    return ring_push(&r->ring, (MsIoReady){.fd = (uintptr_t)fd, .bits = held}) ? MS_IO_WATCH_ARMED : MS_IO_WATCH_FAILED;
+    if (!ring_push(&r->ring, (MsIoReady){.fd = (uintptr_t)fd, .bits = held})) {
+      row->armed |= (uint8_t)bits;
+      r->edge->overflow = true;
+    }
+    return MS_IO_WATCH_ARMED;
 #else
     return MS_IO_WATCH_FAILED;
 #endif

@@ -24,7 +24,9 @@ static bool supported(MsCheckProgram *p, MsTy ty, MsTyList *seen) {
   for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == ty) return true;
   ms_ty_list_push(seen, ty);
   const MsTy *args = ms_ty_args(&p->types, ty);
-  if (is_builtin_arity(p, ty, MS_BUILTIN_Nullable, 1) || is_builtin_arity(p, ty, MS_BUILTIN_List, 1)) return supported(p, args[0], seen);
+  if (is_builtin_arity(p, ty, MS_BUILTIN_Nullable, 1) || is_builtin_arity(p, ty, MS_BUILTIN_List, 1) ||
+      is_builtin_arity(p, ty, MS_BUILTIN_Array, 2))
+    return supported(p, args[0], seen);
   if (is_builtin_arity(p, ty, MS_BUILTIN_Map, 2)) return !ms_check_holds_resource(p, args[0]) && supported(p, args[1], seen);
   const MsDef *def = ms_check_def_of(p, ty);
   if (def != NULL && ms_ty_kind(&p->types, ty) == MS_TY_ALTERNATIVE) {
@@ -226,6 +228,36 @@ static void emit_map(Lower *cx, MirBuilder *b, MirValue holder, MsTy value_ty) {
   mir_b_ret(b, mir_b_unit(b));
 }
 
+static void emit_array(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
+  const uint32_t close = part_close(cx, elem);
+  const MirTy arr_ty = mir_b_ty(b, holder);
+  const MirTyData *ad = mir_ty_data(cx->module, arr_ty);
+  const MirTy elem_ty = ad->elem;
+  const int64_t count = (int64_t)ad->id;
+  const int64_t stride = (int64_t)lower_type_mem(cx->module, elem_ty).size;
+  if (count > 0 && (close != MIR_NONE || mir_needs_drop(cx->module, elem_ty))) {
+    const MirVar at = mir_b_declare_var(b, MIR_INT, MM_BORROW);
+    mir_b_def_var(b, at, mir_b_iconst(b, count));
+    const MirBlock header = mir_b_new_block(b), body = mir_b_new_block(b), exit = mir_b_new_block(b);
+    mir_b_jmp(b, header);
+    mir_b_switch_to(b, header);
+    mir_b_cond(b, mir_b_icmp(b, MCC_GT, mir_b_use_var(b, at), mir_b_iconst(b, 0)), body, exit);
+    mir_b_seal_block(b, exit);
+    mir_b_enter(b, body);
+    const MirValue idx = mir_b_binop(b, MOP_ISub, mir_b_use_var(b, at), mir_b_iconst(b, 1));
+    mir_b_def_var(b, at, idx);
+    const MirValue slot = mir_b_emit2(b, MOP_PtrAdd, holder, mir_b_binop(b, MOP_IMul, idx, mir_b_iconst(b, stride)), mir_imm_none(), MIR_PTR);
+    const MirValue item = mir_b_take(b, slot, elem_ty);
+    if (close != MIR_NONE) lower_close_check(b, mir_b_call1(b, close, item));
+    else mir_b_drop(b, item);
+    mir_b_jmp(b, header);
+    mir_b_seal_block(b, header);
+    mir_b_switch_to(b, exit);
+  }
+  mir_b_free(b, holder);
+  mir_b_ret(b, mir_b_unit(b));
+}
+
 static uint32_t close_parts(Lower *cx, MsTy ty) {
   if (!lower_parts_supported(cx, ty)) return MIR_NONE;
   const MsName name = lower_fmt_name(cx, "close.parts.%u", (unsigned)ty);
@@ -243,6 +275,7 @@ static uint32_t close_parts(Lower *cx, MsTy ty) {
   const MsTyTable *types = &cx->program->types;
   if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Nullable, 1)) emit_optional(cx, &b, holder, ms_ty_args(types, ty)[0]);
   else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_List, 1)) emit_list(cx, &b, holder, ms_ty_args(types, ty)[0]);
+  else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Array, 2)) emit_array(cx, &b, holder, ms_ty_args(types, ty)[0]);
   else if (ms_ty_kind(types, ty) == MS_TY_ALTERNATIVE) emit_alt(cx, &b, holder, ty);
   else if (is_builtin_arity(cx->program, ty, MS_BUILTIN_Map, 2)) emit_map(cx, &b, holder, ms_ty_args(types, ty)[1]);
   else emit_record(cx, &b, holder, ty, mt);
@@ -270,7 +303,13 @@ static uint32_t build_slot_thunk(Lower *cx, const char *kind, uint32_t method, M
   const MirValue slot = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, returns_result ? mret : MIR_VOID);
   const MirValue closed = mir_b_call1(&b, method, mir_b_load_or_take(&b, slot, ty, mir_needs_drop(cx->module, ty)));
   if (returns_result) { mir_b_ret(&b, closed); return lower_b_finish(&b); }
-  if (closed != MIR_NONE && mir_needs_drop(cx->module, mret)) mir_b_drop(&b, closed);
+  if (closed != MIR_NONE && mir_needs_drop(cx->module, mret)) {
+    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+    const MirBlock ok = lower_branch_fail(&b, mir_b_call_rt(&b, cx->unwinding, NULL, 0), true, true);
+    mir_b_ret(&b, mir_b_unit(&b));
+    mir_b_switch_to(&b, ok);
+    mir_b_drop(&b, closed);
+  }
   mir_b_ret(&b, mir_b_unit(&b));
   return lower_b_finish(&b);
 }
@@ -357,107 +396,484 @@ uint32_t lower_vtable_close_drop(Lower *cx, MsTy receiver, MirTy data_ty) {
   return lower_b_finish(&b);
 }
 
-static void hl_mark_field_move_op(const HirFunc *hfn, HirOperand op, uint8_t *has_move) {
-  if (op.mode != HIR_MOVE || op.place >= hfn->places.len) return;
-  const HirPlace p = hfn->places.ptr[op.place];
-  if (p.proj_len == 1 && hfn->projs.ptr[p.proj_at].kind == HP_FIELD) has_move[p.root] = 1;
+#define HL_UNWIND_MAX_DEPTH 16u
+
+typedef struct HlUnwindLeaf {
+  uint8_t proj_len;
+  uint8_t is_box;
+  uint8_t is_whole_alt;
+  uint8_t case_idx;
+  HirProj projs[HL_UNWIND_MAX_DEPTH];
+} HlUnwindLeaf;
+
+struct HlUnwindPlan {
+  uint8_t nleaves;
+  HlUnwindLeaf leaves[64];
+};
+
+typedef struct HlMovePath {
+  HirLocal root;
+  uint8_t len;
+  HirProj projs[HL_UNWIND_MAX_DEPTH];
+} HlMovePath;
+
+static MsTy hl_unwind_local_ct(const HirLowerCtx *hl, uint32_t idx) {
+  const MsTy raw = (hl->stub->closer && idx == 0 && hl->receiver_ty != MS_TY_NONE)
+                       ? hl->receiver_ty
+                       : hl->hfn->locals.ptr[idx].ty;
+  return raw != MS_TY_NONE
+             ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count)
+             : MS_TY_NONE;
 }
 
-/* Allocates a per-field 64-bit liveness bitmask for resource-holding record locals
- * that have projected field moves, so unwinding closes only still-live fields. */
+static bool hl_proj_eq(HirProj a, HirProj b) { return a.kind == b.kind && a.idx == b.idx; }
+
+static bool hl_norm_place_projs(const HirLowerCtx *hl, HirPlaceId pid, HirProj *out, uint8_t *len_out) {
+  const HirPlace p = hl->hfn->places.ptr[pid];
+  MirTy cur = hl->local_tys[p.root];
+  if (cur == MIR_NONE || cur == MIR_PTR) return false;
+  uint32_t cur_case = UINT32_MAX;
+  uint8_t len = 0;
+  for (uint32_t k = 0; k < p.proj_len; k++) {
+    const HirProj pr = hl->hfn->projs.ptr[p.proj_at + k];
+    const MirTyData *d = mir_ty_data(hl->cx->module, cur);
+    if (d == NULL) return false;
+    if (d->kind == MK_REF && cur_case == UINT32_MAX) {
+      cur = d->elem;
+      d = mir_ty_data(hl->cx->module, cur);
+      if (d == NULL) return false;
+    }
+    if (d->is_opt && cur_case == UINT32_MAX && pr.kind != HP_CASE) {
+      if (len + 2u > HL_UNWIND_MAX_DEPTH) return false;
+      out[len++] = (HirProj){.kind = HP_CASE, .idx = MIR_OPT_SOME};
+      out[len++] = (HirProj){.kind = HP_FIELD, .idx = 0};
+      cur = d->elem;
+      d = mir_ty_data(hl->cx->module, cur);
+      if (d == NULL) return false;
+    }
+    if (pr.kind == HP_CASE) {
+      if (len + 1u > HL_UNWIND_MAX_DEPTH) return false;
+      out[len++] = pr;
+      cur_case = pr.idx;
+    } else if (pr.kind == HP_FIELD) {
+      if (len + 1u > HL_UNWIND_MAX_DEPTH) return false;
+      out[len++] = pr;
+      if (cur_case != UINT32_MAX) {
+        if (d->kind != MK_ALTERNATIVE) return false;
+        if (d->is_opt) {
+          cur = d->elem;
+        } else {
+          const MirAltDef *alt = &hl->cx->module->alts.ptr[d->id];
+          if (cur_case >= alt->ncases || pr.idx >= alt->cases[cur_case].nfields) return false;
+          cur = alt->cases[cur_case].fields[pr.idx].ty;
+        }
+        cur_case = UINT32_MAX;
+      } else if (d->kind == MK_TYPE && !hl->cx->module->type_defs.ptr[d->id].c_union) {
+        const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[d->id];
+        if (pr.idx >= tdef->nfields) return false;
+        cur = tdef->fields[pr.idx].ty;
+      } else {
+        return false;
+      }
+    } else {
+      return false;
+    }
+  }
+  *len_out = len;
+  return true;
+}
+
+static bool hl_is_whole_case_move(const HirLowerCtx *hl, HirPlaceId pid) {
+  const HirPlace p = hl->hfn->places.ptr[pid];
+  if (p.proj_len < 2 || (p.proj_len % 2u) != 0) return false;
+  MirTy step_ty = hl->local_tys[p.root];
+  if (step_ty == MIR_NONE || step_ty == MIR_PTR) return false;
+  for (uint32_t k = 0; k < p.proj_len; k += 2) {
+    const HirProj cp = hl->hfn->projs.ptr[p.proj_at + k], fp = hl->hfn->projs.ptr[p.proj_at + k + 1];
+    const MirTyData *sd = step_ty != MIR_NONE ? mir_ty_data(hl->cx->module, step_ty) : NULL;
+    if (cp.kind != HP_CASE || fp.kind != HP_FIELD || sd == NULL || sd->kind != MK_ALTERNATIVE) return false;
+    if (sd->is_opt) {
+      step_ty = sd->elem;
+    } else if (cp.idx < hl->cx->module->alts.ptr[sd->id].ncases &&
+               !mir_owns(hl->cx->module->alts.ptr[sd->id].borrowed, cp.idx) &&
+               hl->cx->module->alts.ptr[sd->id].cases[cp.idx].nfields == 1 && fp.idx == 0) {
+      step_ty = hl->cx->module->alts.ptr[sd->id].cases[cp.idx].fields[0].ty;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool hl_has_strict_desc_move(const HirProj *pfx, uint8_t plen, const HlMovePath *moves, uint32_t nmoves,
+                                    HirLocal root) {
+  for (uint32_t i = 0; i < nmoves; i++) {
+    if (moves[i].root != root || moves[i].len <= plen) continue;
+    bool match = true;
+    for (uint8_t k = 0; k < plen; k++) {
+      if (!hl_proj_eq(moves[i].projs[k], pfx[k])) { match = false; break; }
+    }
+    if (match) return true;
+  }
+  return false;
+}
+
+static bool hl_plan_push_leaf(HlUnwindPlan *plan, const HirProj *pfx, uint8_t plen, bool is_box, bool is_whole_alt,
+                              uint8_t case_idx) {
+  if (plan->nleaves >= 64) return false;
+  HlUnwindLeaf *lf = &plan->leaves[plan->nleaves++];
+  lf->proj_len = plen;
+  lf->is_box = is_box ? 1u : 0u;
+  lf->is_whole_alt = is_whole_alt ? 1u : 0u;
+  lf->case_idx = case_idx;
+  for (uint8_t k = 0; k < plen; k++) lf->projs[k] = pfx[k];
+  return true;
+}
+
+static bool hl_collect_unwind_leaves(HirLowerCtx *hl, uint32_t idx, MsTy ct, MirTy mty, HirProj *pfx, uint8_t plen,
+                                     const HlMovePath *moves, uint32_t nmoves, HlUnwindPlan *plan) {
+  const MirTyData *d = mty != MIR_NONE ? mir_ty_data(hl->cx->module, mty) : NULL;
+  if (d == NULL) return true;
+  const bool has_desc = hl_has_strict_desc_move(pfx, plen, moves, nmoves, idx);
+  if (has_desc && d->kind == MK_TYPE) {
+    const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[d->id];
+    const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
+    if (tdef->c_union || def == NULL || plen + 1u > HL_UNWIND_MAX_DEPTH) return false;
+    if (ms_check_closeable(hl->cx->program, ct) && !(plen == 0 && hl->stub->closer && idx == 0)) return false;
+    for (uint32_t fi = 0; fi < tdef->nfields && fi < def->fields.len; fi++) {
+      pfx[plen] = (HirProj){.kind = HP_FIELD, .idx = fi};
+      const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->fields.ptr[fi].ty);
+      if (!hl_collect_unwind_leaves(hl, idx, fct, tdef->fields[fi].ty, pfx, (uint8_t)(plen + 1u), moves, nmoves, plan)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (has_desc && d->kind == MK_ALTERNATIVE) {
+    if (plen + 2u > HL_UNWIND_MAX_DEPTH) return false;
+    if (d->is_opt) {
+      const MsTy inner_ct = ct != MS_TY_NONE ? ms_ty_unwrap_nullable(&hl->cx->program->types, ct) : MS_TY_NONE;
+      pfx[plen] = (HirProj){.kind = HP_CASE, .idx = MIR_OPT_SOME};
+      pfx[plen + 1u] = (HirProj){.kind = HP_FIELD, .idx = 0};
+      if (!hl_collect_unwind_leaves(hl, idx, inner_ct, d->elem, pfx, (uint8_t)(plen + 2u), moves, nmoves, plan)) {
+        return false;
+      }
+      if (mir_ty_opt_boxed(hl->cx->module, d->elem)) {
+        if (!hl_plan_push_leaf(plan, pfx, (uint8_t)(plen + 1u), true, false, MIR_OPT_SOME)) return false;
+      }
+      return true;
+    }
+    const MirAltDef *alt = &hl->cx->module->alts.ptr[d->id];
+    const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
+    if (def == NULL) return false;
+    for (uint32_t ci = 0; ci < alt->ncases && ci < def->cases.len; ci++) {
+      if (alt->cases[ci].nfields == 0) continue;
+      pfx[plen] = (HirProj){.kind = HP_CASE, .idx = ci};
+      if (hl_has_strict_desc_move(pfx, (uint8_t)(plen + 1u), moves, nmoves, idx)) {
+        for (uint32_t fi = 0; fi < alt->cases[ci].nfields && fi < def->cases.ptr[ci].fields.len; fi++) {
+          pfx[plen + 1u] = (HirProj){.kind = HP_FIELD, .idx = fi};
+          const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->cases.ptr[ci].fields.ptr[fi].ty);
+          if (!hl_collect_unwind_leaves(hl, idx, fct, alt->cases[ci].fields[fi].ty, pfx, (uint8_t)(plen + 2u), moves,
+                                        nmoves, plan)) {
+            return false;
+          }
+        }
+        if (!hl_plan_push_leaf(plan, pfx, (uint8_t)(plen + 1u), true, false, (uint8_t)ci)) return false;
+      } else {
+        if (!hl_plan_push_leaf(plan, pfx, (uint8_t)(plen + 1u), false, true, (uint8_t)ci)) return false;
+      }
+    }
+    return true;
+  }
+  const bool is_res = ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, ct);
+  const uint32_t cl = is_res ? lower_resource_closer(hl->cx, ct, mty) : MIR_NONE;
+  const bool is_drop = !is_res && mir_needs_drop(hl->cx->module, mty);
+  if (cl == MIR_NONE && !is_drop) return true;
+  return hl_plan_push_leaf(plan, pfx, plen, false, false, 0);
+}
+
+static void hl_record_partial_move_op(const HirLowerCtx *hl, HirOperand op, uint8_t *has_move, HlMovePath **paths,
+                                      uint32_t *npaths, uint32_t *cap) {
+  const HirFunc *hfn = hl->hfn;
+  if (op.mode != HIR_MOVE || op.place >= hfn->places.len) return;
+  const HirPlace p = hfn->places.ptr[op.place];
+  if (p.proj_len == 0 || hl_is_whole_case_move(hl, op.place)) return;
+  HirProj norm[HL_UNWIND_MAX_DEPTH];
+  uint8_t nlen = 0;
+  if (!hl_norm_place_projs(hl, op.place, norm, &nlen) || nlen == 0) return;
+  has_move[p.root] = 1;
+  for (uint32_t i = 0; i < *npaths; i++) {
+    if ((*paths)[i].root != p.root || (*paths)[i].len != nlen) continue;
+    bool same = true;
+    for (uint8_t k = 0; k < nlen; k++) {
+      if (!hl_proj_eq((*paths)[i].projs[k], norm[k])) { same = false; break; }
+    }
+    if (same) return;
+  }
+  if (*npaths == *cap) {
+    const uint32_t ncap = *cap == 0 ? 16u : *cap * 2u;
+    HlMovePath *np = ms_alloc(ncap * sizeof *np);
+    if (*npaths > 0) __builtin_memcpy(np, *paths, *npaths * sizeof *np);
+    ms_free(*paths);
+    *paths = np;
+    *cap = ncap;
+  }
+  HlMovePath *dst = &(*paths)[(*npaths)++];
+  dst->root = p.root;
+  dst->len = nlen;
+  for (uint8_t k = 0; k < nlen; k++) dst->projs[k] = norm[k];
+}
+
+/* Allocates a per-leaf 64-bit liveness bitmask for record/alternative locals
+ * that have partial moves (including nested fields and Closeable.close() self),
+ * so unwinding closes/drops only still-live subvalues and releases live boxes. */
 void hl_res_field_mask_init(HirLowerCtx *hl) {
   const HirFunc *hfn = hl->hfn;
   const uint32_t nlocals = (uint32_t)hfn->locals.len;
   uint8_t *has_move = ms_alloc_zeroed(nlocals + 1);
+  HlMovePath *paths = NULL;
+  uint32_t npaths = 0, cap = 0;
   for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
     const HirBlockData *bb = &hfn->blocks.ptr[bi];
     for (size_t si = 0; si < bb->stmts.len; si++) {
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind != HS_ASSIGN) continue;
-      hl_mark_field_move_op(hfn, s.rvalue.a, has_move);
-      hl_mark_field_move_op(hfn, s.rvalue.b, has_move);
-      for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) hl_mark_field_move_op(hfn, s.rvalue.args[ai], has_move);
+      hl_record_partial_move_op(hl, s.rvalue.a, has_move, &paths, &npaths, &cap);
+      hl_record_partial_move_op(hl, s.rvalue.b, has_move, &paths, &npaths, &cap);
+      for (uint32_t ai = 0; ai < s.rvalue.nargs; ai++) {
+        hl_record_partial_move_op(hl, s.rvalue.args[ai], has_move, &paths, &npaths, &cap);
+      }
     }
     const HirTerm t = bb->term;
     if (t.kind == HT_CALL) {
-      for (uint32_t ai = 0; ai < t.nargs; ai++) hl_mark_field_move_op(hfn, t.args[ai], has_move);
+      for (uint32_t ai = 0; ai < t.nargs; ai++) {
+        hl_record_partial_move_op(hl, t.args[ai], has_move, &paths, &npaths, &cap);
+      }
     } else if (t.kind == HT_RETURN) {
-      hl_mark_field_move_op(hfn, t.value, has_move);
+      hl_record_partial_move_op(hl, t.value, has_move, &paths, &npaths, &cap);
     }
   }
   for (uint32_t i = 0; i < nlocals; i++) {
-    if (has_move[i] == 0 || hl->res_closer[i] == MIR_NONE || hl->res_live[i] == MIR_NONE) continue;
-    const MirTyData *td = mir_ty_data(hl->cx->module, hl->local_tys[i]);
-    if (td == NULL || td->kind != MK_TYPE) continue;
-    if (hl->cx->module->type_defs.ptr[td->id].nfields > 64) continue;
-    const MsTy raw = hfn->locals.ptr[i].ty;
-    const MsTy ct = raw != MS_TY_NONE
-                        ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count)
-                        : MS_TY_NONE;
-    if (ct == MS_TY_NONE || ms_check_closeable(hl->cx->program, ct)) continue;
+    if (has_move[i] == 0 || hl->res_live[i] == MIR_NONE || hl->slots[i] == MIR_NONE) continue;
+    const MsTy ct = hl_unwind_local_ct(hl, i);
+    if (ct == MS_TY_NONE) continue;
+    HlUnwindPlan tmp = {0};
+    HirProj pfx[HL_UNWIND_MAX_DEPTH];
+    if (!hl_collect_unwind_leaves(hl, i, ct, hl->local_tys[i], pfx, 0, paths, npaths, &tmp) || tmp.nleaves == 0) {
+      continue;
+    }
+    HlUnwindPlan *plan = MS_ARENA_NEW(hl->scratch, HlUnwindPlan);
+    *plan = tmp;
+    hl->res_field_plans[i] = plan;
     hl->res_field_mask[i] = mir_b_slot(hl->b, MIR_UINT64);
+    const uint64_t all_bits = plan->nleaves == 64 ? ~UINT64_C(0) : (UINT64_C(1) << plan->nleaves) - 1u;
     mir_b_store(hl->b, hl->res_field_mask[i],
-                mir_b_emit0(hl->b, MOP_Const, mir_imm_int(i < hfn->nparams ? -1 : 0), MIR_UINT64));
+                mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)(i < hfn->nparams ? all_bits : 0u)), MIR_UINT64));
   }
+  ms_free(paths);
   ms_free(has_move);
 }
 
+static uint64_t hl_plan_prefix_bits(const HlUnwindPlan *plan, const HirProj *pfx, uint8_t plen) {
+  uint64_t bits = 0;
+  for (uint8_t li = 0; li < plan->nleaves; li++) {
+    const HlUnwindLeaf *lf = &plan->leaves[li];
+    if (lf->proj_len < plen) continue;
+    bool match = true;
+    for (uint8_t k = 0; k < plen; k++) {
+      if (!hl_proj_eq(lf->projs[k], pfx[k])) { match = false; break; }
+    }
+    if (match) bits |= UINT64_C(1) << li;
+  }
+  return bits;
+}
+
+static int hl_plan_find_leaf(const HlUnwindPlan *plan, const HirProj *pfx, uint8_t plen, bool is_box,
+                             bool is_whole_alt) {
+  for (uint8_t li = 0; li < plan->nleaves; li++) {
+    const HlUnwindLeaf *lf = &plan->leaves[li];
+    if (lf->proj_len != plen || (lf->is_box != 0) != is_box || (lf->is_whole_alt != 0) != is_whole_alt) continue;
+    bool match = true;
+    for (uint8_t k = 0; k < plen; k++) {
+      if (!hl_proj_eq(lf->projs[k], pfx[k])) { match = false; break; }
+    }
+    if (match) return (int)li;
+  }
+  return -1;
+}
+
 void hl_res_field_mask_update(HirLowerCtx *hl, HirPlaceId pid, bool live) {
-  if (hl->res_field_mask == NULL || pid >= hl->hfn->places.len) return;
+  if (hl->res_field_mask == NULL || hl->res_field_plans == NULL || pid >= hl->hfn->places.len) return;
   const HirPlace p = hl->hfn->places.ptr[pid];
   const MirValue slot = hl->res_field_mask[p.root];
-  if (slot == MIR_NONE) return;
+  const HlUnwindPlan *plan = hl->res_field_plans[p.root];
+  if (slot == MIR_NONE || plan == NULL) return;
+  const uint64_t all_bits = plan->nleaves == 64 ? ~UINT64_C(0) : (UINT64_C(1) << plan->nleaves) - 1u;
   if (p.proj_len == 0) {
-    mir_b_store(hl->b, slot, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(live ? -1 : 0), MIR_UINT64));
+    mir_b_store(hl->b, slot, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)(live ? all_bits : 0u)), MIR_UINT64));
     return;
   }
-  if (p.proj_len == 1 && hl->hfn->projs.ptr[p.proj_at].kind == HP_FIELD) {
-    const uint32_t f = hl->hfn->projs.ptr[p.proj_at].idx;
-    if (f >= 64) return;
-    const MirValue cur = mir_b_load(hl->b, slot, MIR_UINT64);
-    const uint64_t bit = UINT64_C(1) << f;
-    const MirValue mask = mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)(live ? bit : ~bit)), MIR_UINT64);
-    mir_b_store(hl->b, slot, mir_b_emit2(hl->b, live ? MOP_Or : MOP_And, cur, mask, mir_imm_none(), MIR_UINT64));
+  HirProj norm[HL_UNWIND_MAX_DEPTH];
+  uint8_t nlen = 0;
+  if (!hl_norm_place_projs(hl, pid, norm, &nlen)) return;
+  const uint64_t bits = hl_plan_prefix_bits(plan, norm, nlen);
+  if (bits == 0) return;
+  const MirValue cur = mir_b_load(hl->b, slot, MIR_UINT64);
+  const MirValue mask = mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)(live ? bits : ~bits)), MIR_UINT64);
+  mir_b_store(hl->b, slot, mir_b_emit2(hl->b, live ? MOP_Or : MOP_And, cur, mask, mir_imm_none(), MIR_UINT64));
+}
+
+static MirBlock hl_unwind_bit_begin(HirLowerCtx *hl, uint32_t idx, uint8_t bit_idx) {
+  const bool cold = mir_b_func(hl->b)->blocks.ptr[hl->b->cur].cold;
+  const uint64_t bit = UINT64_C(1) << bit_idx;
+  const MirValue cur = mir_b_load(hl->b, hl->res_field_mask[idx], MIR_UINT64);
+  const MirValue masked =
+      mir_b_emit2(hl->b, MOP_And, cur, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)bit), MIR_UINT64),
+                  mir_imm_none(), MIR_UINT64);
+  const MirValue live = mir_b_icmp(hl->b, MCC_NE, masked, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
+  const MirBlock run = mir_b_new_block(hl->b), skip = mir_b_new_block(hl->b);
+  if (cold) {
+    mir_b_func(hl->b)->blocks.ptr[run].cold = true;
+    mir_b_func(hl->b)->blocks.ptr[skip].cold = true;
+  }
+  mir_b_cond_enter(hl->b, live, run, skip);
+  const MirValue cleared =
+      mir_b_emit2(hl->b, MOP_And, cur, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)~bit), MIR_UINT64),
+                  mir_imm_none(), MIR_UINT64);
+  mir_b_store(hl->b, hl->res_field_mask[idx], cleared);
+  return skip;
+}
+
+static void hl_emit_unwind_leaf_action(HirLowerCtx *hl, MsTy ct, MirTy mty, MirValue addr) {
+  const bool is_res = ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, ct);
+  const uint32_t cl = is_res ? lower_resource_closer(hl->cx, ct, mty) : MIR_NONE;
+  if (cl != MIR_NONE) (void)mir_b_call1(hl->b, cl, addr);
+  else if (mir_needs_drop(hl->cx->module, mty)) mir_b_drop(hl->b, mir_b_take(hl->b, addr, mty));
+}
+
+static void hl_emit_unwind_node(HirLowerCtx *hl, uint32_t idx, const HlUnwindPlan *plan, MsTy ct, MirTy mty,
+                                MirValue addr, HirProj *pfx, uint8_t plen) {
+  if (hl_plan_prefix_bits(plan, pfx, plen) == 0) return;
+  const int exact = hl_plan_find_leaf(plan, pfx, plen, false, false);
+  if (exact >= 0) {
+    const MirBlock skip = hl_unwind_bit_begin(hl, idx, (uint8_t)exact);
+    hl_emit_unwind_leaf_action(hl, ct, mty, addr);
+    mir_b_jmp(hl->b, skip);
+    mir_b_enter(hl->b, skip);
+    return;
+  }
+  const MirTyData *d = mty != MIR_NONE ? mir_ty_data(hl->cx->module, mty) : NULL;
+  if (d == NULL) return;
+  const bool cold = mir_b_func(hl->b)->blocks.ptr[hl->b->cur].cold;
+  if (d->kind == MK_TYPE) {
+    const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[d->id];
+    const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
+    if (def == NULL) return;
+    for (uint32_t f = tdef->nfields; f > 0; f--) {
+      const uint32_t fi = f - 1u;
+      if (fi >= def->fields.len) continue;
+      pfx[plen] = (HirProj){.kind = HP_FIELD, .idx = fi};
+      if (hl_plan_prefix_bits(plan, pfx, (uint8_t)(plen + 1u)) == 0) continue;
+      const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->fields.ptr[fi].ty);
+      const MirValue fp = mir_b_ptr_field(hl->b, addr, d->id, fi);
+      hl_emit_unwind_node(hl, idx, plan, fct, tdef->fields[fi].ty, fp, pfx, (uint8_t)(plen + 1u));
+    }
+    return;
+  }
+  if (d->kind == MK_ALTERNATIVE) {
+    const MirValue v = mir_b_load(hl->b, addr, mty);
+    if (d->is_opt) {
+      const MirBlock some_b = mir_b_new_block(hl->b), after_b = mir_b_new_block(hl->b);
+      if (cold) {
+        mir_b_func(hl->b)->blocks.ptr[some_b].cold = true;
+        mir_b_func(hl->b)->blocks.ptr[after_b].cold = true;
+      }
+      mir_b_cond_enter(hl->b, mir_b_opt_is_some(hl->b, v), some_b, after_b);
+      const MirValue ep =
+          mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(mir_b_opt_alt(hl->b, mty), MIR_OPT_SOME, 0), MIR_PTR);
+      const MsTy inner_ct = ct != MS_TY_NONE ? ms_ty_unwrap_nullable(&hl->cx->program->types, ct) : MS_TY_NONE;
+      pfx[plen] = (HirProj){.kind = HP_CASE, .idx = MIR_OPT_SOME};
+      pfx[plen + 1u] = (HirProj){.kind = HP_FIELD, .idx = 0};
+      hl_emit_unwind_node(hl, idx, plan, inner_ct, d->elem, ep, pfx, (uint8_t)(plen + 2u));
+      const int box_i = hl_plan_find_leaf(plan, pfx, (uint8_t)(plen + 1u), true, false);
+      if (box_i >= 0) {
+        const MirBlock skip = hl_unwind_bit_begin(hl, idx, (uint8_t)box_i);
+        mir_b_alt_release(hl->b, v, d->id, MIR_OPT_SOME, UINT32_MAX);
+        mir_b_jmp(hl->b, skip);
+        mir_b_enter(hl->b, skip);
+      }
+      mir_b_jmp(hl->b, after_b);
+      mir_b_enter(hl->b, after_b);
+      return;
+    }
+    const MirAltDef *alt = &hl->cx->module->alts.ptr[d->id];
+    const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
+    if (def == NULL) return;
+    const MirValue tag = mir_b_alt_tag(hl->b, v);
+    const MirBlock done_b = mir_b_new_block(hl->b);
+    if (cold) mir_b_func(hl->b)->blocks.ptr[done_b].cold = true;
+    for (uint32_t ci = 0; ci < alt->ncases && ci < def->cases.len; ci++) {
+      pfx[plen] = (HirProj){.kind = HP_CASE, .idx = ci};
+      if (hl_plan_prefix_bits(plan, pfx, (uint8_t)(plen + 1u)) == 0) continue;
+      const MirBlock case_b = mir_b_new_block(hl->b), next_b = mir_b_new_block(hl->b);
+      if (cold) {
+        mir_b_func(hl->b)->blocks.ptr[case_b].cold = true;
+        mir_b_func(hl->b)->blocks.ptr[next_b].cold = true;
+      }
+      mir_b_cond_enter(hl->b, mir_b_icmp(hl->b, MCC_EQ, tag, mir_b_iconst(hl->b, (int64_t)ci)), case_b, next_b);
+      const int whole_i = hl_plan_find_leaf(plan, pfx, (uint8_t)(plen + 1u), false, true);
+      if (whole_i >= 0) {
+        const MirBlock skip = hl_unwind_bit_begin(hl, idx, (uint8_t)whole_i);
+        hl_emit_unwind_leaf_action(hl, ct, mty, addr);
+        mir_b_jmp(hl->b, skip);
+        mir_b_enter(hl->b, skip);
+      } else {
+        for (uint32_t f = alt->cases[ci].nfields; f > 0; f--) {
+          const uint32_t fi = f - 1u;
+          if (fi >= def->cases.ptr[ci].fields.len) continue;
+          pfx[plen + 1u] = (HirProj){.kind = HP_FIELD, .idx = fi};
+          if (hl_plan_prefix_bits(plan, pfx, (uint8_t)(plen + 2u)) == 0) continue;
+          const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->cases.ptr[ci].fields.ptr[fi].ty);
+          const MirValue fp = mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(d->id, ci, fi), MIR_PTR);
+          hl_emit_unwind_node(hl, idx, plan, fct, alt->cases[ci].fields[fi].ty, fp, pfx, (uint8_t)(plen + 2u));
+        }
+        const int box_i = hl_plan_find_leaf(plan, pfx, (uint8_t)(plen + 1u), true, false);
+        if (box_i >= 0) {
+          const MirBlock skip = hl_unwind_bit_begin(hl, idx, (uint8_t)box_i);
+          mir_b_alt_release(hl->b, v, d->id, ci, UINT32_MAX);
+          mir_b_jmp(hl->b, skip);
+          mir_b_enter(hl->b, skip);
+        }
+      }
+      mir_b_jmp(hl->b, done_b);
+      mir_b_enter(hl->b, next_b);
+    }
+    mir_b_jmp(hl->b, done_b);
+    mir_b_enter(hl->b, done_b);
   }
 }
 
 bool hl_emit_res_field_unwind(HirLowerCtx *hl, uint32_t idx) {
-  if (hl->res_field_mask == NULL || hl->res_field_mask[idx] == MIR_NONE) return false;
-  const MsTy raw = hl->hfn->locals.ptr[idx].ty;
-  const MsTy ct = raw != MS_TY_NONE
-                      ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count)
-                      : MS_TY_NONE;
-  const MsDef *def = ct != MS_TY_NONE ? ms_check_def_of(hl->cx->program, ct) : NULL;
-  const MirTyData *td = mir_ty_data(hl->cx->module, hl->local_tys[idx]);
-  if (def == NULL || td == NULL || td->kind != MK_TYPE) return false;
-  const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[td->id];
-  for (uint32_t f = tdef->nfields; f > 0; f--) {
-    const uint32_t fi = f - 1;
-    if (fi >= def->fields.len || fi >= 64) continue;
-    const MsTy fct = ms_check_part_type(hl->cx->program, ct, def, def->fields.ptr[fi].ty);
-    const MirTy fty = tdef->fields[fi].ty;
-    const bool is_res = ms_check_holds_resource(hl->cx->program, fct);
-    const uint32_t cl = is_res ? lower_resource_closer(hl->cx, fct, fty) : MIR_NONE;
-    const bool is_drop = !is_res && mir_needs_drop(hl->cx->module, fty);
-    if (cl == MIR_NONE && !is_drop) continue;
-    const MirValue cur = mir_b_load(hl->b, hl->res_field_mask[idx], MIR_UINT64);
-    const uint64_t bit = UINT64_C(1) << fi;
-    const MirValue masked = mir_b_emit2(hl->b, MOP_And, cur, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)bit), MIR_UINT64),
-                                        mir_imm_none(), MIR_UINT64);
-    const MirValue live = mir_b_icmp(hl->b, MCC_NE, masked, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
-    const MirBlock run = mir_b_new_block(hl->b), skip = mir_b_new_block(hl->b);
-    mir_b_cond(hl->b, live, run, skip);
-    mir_b_seal_block(hl->b, run);
-    mir_b_switch_to(hl->b, run);
-    const MirValue cleared = mir_b_emit2(hl->b, MOP_And, cur, mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)~bit), MIR_UINT64),
-                                         mir_imm_none(), MIR_UINT64);
-    mir_b_store(hl->b, hl->res_field_mask[idx], cleared);
-    const MirValue fp = mir_b_ptr_field(hl->b, hl->slots[idx], td->id, fi);
-    if (cl != MIR_NONE) (void)mir_b_call1(hl->b, cl, fp);
-    else mir_b_drop(hl->b, mir_b_take(hl->b, fp, fty));
-    mir_b_jmp(hl->b, skip);
-    mir_b_seal_block(hl->b, skip);
-    mir_b_switch_to(hl->b, skip);
+  if (hl->res_field_mask == NULL || hl->res_field_plans == NULL || hl->res_field_mask[idx] == MIR_NONE ||
+      hl->res_field_plans[idx] == NULL) {
+    return false;
   }
+  const MsTy ct = hl_unwind_local_ct(hl, idx);
+  if (ct == MS_TY_NONE) return false;
+  const bool cold = mir_b_func(hl->b)->blocks.ptr[hl->b->cur].cold;
+  const MirValue cur = mir_b_load(hl->b, hl->res_field_mask[idx], MIR_UINT64);
+  const MirValue any = mir_b_icmp(hl->b, MCC_NE, cur, mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
+  const MirBlock run = mir_b_new_block(hl->b), skip = mir_b_new_block(hl->b);
+  if (cold) {
+    mir_b_func(hl->b)->blocks.ptr[run].cold = true;
+    mir_b_func(hl->b)->blocks.ptr[skip].cold = true;
+  }
+  mir_b_cond_enter(hl->b, any, run, skip);
+  HirProj pfx[HL_UNWIND_MAX_DEPTH];
+  hl_emit_unwind_node(hl, idx, hl->res_field_plans[idx], ct, hl->local_tys[idx], hl->slots[idx], pfx, 0);
+  mir_b_store(hl->b, hl->res_field_mask[idx], mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
+  mir_b_store(hl->b, hl->res_live[idx], mir_b_bconst(hl->b, false));
+  mir_b_jmp(hl->b, skip);
+  mir_b_enter(hl->b, skip);
   return true;
 }

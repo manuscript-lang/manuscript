@@ -5,21 +5,118 @@
 /* Clone a borrowed return value when the forwarding closure returns by value. */
 static MirValue hl_clone_borrowed_ret(Lower *cx, MirBuilder *b, MirValue res, bool callee_borrowed,
                                       const MirFunc *stub) {
-  if (res != MIR_NONE && callee_borrowed && !stub->ret_borrowed && mir_needs_drop(cx->module, stub->ret)) {
-    return mir_b_clone(b, res, stub->ret);
+  if (res != MIR_NONE && callee_borrowed && !stub->ret_borrowed && mir_needs_clone(cx->module, stub->ret)) {
+    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+    const LowerPick pk = lower_pick_begin(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), stub->ret, MM_MOVE);
+    lower_pick_else(b, &pk, res);
+    return lower_pick_end(b, &pk, mir_b_clone(b, res, stub->ret));
   }
   return res;
+}
+
+static void hl_drop_unlifted_args(MirBuilder *b, const MirValue *args, const MirValue *drop_flags, uint32_t count) {
+  for (uint32_t i = 0; i < count; i++) {
+    if (drop_flags[i] != MIR_NONE) (void)mir_b_emit2(b, MOP_Drop, drop_flags[i], args[i], mir_imm_none(), MIR_NONE);
+  }
+}
+
+typedef struct HlUnliftCtx {
+  const MirFunc *stub;
+  const MirFunc *callee;      /* NULL for interface op (use msig) */
+  const MirMethodSig *msig;   /* non-NULL for interface op */
+  uint32_t arg_off;           /* 0 for fn_val, 1 for bound method (args[0] = cap0) */
+  MirValue cap_drop;          /* cloned cap0 to drop on unwind, or MIR_NONE */
+  const MirValue *pvals;
+  const MirValue *args;
+  const MirValue *drop_flags;
+  uint32_t cur;
+} HlUnliftCtx;
+
+static void hl_emit_unlift_unwind(Lower *cx, MirBuilder *b, const HlUnliftCtx *uc) {
+  if (uc == NULL) { lower_ret_undef(b, false); return; }
+  if (uc->cap_drop != MIR_NONE) mir_b_drop(b, uc->cap_drop);
+  hl_drop_unlifted_args(b, uc->args + uc->arg_off, uc->drop_flags, uc->cur);
+  for (uint32_t k = 0; k < uc->cur; k++) {
+    const MirParam *cp = uc->callee != NULL ? &uc->callee->params[k + uc->arg_off] : NULL;
+    const bool arg_moved = cp != NULL ? (cp->mode == MM_MOVE && mir_needs_drop(cx->module, cp->ty))
+                                      : (uc->msig != NULL && mir_owns(uc->msig->owned, k) &&
+                                         mir_needs_drop(cx->module, uc->msig->params[k]));
+    if (arg_moved) {
+      mir_b_drop(b, uc->args[k + uc->arg_off]);
+    } else if (uc->stub->params[k + 1].mode == MM_MOVE) {
+      hl_release_moved_param(cx, b, uc->pvals[k + 1], uc->stub->params[k + 1].ty);
+    }
+  }
+  for (uint32_t k = uc->cur + 1; k + 1 < uc->stub->nparams; k++) {
+    if (uc->stub->params[k + 1].mode == MM_MOVE) {
+      hl_release_moved_param(cx, b, uc->pvals[k + 1], uc->stub->params[k + 1].ty);
+    }
+  }
+  lower_ret_undef(b, false);
+}
+
+static void hl_emit_bound_clone_unwind(Lower *cx, MirBuilder *b, const MirFunc *stub, const MirValue *pvals) {
+  if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+  const MirBlock ok_bb = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
+  for (uint32_t k = 1; k < stub->nparams; k++) {
+    if (stub->params[k].mode == MM_MOVE) hl_release_moved_param(cx, b, pvals[k], stub->params[k].ty);
+  }
+  lower_ret_undef(b, false);
+  mir_b_switch_to(b, ok_bb);
+}
+
+static void hl_release_unconsumed_params(Lower *cx, MirBuilder *b, const MirFunc *stub, const MirValue *pvals,
+                                         uint32_t nargs, const MirFunc *cf, const MirMethodSig *msig, uint32_t arg_off) {
+  for (uint32_t i = 0; i < nargs; i++) {
+    const bool callee_moves = cf != NULL ? cf->params[i + arg_off].mode == MM_MOVE
+                                         : (msig != NULL && mir_owns(msig->owned, i));
+    if (stub->params[i + 1].mode == MM_MOVE && !callee_moves) {
+      hl_release_moved_param(cx, b, pvals[i + 1], stub->params[i + 1].ty);
+    }
+  }
 }
 
 /* Unlift a defaulted parameter `Opt[T]` in a forwarding/bound-method thunk back to `T`. */
 static MirValue hl_unlift_opt_arg(Lower *cx, MirBuilder *b, MirValue arg, MirTy want_ty, MirMode want_mode,
                                   uint32_t def_mod, MsParams prev, MsTy self_ty, const MsExpr *def_expr,
-                                  const MirValue *prev_args, MirValue *drop_flag_out) {
+                                  const MirValue *prev_args, MirValue *drop_flag_out, const HlUnliftCtx *uc) {
   if (drop_flag_out != NULL) *drop_flag_out = MIR_NONE;
-  if (mir_b_ty(b, arg) == want_ty) return arg;
+  const bool stub_moves = uc != NULL && uc->stub != NULL && uc->cur + 1u < uc->stub->nparams &&
+                          uc->stub->params[uc->cur + 1u].mode == MM_MOVE;
+  const MirTy arg_ty = mir_b_ty(b, arg);
+  if (arg_ty == want_ty) {
+    if (!stub_moves && want_mode == MM_MOVE && mir_needs_clone(cx->module, want_ty)) {
+      const MirValue cl = mir_b_clone(b, arg, want_ty);
+      if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+      const MirBlock ok_bb = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
+      hl_emit_unlift_unwind(cx, b, uc);
+      mir_b_switch_to(b, ok_bb);
+      return cl;
+    }
+    return arg;
+  }
+  if (arg_ty == MIR_PTR && want_ty != MIR_PTR) {
+    MirValue loaded = mir_b_load(b, arg, want_ty);
+    if (want_mode == MM_MOVE && mir_needs_clone(cx->module, want_ty)) {
+      loaded = mir_b_clone(b, loaded, want_ty);
+      if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+      const MirBlock ok_bb = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
+      hl_emit_unlift_unwind(cx, b, uc);
+      mir_b_switch_to(b, ok_bb);
+    }
+    return loaded;
+  }
   const MirValue is_some = mir_b_opt_is_some(b, arg);
   const LowerPick pk = lower_pick_begin(b, is_some, want_ty, want_mode);
-  const MirValue some_v = want_mode == MM_MOVE ? mir_b_opt_unbox(b, arg, want_ty) : mir_b_opt_get(b, arg, want_ty);
+  MirValue some_v = (want_mode == MM_MOVE && stub_moves) ? mir_b_opt_unbox(b, arg, want_ty)
+                                                         : mir_b_opt_get(b, arg, want_ty);
+  if (want_mode == MM_MOVE && !stub_moves && mir_needs_clone(cx->module, want_ty)) {
+    some_v = mir_b_clone(b, some_v, want_ty);
+    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+    const MirBlock ok_bb = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
+    hl_emit_unlift_unwind(cx, b, uc);
+    mir_b_switch_to(b, ok_bb);
+  }
   lower_pick_else(b, &pk, some_v);
   const LowerSubst empty_subst = {0};
   HirLowerCtx mini = {.cx = cx,
@@ -29,7 +126,12 @@ static MirValue hl_unlift_opt_arg(Lower *cx, MirBuilder *b, MirValue arg, MirTy 
                       .unwind_bb = MIR_NONE};
   MirValue def_v = hl_emit_literal_expr(&mini, def_mod, def_expr, want_ty);
   const bool is_lit = def_v != MIR_NONE;
+  MirBlock unw_bb = MIR_NONE;
   if (!is_lit) {
+    unw_bb = mir_b_new_block(b);
+    mir_b_func(b)->blocks.ptr[unw_bb].cold = true;
+    mini.unwind_bb = unw_bb;
+    mini.has_drop_unwind = true;
     if (def_expr == NULL || (self_ty == MS_TY_NONE && prev.len == 0)) {
       def_v = hl_emit_default_val(&mini, def_mod, def_expr, want_ty);
     } else {
@@ -38,20 +140,27 @@ static MirValue hl_unlift_opt_arg(Lower *cx, MirBuilder *b, MirValue arg, MirTy 
       const uint32_t slot = hl_build_default_thunk(cx, def_mod, def_expr, prev, NULL, self_ty, &empty_subst, drecv,
                                                    want_ty, MS_NAME_EMPTY, b, prev_args, NULL, &hfn, NULL);
       def_v = mir_b_call(b, slot, prev_args, hfn->nparams);
+      if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+      const MirValue unw = mir_b_call_rt(b, cx->unwinding, NULL, 0);
+      const MirBlock ok_bb = mir_b_new_block(b);
+      mir_b_br_if(b, unw, unw_bb, NULL, 0, ok_bb, NULL, 0);
+      mir_b_seal_block(b, ok_bb);
+      mir_b_switch_to(b, ok_bb);
     }
   }
   if (is_lit && want_ty == MIR_STR && want_mode == MM_MOVE) def_v = mir_b_clone(b, def_v, MIR_STR);
   const MirValue out = lower_pick_end(b, &pk, def_v);
+  if (unw_bb != MIR_NONE) {
+    const MirBlock resume_bb = b->cur;
+    mir_b_seal_block(b, unw_bb);
+    mir_b_switch_to(b, unw_bb);
+    hl_emit_unlift_unwind(cx, b, uc);
+    mir_b_switch_to(b, resume_bb);
+  }
   if (drop_flag_out != NULL && !is_lit && want_mode == MM_BORROW && mir_needs_drop(cx->module, want_ty)) {
     *drop_flag_out = mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, arg), mir_b_iconst(b, MIR_OPT_NONE));
   }
   return out;
-}
-
-static void hl_drop_unlifted_args(MirBuilder *b, const MirValue *args, const MirValue *drop_flags, uint32_t count) {
-  for (uint32_t i = 0; i < count; i++) {
-    if (drop_flags[i] != MIR_NONE) (void)mir_b_emit2(b, MOP_Drop, drop_flags[i], args[i], mir_imm_none(), MIR_NONE);
-  }
 }
 
 static bool hl_resolve_fn_val_callee(Lower *cx, const MsFacts *facts, const LowerSubst *subst, MsNode ast,
@@ -137,18 +246,17 @@ MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, 
     MirValue *args = d->nargs <= 16 ? stack_a : ms_alloc((d->nargs + 1u) * sizeof *args);
     MirValue *drop_flags = d->nargs <= 16 ? stack_df : ms_alloc((d->nargs + 1u) * sizeof *drop_flags);
     for (uint32_t i = 0; i < d->nargs; i++) {
+      cf = &cx->module->funcs.ptr[callee];
       const MsParam *p = i < named->decl->u.fn.params.len ? named->decl->u.fn.params.ptr[i] : NULL;
       const MsParams prev = {.ptr = named->decl->u.fn.params.ptr, .len = i};
+      const HlUnliftCtx uc = {&stub, cf, NULL, 0, MIR_NONE, pvals, args, drop_flags, i};
       args[i] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], cf->params[i].ty, (MirMode)cf->params[i].mode, named->module,
-                                  prev, MS_TY_NONE, p != NULL ? p->def : NULL, args, &drop_flags[i]);
+                                  prev, MS_TY_NONE, p != NULL ? p->def : NULL, args, &drop_flags[i], &uc);
     }
+    cf = &cx->module->funcs.ptr[callee];
     res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, callee, args, d->nargs), cf->ret_borrowed, &stub);
     hl_drop_unlifted_args(&b, args, drop_flags, d->nargs);
-    for (uint32_t i = 0; i < d->nargs; i++) {
-      if (stub.params[i + 1].mode == MM_MOVE && cf->params[i].mode != MM_MOVE) {
-        hl_release_moved_param(cx, &b, pvals[i + 1], stub.params[i + 1].ty);
-      }
-    }
+    hl_release_unconsumed_params(cx, &b, &stub, pvals, d->nargs, cf, NULL, 0);
     if (args != stack_a) ms_free(args);
     if (drop_flags != stack_df) ms_free(drop_flags);
   }
@@ -192,8 +300,8 @@ static bool hl_bound_resolve_method(Lower *cx, const MsFacts *facts, const Lower
   return true;
 }
 
-static const MsExpr *hl_iface_op_default(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
-                                         const MsRef *ref, uint32_t mid, uint32_t param_idx, uint32_t *mod_out) {
+static const MsMethod *hl_iface_op_decl(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
+                                        const MsRef *ref, uint32_t mid, uint32_t *mod_out) {
   MsSymbolId sym = fn_symbol_at(cx, ref->decl);
   if (sym == 0 && mem != NULL && mem->kind == MS_E_MEMBER) {
     const MsTy raw = ms_facts_type(facts, mem->u.member.left->id);
@@ -218,8 +326,14 @@ static const MsExpr *hl_iface_op_default(Lower *cx, const MsFacts *facts, const 
       }
     }
   }
+  if (m != NULL && mod_out != NULL) *mod_out = cx->program->symbols.ptr[sym].module;
+  return m;
+}
+
+static const MsExpr *hl_iface_op_default(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
+                                         const MsRef *ref, uint32_t mid, uint32_t param_idx, uint32_t *mod_out) {
+  const MsMethod *m = hl_iface_op_decl(cx, facts, subst, mem, ref, mid, mod_out);
   if (m == NULL || param_idx >= m->func.params.len) return NULL;
-  if (mod_out != NULL) *mod_out = cx->program->symbols.ptr[sym].module;
   return m->func.params.ptr[param_idx]->def;
 }
 
@@ -245,7 +359,7 @@ static MirValue hl_acquire_bound_recv(HirLowerCtx *hl, const HirRvalue *rv, bool
                       ? ms_ty_subst(&hl->cx->program->types, raw_ct, hl->subst->vars, hl->subst->args, hl->subst->count)
                       : MS_TY_NONE;
   const bool is_res = ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, ct);
-  const bool owns = mir_needs_drop(hl->cx->module, rty) || is_res;
+  const bool owns = mir_needs_clone(hl->cx->module, rty) || is_res;
   if (owns && !escapes) {
     *scoped_out = true;
   } else if (escapes && rv->a.mode == HIR_MOVE) {
@@ -258,8 +372,8 @@ static MirValue hl_acquire_bound_recv(HirLowerCtx *hl, const HirRvalue *rv, bool
         *nclosers_out = 1;
       }
     }
-  } else if (escapes && mir_needs_drop(hl->cx->module, rty)) {
-    recv = mir_b_clone(hl->b, recv, rty);
+  } else if (escapes && mir_needs_clone(hl->cx->module, rty)) {
+    recv = hl_emit_clone(hl, recv, rty);
   }
   return recv;
 }
@@ -271,7 +385,12 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   const MsExpr *mem = rv->expr != NULL && rv->expr->kind == MS_E_APPLY ? rv->expr->u.apply.left : rv->expr;
   uint32_t callee = MIR_NONE;
   bool mutating = false;
-  if (ref->kind == MS_REF_METHOD) (void)hl_bound_resolve_method(cx, hl->facts, hl->subst, rv, ref, &callee, &mutating);
+  if (ref->kind == MS_REF_METHOD) {
+    (void)hl_bound_resolve_method(cx, hl->facts, hl->subst, rv, ref, &callee, &mutating);
+  } else if (ref->kind == MS_REF_OPERATION) {
+    const MsMethod *op_decl = hl_iface_op_decl(cx, hl->facts, hl->subst, mem, ref, ref->index, NULL);
+    mutating = op_decl != NULL && op_decl->mutating;
+  }
 
   MirTy cap_ty = MIR_VOID;
   bool scoped = false;
@@ -296,24 +415,39 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   if (d->nargs == 0 && !mutating && hl_bound_is_len_or_empty(cx, mem, cap_ty, &is_empty)) {
     res = hl_emit_len_or_empty_val(cx, &b, cap0, cap_ty, stub.ret, is_empty);
   } else if (ref->kind == MS_REF_OPERATION) {
-    const MirTyData *rd = mir_ty_data(cx->module, cap_ty);
+    MirTy iface_ty = cap_ty;
+    if (mutating) {
+      const MirTy expected = hl_post_conv_mty(cx, hl->facts, hl->subst, hl->hfn, rv->a, hl->receiver_mty);
+      const MirTyData *ed = expected != MIR_NONE ? mir_ty_data(cx->module, expected) : NULL;
+      iface_ty = ed != NULL && ed->kind == MK_REF ? ed->elem : expected;
+    }
+    const MirTyData *rd = mir_ty_data(cx->module, iface_ty);
     const uint32_t mid = hl_member_op_index(cx, hl->facts, hl->subst, mem, ref->index);
     const MirMethodSig *msig = &cx->module->ifaces.ptr[rd->id].methods[mid];
     MirValue stack_a[17], stack_df[16];
     MirValue *args = d->nargs + 1 <= 17 ? stack_a : ms_alloc((d->nargs + 1u) * sizeof *args);
     MirValue *drop_flags = d->nargs <= 16 ? stack_df : ms_alloc((d->nargs + 1u) * sizeof *drop_flags);
-    args[0] = cap0;
+    MirValue self_val = mutating ? mir_b_load(&b, cap0, iface_ty) : cap0;
+    MirValue cap_drop = MIR_NONE;
+    if (!mutating && msig->consumes && mir_needs_clone(cx->module, iface_ty)) {
+      self_val = mir_b_clone(&b, self_val, iface_ty);
+      hl_emit_bound_clone_unwind(cx, &b, &stub, pvals);
+      if (mir_needs_drop(cx->module, iface_ty)) cap_drop = self_val;
+    }
+    args[0] = self_val;
     for (uint32_t i = 0; i < d->nargs; i++) {
       uint32_t dmod = ref->decl.module;
       const MsExpr *def = hl_iface_op_default(cx, hl->facts, hl->subst, mem, ref, mid, i, &dmod);
-      args[i + 1] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], msig->params[i], MM_BORROW, dmod, (MsParams){0}, MS_TY_NONE,
-                                      def, args, &drop_flags[i]);
+      const MirMode want_mode = mir_owns(msig->owned, i) ? MM_MOVE : MM_BORROW;
+      const HlUnliftCtx uc = {&stub, NULL, msig, 1, cap_drop, pvals, args, drop_flags, i};
+      args[i + 1] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], msig->params[i], want_mode, dmod, (MsParams){0}, MS_TY_NONE,
+                                      def, args, &drop_flags[i], &uc);
     }
     if (msig->ret == MIR_PTR && stub.ret != MIR_PTR) {
       MirTy given[17];
-      given[0] = cap_ty;
+      given[0] = iface_ty;
       for (uint32_t i = 0; i < d->nargs; i++) given[i + 1] = msig->params[i];
-      const uint32_t reader = lower_operation_reader(cx, cap_ty, mid, mir_ty_data(cx->module, stub.ret)->is_opt,
+      const uint32_t reader = lower_operation_reader(cx, iface_ty, mid, mir_ty_data(cx->module, stub.ret)->is_opt,
                                                      given, d->nargs + 1, stub.ret);
       res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, reader, args, d->nargs + 1),
                                   cx->module->funcs.ptr[reader].ret_borrowed, &stub);
@@ -324,10 +458,20 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
                                   msig->ret_borrowed, &stub);
     }
     hl_drop_unlifted_args(&b, args + 1, drop_flags, d->nargs);
+    hl_release_unconsumed_params(cx, &b, &stub, pvals, d->nargs, NULL, msig, 1);
     if (args != stack_a) ms_free(args);
     if (drop_flags != stack_df) ms_free(drop_flags);
   } else if (ref->kind == MS_REF_NATIVE) {
     res = hl_emit_bound_native(hl, rv, ref, dst_ty, &b, cap0, pvals);
+    const MsTy fn_raw = ms_facts_type(hl->facts, rv->ref_id);
+    const MsTy fn_ms = ms_ty_subst(&cx->program->types, fn_raw, hl->subst->vars, hl->subst->args, hl->subst->count);
+    const MsTyParam *fp = ms_ty_params(&cx->program->types, fn_ms);
+    const size_t fp_len = ms_ty_param_count(&cx->program->types, fn_ms);
+    for (uint32_t i = 0; i < d->nargs && i < fp_len; i++) {
+      if (stub.params[i + 1].mode == MM_MOVE && (fp[i].flags & MS_PARAM_MOVE) == 0) {
+        hl_release_moved_param(cx, &b, pvals[i + 1], stub.params[i + 1].ty);
+      }
+    }
   } else {
     const MirFunc *cf = &cx->module->funcs.ptr[callee];
     b.func.display = cf->display;
@@ -335,19 +479,26 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
     MirValue stack_a[17], stack_df[16];
     MirValue *args = d->nargs + 1 <= 17 ? stack_a : ms_alloc((d->nargs + 1u) * sizeof *args);
     MirValue *drop_flags = d->nargs <= 16 ? stack_df : ms_alloc((d->nargs + 1u) * sizeof *drop_flags);
-    if (!mutating && cf->params[0].mode == MM_MOVE && mir_needs_drop(cx->module, cap_ty)) {
+    MirValue cap_drop = MIR_NONE;
+    if (!mutating && cf->params[0].mode == MM_MOVE && mir_needs_clone(cx->module, cap_ty)) {
       cap0 = mir_b_clone(&b, cap0, cap_ty);
+      hl_emit_bound_clone_unwind(cx, &b, &stub, pvals);
+      if (mir_needs_drop(cx->module, cap_ty)) cap_drop = cap0;
     }
     args[0] = cap0;
     for (uint32_t i = 0; i < d->nargs; i++) {
+      cf = &cx->module->funcs.ptr[callee];
       const MsParam *p = i < entry->source->func.params.len ? entry->source->func.params.ptr[i] : NULL;
       const MsParams prev = {.ptr = entry->source->func.params.ptr, .len = i};
+      const HlUnliftCtx uc = {&stub, cf, NULL, 1, cap_drop, pvals, args, drop_flags, i};
       args[i + 1] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], cf->params[i + 1].ty, (MirMode)cf->params[i + 1].mode,
                                       ref->decl.module, prev, entry->receiver, p != NULL ? p->def : NULL, args,
-                                      &drop_flags[i]);
+                                      &drop_flags[i], &uc);
     }
+    cf = &cx->module->funcs.ptr[callee];
     res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, callee, args, d->nargs + 1), cf->ret_borrowed, &stub);
     hl_drop_unlifted_args(&b, args + 1, drop_flags, d->nargs);
+    hl_release_unconsumed_params(cx, &b, &stub, pvals, d->nargs, cf, NULL, 1);
     if (args != stack_a) ms_free(args);
     if (drop_flags != stack_df) ms_free(drop_flags);
   }
@@ -376,12 +527,36 @@ MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e
   return dst_ty == MIR_VOID ? mir_b_unit(hl->b) : res;
 }
 
-MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty, bool owned) {
+static MirValue hl_adapt_clone(Lower *cx, MirBuilder *b, const MirTyData *from, const MirTyData *to,
+                               const MirValue *pvals, const MirValue *args, const MirValue *dropped, uint32_t ndropped,
+                               uint32_t cur, MirValue val, MirTy ty) {
+  const MirValue cl = mir_b_clone(b, val, ty);
+  if (!mir_clone_can_unwind(cx->module, ty)) return cl;
+  if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+  const MirBlock ok_bb = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
+  for (uint32_t k = 0; k < ndropped; k++) hl_release_moved_param(cx, b, dropped[k], mir_b_ty(b, dropped[k]));
+  for (uint32_t k = 0; k < cur; k++) {
+    if (mir_owns(from->owned, k) && mir_needs_drop(cx->module, from->args[k])) mir_b_drop(b, args[k + 1]);
+  }
+  for (uint32_t k = cur; k < from->nargs; k++) {
+    if (mir_owns(to->owned, k)) hl_release_moved_param(cx, b, pvals[k + 1], to->args[k]);
+  }
+  lower_ret_undef(b, false);
+  mir_b_switch_to(b, ok_bb);
+  return cl;
+}
+
+MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MsTy from_ms, MirTy to_ty, bool owned) {
   Lower *cx = hl->cx;
   const MirTy from_ty = mir_b_ty(hl->b, value);
   if (from_ty == to_ty) return value;
   const MirTyData *from = mir_ty_data(cx->module, from_ty), *to = mir_ty_data(cx->module, to_ty);
-  const MirValue held = (!owned && mir_needs_drop(cx->module, from_ty)) ? mir_b_clone(hl->b, value, from_ty) : value;
+  const MsTy src_ms = from_ms != MS_TY_NONE ? lower_apply_subst(cx, hl->subst, from_ms) : MS_TY_NONE;
+  const MsTyParam *src_params = src_ms != MS_TY_NONE && ms_ty_kind(&cx->program->types, src_ms) == MS_TY_FUNCTION
+                                    ? ms_ty_params(&cx->program->types, src_ms)
+                                    : NULL;
+  const size_t src_nparams = src_params != NULL ? ms_ty_param_count(&cx->program->types, src_ms) : 0;
+  const MirValue held = (!owned && mir_needs_clone(cx->module, from_ty)) ? hl_emit_clone(hl, value, from_ty) : value;
   const LowerCapture cap = {.kind = MS_REF_LOCAL, .ty = from_ty};
   MirBuilder b;
   uint32_t slot = MIR_NONE;
@@ -397,11 +572,14 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty, bool own
     args[i + 1] = pvals[i + 1];
     if (from->args[i] != to->args[i]) {
       const MirTyData *want = mir_ty_data(cx->module, from->args[i]), *have = mir_ty_data(cx->module, to->args[i]);
+      const bool lifted = src_params != NULL && i < src_nparams && (src_params[i].flags & MS_PARAM_LIFTED) != 0;
       if (want->is_opt && want->elem == to->args[i]) {
         const bool plain = !mir_needs_drop(cx->module, to->args[i]);
-        if (!plain && ((takes && !gives) || (!takes && !gives && mir_ty_opt_boxed(cx->module, to->args[i])))) {
-          args[i + 1] = mir_b_opt_some(&b, mir_b_clone(&b, pvals[i + 1], to->args[i]), from->args[i]);
-          if (!takes && ndropped < 16) dropped[ndropped++] = args[i + 1];
+        const bool clones = mir_needs_clone(cx->module, to->args[i]);
+        if (!gives && ((takes && clones) || (!takes && !plain && mir_ty_opt_boxed(cx->module, to->args[i])))) {
+          const MirValue cl = hl_adapt_clone(cx, &b, from, to, pvals, args, dropped, ndropped, i, pvals[i + 1], to->args[i]);
+          args[i + 1] = mir_b_opt_some(&b, cl, from->args[i]);
+          if (!takes && !plain && ndropped < 16) dropped[ndropped++] = args[i + 1];
         } else if (plain || gives) {
           args[i + 1] = mir_b_opt_some(&b, pvals[i + 1], from->args[i]);
           if (!takes && !plain && ndropped < 16) dropped[ndropped++] = args[i + 1];
@@ -409,16 +587,31 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty, bool own
           args[i + 1] = mir_b_opt_view(&b, pvals[i + 1], from->args[i]);
         }
       } else if (to->args[i] == MIR_PTR && from->args[i] != MIR_PTR && !takes) {
-        args[i + 1] = mir_b_load(&b, pvals[i + 1], from->args[i]);
+        if (lifted && want->is_opt) {
+          const MirValue loaded = mir_b_load(&b, pvals[i + 1], want->elem);
+          if (!mir_needs_drop(cx->module, want->elem)) {
+            args[i + 1] = mir_b_opt_some(&b, loaded, from->args[i]);
+          } else if (mir_ty_opt_boxed(cx->module, want->elem)) {
+            const MirValue cl = hl_adapt_clone(cx, &b, from, to, pvals, args, dropped, ndropped, i, loaded, want->elem);
+            args[i + 1] = mir_b_opt_some(&b, cl, from->args[i]);
+            if (ndropped < 16) dropped[ndropped++] = args[i + 1];
+          } else {
+            args[i + 1] = mir_b_opt_view(&b, loaded, from->args[i]);
+          }
+        } else {
+          args[i + 1] = mir_b_load(&b, pvals[i + 1], from->args[i]);
+        }
       } else if (have->is_opt && have->elem == from->args[i]) {
         args[i + 1] = mir_b_opt_get(&b, pvals[i + 1], from->args[i]);
-        if (takes && mir_needs_drop(cx->module, from->args[i])) args[i + 1] = mir_b_clone(&b, args[i + 1], from->args[i]);
+        if (takes && mir_needs_clone(cx->module, from->args[i])) {
+          args[i + 1] = hl_adapt_clone(cx, &b, from, to, pvals, args, dropped, ndropped, i, args[i + 1], from->args[i]);
+        }
         if (gives && mir_needs_drop(cx->module, to->args[i]) && ndropped < 16) dropped[ndropped++] = pvals[i + 1];
       }
     } else if (gives && !takes) {
       if (ndropped < 16) dropped[ndropped++] = pvals[i + 1];
-    } else if (!gives && takes && mir_needs_drop(cx->module, from->args[i])) {
-      args[i + 1] = mir_b_clone(&b, pvals[i + 1], from->args[i]);
+    } else if (!gives && takes && mir_needs_clone(cx->module, from->args[i])) {
+      args[i + 1] = hl_adapt_clone(cx, &b, from, to, pvals, args, dropped, ndropped, i, pvals[i + 1], from->args[i]);
     }
   }
   const MirValue res = mir_b_emit(&b, MOP_Call, args, from->nargs + 1, (MirImm){0}, from->elem);
@@ -599,7 +792,8 @@ uint32_t hl_build_default_thunk(Lower *cx, uint32_t expr_mod, const MsExpr *def,
 }
 
 MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, uint32_t param_idx,
-                             MirTy dst_ty, const MirValue *prev_args, MirValue *err_out, MirTy *err_ty_out) {
+                             MirTy dst_ty, const MirValue *prev_args, const HlConvDrop *conv_drops,
+                             uint32_t nconv_drops, uint64_t owned_mask, MirValue *err_out, MirTy *err_ty_out) {
   if (err_out != NULL) *err_out = MIR_NONE;
   if (err_ty_out != NULL) *err_ty_out = MIR_NONE;
   Lower *cx = hl->cx;
@@ -641,23 +835,43 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
     cargs[k] = pv;
   }
   const MirValue res = mir_b_call(hl->b, slot, cargs, hfn->nparams);
-  if (rec_def != NULL) {
+  if (rec_def != NULL || owned_mask != 0 || nconv_drops > 0) {
     const MirValue unw = mir_b_call_rt(hl->b, lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false), NULL, 0);
     const MirBlock uw_bb = mir_b_new_block(hl->b), cont_bb = mir_b_new_block(hl->b);
     mir_b_cond_seal(hl->b, unw, uw_bb, cont_bb);
     mir_b_switch_to(hl->b, uw_bb);
+    hl_emit_conv_drops(hl, conv_drops, nconv_drops);
+    const MirTyData *rtd = rec_def != NULL ? mir_ty_data(cx->module, call_ret) : NULL;
+    const MirField *rfields = rtd != NULL && rtd->kind == MK_TYPE ? cx->module->type_defs.ptr[rtd->id].fields : NULL;
+    const uint32_t nrfields = rtd != NULL && rtd->kind == MK_TYPE ? cx->module->type_defs.ptr[rtd->id].nfields : 0;
     for (uint32_t k = param_idx; k > 0; k--) {
       const uint32_t fi = k - 1;
-      if (fi >= rec_def->fields.len) continue;
-      const MsTy fms = ms_ty_subst(&cx->program->types, rec_def->fields.ptr[fi].ty, dsubst.vars, dsubst.args, dsubst.count);
-      const MirTy fty = mir_b_ty(hl->b, prev_args[fi]);
-      if (fms != MS_TY_NONE && ms_check_holds_resource(cx->program, fms)) {
-        const uint32_t closer = lower_resource_closer(cx, fms, fty);
+      const MirValue pv = (fi < hfn->nparams && mut_slots[fi] != MIR_NONE) ? mir_b_load(hl->b, mut_slots[fi], mut_tys[fi]) : prev_args[fi];
+      const MirTy fty = mir_b_ty(hl->b, pv);
+      if (rec_def != NULL) {
+        if (fi >= rec_def->fields.len || (rfields != NULL && fi < nrfields && rfields[fi].borrowed)) continue;
+        const MsTy fms = ms_ty_subst(&cx->program->types, rec_def->fields.ptr[fi].ty, dsubst.vars, dsubst.args, dsubst.count);
+        if (fms != MS_TY_NONE && ms_check_holds_resource(cx->program, fms)) {
+          const uint32_t closer = lower_resource_closer(cx, fms, fty);
+          if (closer != MIR_NONE) {
+            const MirValue fslot = mir_b_slot_with(hl->b, fty, pv, false);
+            hl_call_void_rt(hl, "msrt_shield_enter");
+            (void)mir_b_call1(hl->b, closer, fslot);
+            hl_call_void_rt(hl, "msrt_shield_exit");
+            continue;
+          }
+        }
+        if (mir_needs_drop(cx->module, fty)) mir_b_drop(hl->b, pv);
+      } else if (fi < 64 && ((owned_mask >> fi) & 1u) != 0 && fty != MIR_PTR) {
+        const MsTy src = lower_source_type(cx, fty);
+        const uint32_t closer = src != MS_TY_NONE && ms_check_holds_resource(cx->program, src) ? lower_resource_closer(cx, src, fty) : MIR_NONE;
         if (closer != MIR_NONE) {
-          const MirValue fslot = mir_b_slot_with(hl->b, fty, prev_args[fi], false);
+          const MirValue fslot = mir_b_slot_with(hl->b, fty, pv, mir_needs_drop(cx->module, fty));
           hl_call_void_rt(hl, "msrt_shield_enter");
           (void)mir_b_call1(hl->b, closer, fslot);
           hl_call_void_rt(hl, "msrt_shield_exit");
+        } else if (mir_needs_drop(cx->module, fty)) {
+          mir_b_drop(hl->b, pv);
         }
       }
     }
@@ -685,8 +899,8 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
 
 MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MirFunc *cf, uint32_t param_idx,
                                          MirTy dst_ty, MirValue err_res, MirTy err_rty, const MirValue *args,
-                                         const MirValue *dbslots, const MirTy *dbtys, uint32_t dnbox,
-                                         const MirValue *conv_drops, uint32_t nconv_drops) {
+                                         const MirValue *dbslots, const MirTy *dbtys, const MirValue *dwb, uint32_t dnbox,
+                                         const HlConvDrop *conv_drops, uint32_t nconv_drops) {
   uint32_t ralt = 0;
   (void)lower_result_def(hl->cx->module, err_rty, &ralt);
   const MirValue is_ok = mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, err_res), mir_b_iconst(hl->b, 0));
@@ -694,9 +908,11 @@ MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, cons
   mir_b_cond_seal(hl->b, is_ok, ok_bb, err_bb);
   mir_b_switch_to(hl->b, err_bb);
   const MirValue conv_err = hl_convert_result_alt(hl, err_res, dst_ty, true);
-  for (uint32_t k = 0; k < nconv_drops; k++) mir_b_drop(hl->b, conv_drops[k]);
+  hl_emit_conv_drops(hl, conv_drops, nconv_drops);
   for (uint32_t k = 0; k < dnbox; k++) {
-    if (mir_needs_drop(hl->cx->module, dbtys[k])) mir_b_drop(hl->b, mir_b_take(hl->b, dbslots[k], dbtys[k]));
+    if ((dwb == NULL || dwb[k] == MIR_NONE) && mir_needs_drop(hl->cx->module, dbtys[k])) {
+      mir_b_drop(hl->b, mir_b_take(hl->b, dbslots[k], dbtys[k]));
+    }
   }
   for (uint32_t k = 0; k < param_idx; k++) {
     if (cf->params[k].mode == MM_MOVE && mir_needs_drop(hl->cx->module, cf->params[k].ty)) mir_b_drop(hl->b, args[k]);

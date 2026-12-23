@@ -19,6 +19,7 @@ typedef struct HirParkedClose {
 MS_LIST_DEFINE(HirParkedCloseList, hir_parked_close_list, HirParkedClose)
 
 bool hir_ty_needs_drop(const MsCheckProgram *prog, MsTy ty);
+bool hir_ty_needs_clone(const MsCheckProgram *prog, MsTy ty);
 bool hir_ty_has_own_cleanup(const MsCheckProgram *prog, MsTy ty);
 HirLocal hir_ensure_drop_flag(HirFunc *fn, HirLocal *flags, HirPlaceId pid, HirOwnStats *stats);
 void hir_park_place(HirFunc *fn, HirPlaceId pid, HirParkedCloseList *parked, HirStmtList *out, MsPos pos, MsNode ast);
@@ -28,8 +29,13 @@ void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
                             HirLocal *flags, uint32_t nplaces, HirParkedCloseList *parked, HirStmtList *out,
                             MsPos pos, MsNode ast, HirOwnStats *stats);
 void hir_promote_dying_result_alias(HirFunc *fn, const HirTerm *t, uint32_t nplaces);
-void hir_emit_call_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand, const uint8_t *st,
-                                const uint32_t *active, uint32_t n_active, HirBlockData *bb);
+void hir_collect_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand, const uint8_t *st,
+                              const uint32_t *active, uint32_t n_active, HirPlaceId exclude_root,
+                              HirLocal **out_drops, uint32_t *out_n);
+void hir_attach_drop_unwinds(const MsCheckProgram *prog, HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand,
+                             const uint8_t *st, const uint32_t *active, uint32_t n_active, HirPlaceId exclude_root,
+                             HirStmtList *out, size_t from);
+bool hir_stmt_may_unwind(const HirFunc *fn, const HirStmt *s);
 HirPlaceId *hir_build_switch_arm_scrutinees(MsArena *arena, const MsCheckProgram *prog, const HirFunc *fn, uint32_t nplaces);
 bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty);
 bool hir_is_c_read_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
@@ -40,8 +46,9 @@ void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, con
                            bool *is_range_out, bool *is_seq_out);
 void hir_for_iter_types(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy *cur_ty_out,
                         MsTy *stream_res_out);
-uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, const HirFunc *fn, const MsExpr *iter_expr, MsStmts body,
-                           MsTy ety, const MsExpr **text_out, const MsExpr **sep_out);
+uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, const HirProgram *hir, const HirFunc *fn,
+                           const MsExpr *iter_expr, MsStmts body, MsTy ety, const MsExpr **text_out,
+                           const MsExpr **sep_out);
 HirPlaceId hir_unwrap_place(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId inner, MsTy inner_ty, MsTy payload_ty);
 HirPlaceId hir_place_extend(HirFunc *fn, HirPlaceId base_id, HirProj proj, MsTy ty);
 bool hir_call_arg_is_var(const MsCall *call, MsNode node, bool call_returns_ref);
@@ -83,10 +90,31 @@ bool hir_local_assigned_after(const HirFunc *fn, size_t bi, size_t si, HirLocal 
 bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const MsCall *call, const HirFunc *fn,
                               const HirTerm *t, uint32_t k, MsTy dst_ty, bool is_ok_in_borrow);
 bool hir_type_ref_has_ref(const MsTypeRef *t);
-bool hir_ref_op_mutating(const MsCheckProgram *p, const MsRef *ref);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
+bool hir_call_is_clone(const MsCheckProgram *prog, const MsExpr *expr);
+bool hir_ref_is_mutating(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy recv_ty);
+void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn);
 
 void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceId *roots, const uint8_t *proj_moved, uint32_t nlocals, uint32_t nplaces, const uint8_t *st, MsPos pos, HirDiagList *diags);
+bool hir_place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *fn, const uint32_t *first,
+                                 const uint32_t *next, uint32_t nlocals, HirPlaceId pid);
+typedef struct HirPlaceIndex {
+  uint32_t *first;      /* [nlocals] head place id or HIR_NO_PLACE */
+  uint32_t *root;       /* [nlocals] canonical proj_len == 0 place id or HIR_NO_PLACE */
+  uint32_t *next;       /* [nplaces] next place id with same root local */
+  uint8_t *proj_moved;  /* [nlocals] 1 if any projected sub-place was moved */
+  uint8_t *needs_drop;  /* [nplaces] cached hir_ty_needs_drop(prog, p.ty) */
+  uint8_t *needs_clone; /* [nplaces] cached hir_ty_needs_clone(prog, p.ty) */
+  uint8_t *track_move;  /* [nplaces] 1 if place or its root participates in move/drop state */
+  uint8_t *unwind_cand; /* [nplaces] 1 if eligible for HT_CALL unwind drop */
+  uint32_t nlocals;
+} HirPlaceIndex;
+
+HirPlaceIndex hir_place_index_build(MsArena *arena, const MsCheckProgram *prog, const HirFunc *fn, uint32_t nplaces);
+void hir_own_prepend_flag_inits(HirFunc *fn, const HirLocal *flags, uint32_t nplaces, const HirParkedCloseList *parked);
+bool hir_is_whole_case_move(const MsCheckProgram *prog, const HirFunc *fn, HirPlace p);
+bool hir_place_index_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc);
+bool hir_place_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc);
 
 static inline bool hir_local_is_captured(const HirFunc *fn, HirLocal loc) {
   for (size_t k = 0; k < fn->captures.len; k++) {

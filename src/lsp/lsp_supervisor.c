@@ -141,14 +141,19 @@ static bool start_worker(Supervisor *s) {
   return s->worker_reader != NULL;
 }
 
-static void on_reap_timeout(uv_timer_t *timer) {
-  Worker *worker = timer->data;
-  if (worker != NULL && !worker->exited) (void)uv_process_kill(&worker->process, SIGKILL);
+typedef struct ReapTimer {
+  Worker *worker;
+  bool closed;
+} ReapTimer;
+
+static void reap_timeout(uv_timer_t *timer) {
+  ReapTimer *rt = timer->data;
+  if (rt->worker != NULL && !rt->worker->exited) (void)uv_process_kill(&rt->worker->process, SIGKILL);
 }
 
-static void on_reap_timer_closed(uv_handle_t *handle) {
-  bool *closed = handle->data;
-  if (closed != NULL) *closed = true;
+static void reap_timer_closed(uv_handle_t *handle) {
+  ReapTimer *rt = handle->data;
+  rt->closed = true;
 }
 
 /* Waits for the worker to end and releases it. Returns whether it ended with status 0. */
@@ -158,17 +163,16 @@ static bool reap_worker(Supervisor *s, bool force_kill) {
   if (force_kill) {
     if (!worker->exited) (void)uv_process_kill(&worker->process, SIGKILL);
     while (!worker->exited) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
-  } else {
+  } else if (!worker->exited) {
+    ReapTimer rt = {.worker = worker, .closed = false};
     uv_timer_t timer;
     (void)uv_timer_init(uv_default_loop(), &timer);
-    timer.data = worker;
-    (void)uv_timer_start(&timer, on_reap_timeout, 2000, 0);
+    timer.data = &rt;
+    (void)uv_timer_start(&timer, reap_timeout, 5000, 0);
     while (!worker->exited) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
     (void)uv_timer_stop(&timer);
-    bool closed = false;
-    timer.data = &closed;
-    uv_close((uv_handle_t *)&timer, on_reap_timer_closed);
-    while (!closed) (void)uv_run(uv_default_loop(), UV_RUN_NOWAIT);
+    uv_close((uv_handle_t *)&timer, reap_timer_closed);
+    while (!rt.closed) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
   }
   (void)uv_run(uv_default_loop(), UV_RUN_NOWAIT);
   const bool clean = worker->status == 0 && !worker->signaled;

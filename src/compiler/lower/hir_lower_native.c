@@ -197,7 +197,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
   if (t->nargs == 1 && ms_span_is_text(nm, "clone")) {
     uint32_t sid = 0, did = 0;
     if (ret_ty == rty) {
-      res = mir_needs_drop(hl->cx->module, rty) ? mir_b_clone(hl->b, recv, rty) : recv;
+      res = mir_needs_clone(hl->cx->module, rty) ? hl_emit_clone(hl, recv, rty) : recv;
     } else if (lower_result_def(hl->cx->module, rty, &sid) && lower_result_def(hl->cx->module, ret_ty, &did)) {
       const MirAltDef *sa = &hl->cx->module->alts.ptr[sid];
       const MirBlock ok_bb = mir_b_new_block(hl->b), err_bb = mir_b_new_block(hl->b), join = mir_b_new_block(hl->b);
@@ -208,7 +208,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       if (sa->cases[0].nfields == 1) {
         MirTy oty = sa->cases[0].fields[0].ty;
         MirValue v = hl_deref_val(hl, mir_b_alt_get(hl->b, recv, sid, 0, 0, oty), &oty);
-        if (mir_needs_drop(hl->cx->module, oty)) v = mir_b_clone(hl->b, v, oty);
+        if (mir_needs_clone(hl->cx->module, oty)) v = hl_emit_clone(hl, v, oty);
         ok_res = mir_b_emit(hl->b, MOP_AltNew, &v, 1, mir_imm_case(did, 0), ret_ty);
       } else {
         ok_res = mir_b_emit(hl->b, MOP_AltNew, NULL, 0, mir_imm_case(did, 0), ret_ty);
@@ -217,7 +217,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       mir_b_switch_to(hl->b, err_bb);
       const MirTy ety = sa->cases[1].fields[0].ty;
       MirValue e = mir_b_alt_get(hl->b, recv, sid, 1, 0, ety);
-      if (mir_needs_drop(hl->cx->module, ety)) e = mir_b_clone(hl->b, e, ety);
+      if (mir_needs_clone(hl->cx->module, ety)) e = hl_emit_clone(hl, e, ety);
       const MirValue err_res = mir_b_emit(hl->b, MOP_AltNew, &e, 1, mir_imm_case(did, 1), ret_ty);
       mir_b_br(hl->b, join, &err_res, 1);
       mir_b_enter(hl->b, join);
@@ -325,7 +325,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
                                           takes_dying ? MR_TAKES_DYING : fn_native_role(rt_span2));
       res = hl_status_opt(hl, mir_b_call_rt(hl->b, ext, vals, t->nargs + 1), slot, rd->elem, ret_ty);
     } else {
-      const bool declared_view = hir_declared_view_result(hl->cx->program, &call->callee) || hl->b->func.ret_borrowed;
+      const bool declared_view = hir_declared_view_result(hl->cx->program, &call->callee);
       const bool is_bytes_ret = rd != NULL && rd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[rd->id].bytes;
       const bool views = declared_view && (ret_ty == MIR_STR || is_bytes_ret);
       const bool view_list = declared_view && mir_ty_is_list(hl->cx->module, ret_ty, NULL);
@@ -350,7 +350,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       res = mir_b_call_rt(hl->b, ext, vals, t->nargs);
       const bool recv_temp = t->nargs > 0 && hl_local_is_temp(hl, hl_root_local(hl, t->args[0].place));
       const bool keep_view = views && !recv_temp && (t->nargs == 0 || t->args[0].mode != HIR_MOVE);
-      if (views && !keep_view && mir_needs_drop(hl->cx->module, ret_ty)) res = mir_b_clone(hl->b, res, ret_ty);
+      if (views && !keep_view && mir_needs_clone(hl->cx->module, ret_ty)) res = hl_emit_clone(hl, res, ret_ty);
       if (keep_view) hl_mark_borrowed(hl, t->dst, 1);
     }
   }
@@ -420,6 +420,7 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
       checked_element_type = call->type_args[0];
     }
     res = mir_b_bconst(hl->b, !mir_needs_drop(hl->cx->module, element_type) &&
+                                  !mir_needs_clone(hl->cx->module, element_type) &&
                                   !ms_check_holds_resource(hl->cx->program, checked_element_type));
   } else if (ms_span_is_text(function_name, "buf_slot_at")) {
     res = hl_buf_checked_slot(hl, a[0], a[1], a[2], element_type);
@@ -432,7 +433,7 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
       res = mir_b_emit1(hl->b, MOP_Conv, slot, mir_imm_none(), dst_ty);
     } else {
       res = mir_b_load(hl->b, slot, element_type);
-      if (mir_needs_drop(hl->cx->module, element_type)) res = mir_b_clone(hl->b, res, element_type);
+      if (mir_needs_clone(hl->cx->module, element_type)) res = hl_emit_clone(hl, res, element_type);
     }
   } else if (ms_span_is_text(function_name, "ptr_take")) {
     res = mir_b_take(hl->b, a[0], element_type);
@@ -442,7 +443,7 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
   } else if (ms_span_is_text(function_name, "buf_slot_hash")) {
     res = mir_b_load(hl->b, a[0], MIR_UINT64);
   } else if (ms_span_is_text(function_name, "buf_clone_val")) {
-    res = mir_needs_drop(hl->cx->module, element_type) ? mir_b_clone(hl->b, a[0], element_type) : a[0];
+    res = mir_needs_clone(hl->cx->module, element_type) ? hl_emit_clone(hl, a[0], element_type) : a[0];
   }
   hl_store_call_result(hl, t, res, dst_ty, true);
 }

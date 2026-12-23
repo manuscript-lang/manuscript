@@ -56,27 +56,37 @@ static uint32_t pwait_park_on(MsPromise id, int64_t at_ns, bool for_settled) {
 
 /* ---- stopping, ending, and teardown ---- */
 
-static bool pwait_drop_closure_local(MsPromise id, MsPromiseCell *cell) {
-  if (!cell_claim_deferred(cell, promise_id_gen(id), 0, 0)) return false;
-  MsObj *const closure = cell->closure;
-  cell->closure = NULL;
-  if (closure != NULL) msrt_obj_drop(closure);
-  return true;
-}
-
-static void pwait_set_cancelled_local(MsPromise id) {
+static void pwait_set_cancelled_local(MsPromise id, uint16_t clear_flags) {
   const ptrdiff_t found = promise_row_of(id);
   if (found < 0) return;
   MsPromiseCell *const cell = promise_at((size_t)found);
   const uint32_t gen = promise_id_gen(id);
   uint64_t cur = cell_meta(cell);
-  while (meta_gen(cur) == gen && meta_state(cur) == STATE_PENDING) {
-    const uint64_t next = meta_pack(gen, STATE_CANCELLED, meta_flags(cur));
+  while (meta_gen(cur) == gen) {
+    const uint8_t next_state = meta_state(cur) == STATE_PENDING ? STATE_CANCELLED : meta_state(cur);
+    const uint16_t next_flags = (uint16_t)(meta_flags(cur) & ~clear_flags);
+    const uint64_t next = meta_pack(gen, next_state, next_flags);
+    if (next == cur) return;
     if (atomic_compare_exchange_weak_explicit(&cell->meta, &cur, next, memory_order_seq_cst, memory_order_acquire)) {
       promise_wake((size_t)found);
       return;
     }
   }
+}
+
+static bool pwait_drop_closure_local(MsPromise id, MsPromiseCell *cell) {
+  if (!cell_claim_deferred(cell, promise_id_gen(id), FLAG_RUNNING, 0)) return false;
+  MsObj *const closure = cell->closure;
+  cell->closure = NULL;
+  if (closure != NULL) {
+    MsFaultText drop_msg = {0};
+    ms_shield_enter();
+    (void)promise_drop_closure(closure, MS_GUARD_CANCELLED, &drop_msg);
+    ms_shield_exit();
+    ms_fault_text_free(&drop_msg);
+  }
+  pwait_set_cancelled_local(id, FLAG_RUNNING);
+  return true;
 }
 
 static void pwait_post_owner_cancel(MsPromise id) {
@@ -108,10 +118,8 @@ void promise_request_cancel(MsPromise id) {
   if (!promise_is_foreign(id)) {
     const size_t row = promise_new_row(id);
     if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0 && promise_claim_queued(row) &&
-        pwait_drop_closure_local(id, cell)) {
-      pwait_set_cancelled_local(id);
+        pwait_drop_closure_local(id, cell))
       return;
-    }
   }
   pwait_cancel_runner(cell);
 }
@@ -145,7 +153,6 @@ void promise_stop(MsPromise id, bool in_mail) {
         return;
       }
     } else if (pwait_drop_closure_local(id, cell)) {
-      pwait_set_cancelled_local(id);
       return;
     }
     fl = meta_flags(cell_meta(cell));
@@ -154,7 +161,7 @@ void promise_stop(MsPromise id, bool in_mail) {
       return;
     }
   }
-  pwait_set_cancelled_local(id);
+  pwait_set_cancelled_local(id, 0);
 }
 
 void ms_promise_cancel(MsPromise id) { promise_stop(id, false); }
@@ -339,6 +346,8 @@ static inline MS_ALWAYS_INLINE int64_t pwait_wait_cell(MsPromise id, int64_t tim
   if (!foreign) {
     const ptrdiff_t after_run = promise_run_row(id, promise_new_row(id), deadline);
     if (after_run < 0) return MS_PROMISE_CLOSED;
+  } else if (meta_state(m) == STATE_PENDING && (meta_flags(m) & (FLAG_DEFERRED | FLAG_QUEUED)) == FLAG_DEFERRED) {
+    (void)promise_run_foreign_deferred(id, cell, m);
   }
   for (;;) {
     cell = promise_cell_any(id, &m);

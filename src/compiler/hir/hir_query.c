@@ -44,11 +44,6 @@ static const MsMethod *find_iface_method(const MsCheckProgram *p, const MsRef *r
   return NULL;
 }
 
-bool hir_ref_op_mutating(const MsCheckProgram *p, const MsRef *ref) {
-  const MsMethod *m = ref != NULL && ref->kind == MS_REF_OPERATION ? find_iface_method(p, ref) : NULL;
-  return m != NULL && m->mutating;
-}
-
 const MsFunc *hir_find_func(const MsCheckProgram *p, const MsRef *ref) {
   const MsMethodEntry *e = ms_check_method_at(p, ref->decl.module, ref->decl.node);
   if (e != NULL) return &e->source->func;
@@ -154,8 +149,31 @@ HirPlaceResult hir_written_place(const MsCheckProgram *p, MsTy declared, const M
              : HIR_PLACE_NONE;
 }
 
+static bool stmts_return_non_place(const MsFacts *f, MsStmts stmts);
+static bool expr_returns_non_place(const MsFacts *f, const MsExpr *e) {
+  if (e == NULL) return false;
+  if (e->kind == MS_E_MATCH) {
+    for (size_t i = 0; i < e->u.match.arms.len; i++)
+      if (expr_returns_non_place(f, e->u.match.arms.ptr[i]->value) || stmts_return_non_place(f, e->u.match.arms.ptr[i]->body)) return true;
+    return false;
+  }
+  if (e->kind == MS_E_NAME) { const MsRef *r = ms_facts_ref(f, e->id); return r != NULL && r->kind == MS_REF_CONSTANT; }
+  return e->kind == MS_E_NUMBER || e->kind == MS_E_BOOL || e->kind == MS_E_TEXT || e->kind == MS_E_LIST || e->kind == MS_E_MAP;
+}
+static bool stmts_return_non_place(const MsFacts *f, MsStmts stmts) {
+  for (size_t i = 0; i < stmts.len; i++) {
+    const MsStmt *s = stmts.ptr[i];
+    if (s->kind == MS_S_RETURN && expr_returns_non_place(f, s->u.expr)) return true;
+    if (s->kind == MS_S_IF && (stmts_return_non_place(f, s->u.branch.body) || stmts_return_non_place(f, s->u.branch.else_body))) return true;
+    if ((s->kind == MS_S_WHILE && stmts_return_non_place(f, s->u.loop.body)) || (s->kind == MS_S_FOR && stmts_return_non_place(f, s->u.each.body))) return true;
+    if (s->kind == MS_S_CALL && s->u.expr != NULL && s->u.expr->kind == MS_E_MATCH && expr_returns_non_place(f, s->u.expr)) return true;
+  }
+  return false;
+}
+
 HirPlaceResult hir_place_result(const MsCheckProgram *p, uint32_t mod, uint32_t node, const MsFunc *fn) {
   if (fn == NULL || !ms_func_has_body(fn)) return HIR_PLACE_NONE;
+  if (mod < p->modules.len && stmts_return_non_place(&p->modules.ptr[mod].facts, fn->body)) return HIR_PLACE_NONE;
   const MsMethodEntry *m = ms_check_method_at(p, mod, node);
   const MsSymbol *sym = m == NULL ? decl_symbol(p, mod, node) : NULL;
   const MsTy declared = m != NULL ? m->ty : sym != NULL ? sym->ty : MS_TY_NONE;
@@ -273,7 +291,7 @@ bool hir_is_copy_ty(MsCheckProgram *prog, MsTy ty) {
   if (ty == MS_TY_NONE) return true;
   if (hir_is_look_or_ref(prog, ty)) return false;
   if (ms_ty_kind(&prog->types, ty) == MS_TY_NATIVE && !ms_check_holds_resource(prog, ty)) return true;
-  return !hir_ty_needs_drop(prog, ty);
+  return !hir_ty_needs_clone(prog, ty);
 }
 
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...) {
@@ -721,7 +739,7 @@ typedef struct StrIterCheck {
   const MsCheckProgram *prog;
   const MsFacts *facts;
   uint32_t kind, local;
-  bool is_var, unsafe;
+  bool unsafe;
 } StrIterCheck;
 
 static bool str_iter_expr_is_local(const StrIterCheck *c, const MsExpr *e) {
@@ -757,13 +775,18 @@ static void str_iter_chk_expr(void *ctx, const MsExpr *e) {
     return;
   }
   if (e->kind == MS_E_CALL) {
-    if (c->is_var) { c->unsafe = true; return; }
     const MsCall *call = ms_facts_call(c->facts, e->id);
     if (call == NULL) return;
-    if (call->callee.kind == MS_REF_METHOD && e->u.call.callee != NULL && e->u.call.callee->kind == MS_E_MEMBER) {
-      const MsMethodEntry *me = ms_check_method_at(c->prog, call->callee.decl.module, call->callee.decl.node);
-      if (me != NULL && me->source != NULL && me->source->mutating &&
-          str_iter_expr_is_local(c, e->u.call.callee->u.member.left)) {
+    if ((call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION) &&
+        e->u.call.callee != NULL && e->u.call.callee->kind == MS_E_MEMBER) {
+      const MsMethod *m = NULL;
+      if (call->callee.kind == MS_REF_METHOD) {
+        const MsMethodEntry *me = ms_check_method_at(c->prog, call->callee.decl.module, call->callee.decl.node);
+        if (me != NULL) m = me->source;
+      } else {
+        m = find_iface_method(c->prog, &call->callee);
+      }
+      if (m != NULL && m->mutating && str_iter_expr_is_local(c, e->u.call.callee->u.member.left)) {
         c->unsafe = true;
         return;
       }
@@ -772,11 +795,43 @@ static void str_iter_chk_expr(void *ctx, const MsExpr *e) {
       if ((call->args[i].flags & MS_PARAM_VAR) == 0) continue;
       const MsRef *r = ms_facts_ref(c->facts, call->args[i].node.node);
       if (r != NULL && r->kind == c->kind && r->local == c->local) { c->unsafe = true; return; }
+      for (uint32_t a = 0; call->args[i].source == MS_ARG_WRITTEN && a < e->u.call.args.len; a++) {
+        const MsExpr *ae = e->u.call.args.ptr[a].value;
+        if (ae != NULL && ae->id == call->args[i].node.node && str_iter_expr_is_local(c, ae)) {
+          c->unsafe = true;
+          return;
+        }
+      }
     }
   }
 }
 
-static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, const HirFunc *fn, const MsExpr *e, MsStmts body) {
+static bool str_iter_var_captured(const HirProgram *hir, const HirFunc *fn, uint32_t kind, uint32_t local) {
+  if (hir == NULL || fn == NULL) return false;
+  HirLocal hloc = HIR_NO_LOCAL;
+  if (kind == MS_REF_PARAM) {
+    if (local < fn->nparams) hloc = local;
+  } else {
+    for (size_t i = fn->nparams; i < fn->locals.len; i++) {
+      if (fn->locals.ptr[i].check_local == local) { hloc = (HirLocal)i; break; }
+    }
+  }
+  if (hloc == HIR_NO_LOCAL || (fn->locals.ptr[hloc].flags & HIR_LF_VAR) == 0) return false;
+  for (size_t i = 0; i < fn->captures.len; i++) {
+    if (fn->captures.ptr[i].inner_local == hloc) return true;
+  }
+  for (size_t fi = 0; fi < hir->funcs.len; fi++) {
+    const HirFunc *ch = &hir->funcs.ptr[fi];
+    if (ch->parent_func != fn->id) continue;
+    for (size_t ci = 0; ci < ch->captures.len; ci++) {
+      if (ch->captures.ptr[ci].outer_local == hloc) return true;
+    }
+  }
+  return false;
+}
+
+static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, const HirProgram *hir,
+                              const HirFunc *fn, const MsExpr *e, MsStmts body) {
   if (e == NULL) return false;
   if (e->kind == MS_E_TEXT) return true;
   if (e->kind == MS_E_NAME) {
@@ -784,18 +839,8 @@ static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, 
     if (r == NULL) return false;
     if (r->kind == MS_REF_CONSTANT) return true;
     if (r->kind != MS_REF_LOCAL && r->kind != MS_REF_PARAM) return false;
-    bool found = false, is_var = false;
-    const uint32_t lo = r->kind == MS_REF_PARAM ? 0u : fn->nparams;
-    const uint32_t hi = r->kind == MS_REF_PARAM ? fn->nparams : (uint32_t)fn->locals.len;
-    for (uint32_t i = lo; i < hi; i++) {
-      if (fn->locals.ptr[i].check_local == r->local && fn->locals.ptr[i].name == e->u.sym) {
-        found = true;
-        is_var = (fn->locals.ptr[i].flags & HIR_LF_VAR) != 0;
-        break;
-      }
-    }
-    if (!found) is_var = true;
-    StrIterCheck chk = {.prog = prog, .facts = facts, .kind = r->kind, .local = r->local, .is_var = is_var, .unsafe = false};
+    if (str_iter_var_captured(hir, fn, r->kind, r->local)) return false;
+    StrIterCheck chk = {.prog = prog, .facts = facts, .kind = r->kind, .local = r->local, .unsafe = false};
     const MsVisitor v = {.ctx = &chk, .stmt = str_iter_chk_stmt, .expr = str_iter_chk_expr};
     ms_walk_block(&v, body);
     return !chk.unsafe;
@@ -808,8 +853,9 @@ static bool str_iter_arg_safe(const MsCheckProgram *prog, const MsFacts *facts, 
   return false;
 }
 
-uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, const HirFunc *fn, const MsExpr *iter_expr, MsStmts body,
-                           MsTy ety, const MsExpr **text_out, const MsExpr **sep_out) {
+uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, const HirProgram *hir, const HirFunc *fn,
+                           const MsExpr *iter_expr, MsStmts body, MsTy ety, const MsExpr **text_out,
+                           const MsExpr **sep_out) {
   *text_out = NULL;
   *sep_out = NULL;
   if (iter_expr == NULL || iter_expr->kind != MS_E_CALL) return 0;
@@ -826,22 +872,127 @@ uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, con
       const MsExpr *sep = iter_expr->u.call.args.ptr[0].value;
       const MsTy sty = ms_facts_type(facts, sep->id);
       if (sty == MS_TY_NONE || !ms_ty_is(&prog->types, ms_ty_unref(&prog->types, sty), MS_BUILTIN_String)) return 0;
-      if (!str_iter_arg_safe(prog, facts, fn, recv, body) || !str_iter_arg_safe(prog, facts, fn, sep, body)) return 0;
+      if (!str_iter_arg_safe(prog, facts, hir, fn, recv, body) || !str_iter_arg_safe(prog, facts, hir, fn, sep, body))
+        return 0;
       *text_out = recv;
       *sep_out = sep;
       return 1;
     }
     if (ms_span_is_text(mname, "chars") && iter_expr->u.call.args.len == 0) {
-      if (!str_iter_arg_safe(prog, facts, fn, recv, body)) return 0;
+      if (!str_iter_arg_safe(prog, facts, hir, fn, recv, body)) return 0;
       *text_out = recv;
       return 2;
     }
     return 0;
   }
   if (ms_ty_is(&prog->types, urty, MS_BUILTIN_Map) && iter_expr->u.call.args.len == 0 &&
-      ms_span_is_text(mname, "entries") && str_iter_arg_safe(prog, facts, fn, recv, body)) {
+      ms_span_is_text(mname, "entries") && str_iter_arg_safe(prog, facts, hir, fn, recv, body)) {
     *text_out = recv;
     return 3;
   }
   return 0;
+}
+
+MS_LIST_DEFINE(HirDefList, hir_def_list, const MsDef *)
+MS_LIST_DEFINE(HirTyStack, hir_ty_stack, MsTy)
+
+static bool hir_def_visit_ty(const MsCheckProgram *prog, MsTy root_ty, const MsDef *target, HirDefList *seen,
+                             HirDefList *work, HirTyStack *tstack) {
+  tstack->len = 0;
+  if (root_ty != MS_TY_NONE) hir_ty_stack_push(tstack, root_ty);
+  while (tstack->len > 0) {
+    const MsTy ty = ms_ty_unref(&prog->types, tstack->ptr[--tstack->len]);
+    if (ty == MS_TY_NONE) continue;
+    const MsDef *d = ms_check_def_of(prog, ty);
+    if (d == target) return true;
+    if (d != NULL) {
+      bool found = false;
+      for (size_t i = 0; i < seen->len && !found; i++) found = seen->ptr[i] == d;
+      if (!found) {
+        hir_def_list_push(seen, d);
+        hir_def_list_push(work, d);
+      }
+    }
+    const size_t argc = ms_ty_arg_count(&prog->types, ty);
+    const MsTy *args = argc > 0 ? ms_ty_args(&prog->types, ty) : NULL;
+    for (size_t i = 0; i < argc; i++) hir_ty_stack_push(tstack, args[i]);
+  }
+  return false;
+}
+
+static bool hir_def_walk_work(const MsCheckProgram *prog, const MsDef *target, HirDefList *seen, HirDefList *work,
+                              HirTyStack *tstack) {
+  while (work->len > 0) {
+    const MsDef *cur = work->ptr[--work->len];
+    for (uint32_t i = 0; i < cur->fields.len; i++) {
+      if (hir_def_visit_ty(prog, cur->fields.ptr[i].ty, target, seen, work, tstack)) return true;
+    }
+    for (uint32_t k = 0; k < cur->cases.len; k++) {
+      const MsTyCase *mc = &cur->cases.ptr[k];
+      for (uint32_t f = 0; f < mc->fields.len; f++) {
+        if (hir_def_visit_ty(prog, mc->fields.ptr[f].ty, target, seen, work, tstack)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool hir_ty_references_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target) {
+  if (prog == NULL || ty == MS_TY_NONE || target == NULL) return false;
+  HirDefList seen = {0}, work = {0};
+  HirTyStack tstack = {0};
+  const bool rec = hir_def_visit_ty(prog, ty, target, &seen, &work, &tstack) ||
+                   hir_def_walk_work(prog, target, &seen, &work, &tstack);
+  hir_ty_stack_free(&tstack);
+  hir_def_list_free(&work);
+  hir_def_list_free(&seen);
+  return rec;
+}
+
+bool hir_def_is_self_recursive(const MsCheckProgram *prog, const MsDef *def) {
+  if (prog == NULL || def == NULL) return false;
+  HirDefList seen = {0}, work = {0};
+  HirTyStack tstack = {0};
+  hir_def_list_push(&work, def);
+  const bool rec = hir_def_walk_work(prog, def, &seen, &work, &tstack);
+  hir_ty_stack_free(&tstack);
+  hir_def_list_free(&work);
+  hir_def_list_free(&seen);
+  return rec;
+}
+
+bool hir_place_index_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc) {
+  if (pid == HIR_NO_PLACE || pid >= fn->places.len) return false;
+  const HirPlace p = fn->places.ptr[pid];
+  for (uint32_t k = 0; k < p.proj_len; k++) {
+    const HirProj pr = fn->projs.ptr[p.proj_at + k];
+    if (pr.kind == HP_INDEX && pr.idx == loc) return true;
+  }
+  return false;
+}
+
+bool hir_place_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc) {
+  if (pid == HIR_NO_PLACE || pid >= fn->places.len) return false;
+  return fn->places.ptr[pid].root == loc || hir_place_index_uses_local(fn, pid, loc);
+}
+
+static bool hir_place_has_proj(const HirFunc *fn, HirPlaceId pid) {
+  return pid != HIR_NO_PLACE && pid < fn->places.len && fn->places.ptr[pid].proj_len > 0;
+}
+
+bool hir_stmt_may_unwind(const HirFunc *fn, const HirStmt *s) {
+  if (s->kind == HS_DROP) return true;
+  if (s->kind != HS_ASSIGN) return false;
+  switch ((HirRvalueKind)s->rvalue.kind) {
+  case HRV_BINARY: case HRV_UNARY: case HRV_MAKE_TEXT: case HRV_CONVERT: case HRV_MAKE_LIST: case HRV_MAKE_CLOSURE:
+  case HRV_MAKE_MAP: case HRV_REF: case HRV_PROBE: case HRV_ITER_INIT: case HRV_ITER_NEXT: return true;
+  case HRV_USE: if (s->rvalue.a.mode != HIR_MOVE) return true; break;
+  default: break;
+  }
+  if (hir_place_has_proj(fn, s->dst) || hir_place_has_proj(fn, s->rvalue.a.place) ||
+      hir_place_has_proj(fn, s->rvalue.b.place)) return true;
+  for (uint32_t i = 0; i < s->rvalue.nargs; i++) {
+    if (hir_place_has_proj(fn, s->rvalue.args[i].place)) return true;
+  }
+  return false;
 }

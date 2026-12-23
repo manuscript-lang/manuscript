@@ -164,14 +164,18 @@ static void take_entry(void *arg) {
   ServeWorker *w = to->worker;
   ms_spin_unlock(&to->lock);
   for (size_t i = 0; i < found; i++) {
-    if (w == NULL || w->closing ||
-        !worker_adopt_internal(w, batch[i].net_conn, batch[i].h2_session != NULL, batch[i].first, batch[i].h2_session,
-                               true)) {
-      ms_bytes_free(&batch[i].first);
-      if (batch[i].h2_session != NULL) ms_h2_session_free(batch[i].h2_session);
-      msstd_net_handle_close(batch[i].net_conn);
-      ms_net_handle_free(batch[i].net_conn);
+    if (w != NULL && !w->closing &&
+        worker_adopt_internal(w, batch[i].net_conn, batch[i].h2_session != NULL, batch[i].first, batch[i].h2_session,
+                              true)) {
+      batch[i].net_conn = NULL;
     }
+  }
+  for (size_t i = 0; i < found; i++) {
+    if (batch[i].net_conn == NULL) continue;
+    ms_bytes_free(&batch[i].first);
+    if (batch[i].h2_session != NULL) ms_h2_session_free(batch[i].h2_session);
+    msstd_net_handle_close(batch[i].net_conn);
+    ms_net_handle_free(batch[i].net_conn);
   }
   ms_free(batch);
   atomic_store(&from->found_last, found > 0);

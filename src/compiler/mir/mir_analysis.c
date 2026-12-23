@@ -54,10 +54,20 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
   case MOP_ClosureNew: fill_modes(out, count, inst->imm.tag == MI_FUNC && module->funcs.ptr[inst->imm.a].scoped ? MM_BORROW : MM_MOVE); return;
   case MOP_TypeNew:
     fill_modes(out, count, MM_MOVE);
-    for (uint32_t f = 0; inst->imm.tag == MI_TYPE && f < count && f < module->type_defs.ptr[inst->imm.a].nfields; f++)
-      if (module->type_defs.ptr[inst->imm.a].fields[f].borrowed) out[f] = MM_BORROW;
+    for (uint32_t f = 0; inst->imm.tag == MI_TYPE && f < count && f < module->type_defs.ptr[inst->imm.a].nfields; f++) {
+      const MirField *fd = &module->type_defs.ptr[inst->imm.a].fields[f];
+      if (fd->borrowed && mir_ty_data(module, fd->ty)->kind != MK_IFACE) out[f] = MM_BORROW;
+    }
     return;
-  case MOP_AltNew: fill_modes(out, count, mir_alt_is_view(inst) ? MM_BORROW : MM_MOVE); return;
+  case MOP_AltNew:
+    fill_modes(out, count, mir_alt_is_view(inst) ? MM_BORROW : MM_MOVE);
+    if (!mir_alt_is_view(inst) && inst->imm.tag == MI_CASE && inst->imm.a < module->alts.len &&
+        inst->imm.b < module->alts.ptr[inst->imm.a].ncases) {
+      const MirCaseDef *c = &module->alts.ptr[inst->imm.a].cases[inst->imm.b];
+      for (uint32_t f = 0; f < count && f < c->nfields; f++)
+        if (c->fields[f].borrowed && mir_ty_data(module, c->fields[f].ty)->kind != MK_IFACE) out[f] = MM_BORROW;
+    }
+    return;
   case MOP_IfaceNew: if (mir_iface_is_borrow(inst) || mir_iface_is_own(inst) || mir_iface_is_is(inst)) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
   case MOP_Drop: one_moved(out, count, count > 1 ? 1u : 0u); return;
   case MOP_Release: if (mir_release_is_iface_destroy(inst)) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;

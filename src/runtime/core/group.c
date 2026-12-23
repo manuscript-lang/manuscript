@@ -173,7 +173,11 @@ int64_t ms_group_next(int64_t group_id) {
       return 0;
     }
     group->token = token;
+    MsTask *const cur = ms_task_running();
+    const int64_t saved_limit = cur->read_limit;
+    cur->read_limit = MS_NO_DEADLINE;
     const uint32_t result = ms_token_park(token, -1);
+    cur->read_limit = saved_limit;
     GrpGroup *const after = grp_find(group_id);
     if (after != NULL) after->token = 0;
     ms_token_free(token);
@@ -386,6 +390,7 @@ static void can_unlink(uint32_t row) {
   cell_clear_flags(cell, FLAG_LISTENING);
   cell->cancel_next = 0;
   cell->cancel_prev = 0;
+  promise_wake((size_t)(row - 1));
 }
 
 static void can_add_listener(CanSwitch *item, MsPromise promise) {

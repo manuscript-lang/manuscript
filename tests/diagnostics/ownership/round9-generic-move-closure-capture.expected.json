@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "stdout": "",
+    "stderr": "round9-generic-move-closure-capture.ms:18:16: `x` is moved here, but its parameter only borrows it, and a resource cannot be moved out of a borrow; declare the parameter `move`\n  while lowering `capture_move`\n\n"
+  }
+}

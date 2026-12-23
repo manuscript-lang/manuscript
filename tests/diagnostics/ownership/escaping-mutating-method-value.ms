@@ -33,4 +33,10 @@ fn bad_stored_in_list() List[fn() String?] {
 	var xs = ["A".repeat(120)]
 	return [xs.pop]
 }
+// expect-error: MS3000 18:5 escaping method value cannot borrow `xs`; move `xs` at its last use or wrap in a closure
+// expect-error: MS3000 18:5 returned borrow outlives its owner; return an owned `.clone()` instead
+// expect-error: MS3000 23:5 escaping method value cannot borrow `c`; move `c` at its last use or wrap in a closure
 // expect-error: MS3000 23:5 returned borrow outlives its owner; return an owned `.clone()` instead
+// expect-error: MS3000 28:5 escaping method value cannot borrow `xs`; move `xs` at its last use or wrap in a closure
+// expect-error: MS3000 29:5 returned borrow outlives its owner; return an owned `.clone()` instead
+// expect-error: MS3000 34:5 escaping method value cannot borrow `xs`; move `xs` at its last use or wrap in a closure

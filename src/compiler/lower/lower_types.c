@@ -51,10 +51,14 @@ static MirTy lower_function(Lower *cx, MsTy ty) {
     if ((params[i].flags & MS_PARAM_MOVE) != 0 && i < 32) owned |= UINT64_C(1) << i;
     if (by_addr) owned |= UINT64_C(1) << (MIR_FN_VAR_SHIFT + i);
   }
-  const MirTy ret = lower_type(cx, NULL, ms_ty_result(table, ty));
+  const MsTy ret_ms = ms_ty_result(table, ty);
+  const MirTy ret = lower_type(cx, NULL, ret_ms);
   const MirTyData *rk = mir_ty_data(cx->module, ret);
   const bool iface_view = rk->kind == MK_IFACE || (rk->is_opt && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE);
-  const bool ret_borrowed = ms_ty_result_ref(table, ty) && mir_needs_drop(cx->module, ret) && !iface_view;
+  const bool ret_borrowed =
+      ms_ty_result_ref(table, ty) &&
+      (mir_needs_clone(cx->module, ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms))) &&
+      !iface_view;
   return mir_ty_fn(cx->module, tys, (uint32_t)count, ret, owned, ret_borrowed);
 }
 
@@ -109,6 +113,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     if (lower_array_owned(cx->module, elem_ty)) {
       const MirTy storage = mir_ty_array(cx->module, elem_ty, len);
       lower_ty_map_put(&cx->types, ty, storage);
+      lower_source_list_push(&cx->sources, (LowerSource){storage, ty});
       return storage;
     }
   }
@@ -151,6 +156,8 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     const uint32_t total = (max_size + word_size - 1) / word_size * word_size;
     cx->module->type_defs.ptr[id].c_struct = true;
     cx->module->type_defs.ptr[id].c_union = true;
+    cx->module->type_defs.ptr[id].union_members = fields;
+    cx->module->type_defs.ptr[id].nunion_members = (uint32_t)def->fields.len;
     lower_set_uniform_fields(cx->module, id, "w", word_ty, total / word_size);
     return result;
   }
@@ -212,9 +219,16 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     td = &cx->module->type_defs.ptr[id];
     td->drop_fn1 = drop != MIR_NONE ? drop + 1 : 0;
     td->clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
-  } else if ((td->bytes || td->seq_elem1 != 0 || td->map_key1 != 0) && ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
+  } else if ((td->bytes || td->seq_elem1 != 0 || td->map_key1 != 0 ||
+              ms_check_decided_by_method(cx->program, ty, MS_PROPERTY_CLONABLE)) &&
+             ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
     const uint32_t clone = lower_named_method(cx, ty, MS_HOOK_CLONE);
-    cx->module->type_defs.ptr[id].clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
+    if (clone != MIR_NONE) {
+      const MirFunc *cf = &cx->module->funcs.ptr[clone];
+      if (cf->nparams == 1 && cf->params[0].mode != MM_MOVE && cf->ret == result) {
+        cx->module->type_defs.ptr[id].clone_fn1 = clone + 1;
+      }
+    }
   }
   return result;
 }
@@ -225,12 +239,20 @@ static MirTy lower_alt(Lower *cx, MsTy ty) {
   const MirTy result = mir_ty_alt(cx->module, id);
   lower_ty_map_put(&cx->types, ty, result);
   lower_source_list_push(&cx->sources, (LowerSource){result, ty});
+  const MsDecl *decl = def->symbol != 0 ? cx->program->symbols.ptr[def->symbol].decl : NULL;
   MirCaseDef *cases = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirCaseDef, def->cases.len + 1);
   for (size_t i = 0; i < def->cases.len; i++) {
     const MsTyCase *src = &def->cases.ptr[i];
     cases[i].name = mir_name(cx->module, ms_names_span(cx->program->names, src->name));
     cases[i].fields = lower_fields(cx, ty, def, src->fields.ptr, src->fields.len);
     cases[i].nfields = (uint32_t)src->fields.len;
+    if (decl != NULL && decl->kind == MS_D_ENUM && i < decl->u.enumeration.cases.len &&
+        decl->u.enumeration.cases.ptr[i]->fields.len == src->fields.len) {
+      for (size_t f = 0; f < src->fields.len; f++) {
+        const MsTypeRef *w = decl->u.enumeration.cases.ptr[i]->fields.ptr[f]->ty;
+        cases[i].fields[f].borrowed = w != NULL && w->is_ref && mir_ty_data(cx->module, cases[i].fields[f].ty)->kind != MK_REF;
+      }
+    }
   }
   MirAltDef *alt = &cx->module->alts.ptr[id];
   alt->opaque = ms_check_def_opaque(cx->program, def);
@@ -265,9 +287,11 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     }
     const MsMethod *declared = ms_check_operation_declaration(cx->program, ty, op);
     methods[i].consumes = declared != NULL && declared->consuming;
+    const MsTy ret_ms = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, fn), subst.vars, subst.args, subst.count);
     methods[i].ret = lower_type(cx, &subst, ms_ty_result(&cx->program->types, fn));
-    methods[i].ret_borrowed = declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
-                              mir_needs_drop(cx->module, methods[i].ret);
+    methods[i].ret_borrowed =
+        declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
+        (mir_needs_clone(cx->module, methods[i].ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms)));
     const MsTypeRef *written = declared != NULL ? declared->func.result : NULL;
     if (!lower_ty_is_view(cx->module, methods[i].ret) && hir_written_place(cx->program, fn, written) != HIR_PLACE_NONE) {
       /* The operation returns the address of a part: like the function behind it, it takes every parameter it does
@@ -348,8 +372,11 @@ static MirTy lower_by_kind(Lower *cx, MsTy ty) {
   const MsTyTable *table = &cx->program->types;
   const MsBuiltin builtin = ms_ty_builtin(table, ty);
   const MsTyKind kind = ms_ty_kind(table, ty);
-  if (builtin == MS_BUILTIN_Nullable && kind == MS_TY_ALTERNATIVE)
-    return mir_ty_opt(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
+  if (builtin == MS_BUILTIN_Nullable && kind == MS_TY_ALTERNATIVE) {
+    const MirTy opt = mir_ty_opt(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
+    lower_source_list_push(&cx->sources, (LowerSource){opt, ty});
+    return opt;
+  }
   if (builtin == MS_BUILTIN_Ref) return mir_ty_ref(cx->module, lower_type(cx, NULL, ms_ty_args(table, ty)[0]));
   switch (kind) {
     case MS_TY_PRIMITIVE: return primitive(builtin);

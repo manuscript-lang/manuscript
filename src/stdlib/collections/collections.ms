@@ -7,7 +7,7 @@ import (
 	group_by_list, list_binary_search, list_chunks, list_compact, list_copy_within,
 	list_counts, list_drop, list_extremum_by_index, list_extremum_index, list_fill,
 	list_join_fallback, list_repeated, list_retain, list_rotate, list_take,
-	list_windows, sort_copy, sort_in_place from "@std/internal/collections.ms",
+	list_windows from "@std/internal/collections.ms",
 	Buf, buf_empty, buf_is_plain from "@std/internal/runtime/buf.ms",
 )
 
@@ -193,7 +193,7 @@ fn var List[T].reverse() Void {
 // Sorts the list in place, stably, in the order `compare` defines, as `sorted` does.
 // Comparable elements also have `sort()` without a comparator. Example:
 // `var xs = [3, 1, 2]` then `xs.sort((a, b) => b - a)` leaves `[3, 2, 1]`.
-fn var List[T].sort(compare fn(&T, &T) Int) Void { sort_in_place(self, compare) }
+fn var List[T].sort(compare fn(&T, &T) Int) Void { self.buf.sort(compare) }
 
 // Returns the zero-based index of the first element for which `predicate` is true,
 // or `null`.
@@ -493,7 +493,11 @@ Returns a new list ordered by `compare`; the receiver is unchanged. The sort is 
 A negative, zero or positive result puts the first argument before, level with or after the second. Comparable elements also have `sorted()` without a comparator.
 Example: `names.sorted((a, b) => a.length() - b.length())` orders by length.
 */
-fn List[T Clonable].sorted(compare fn(&T, &T) Int) List[T] => sort_copy(self, compare)
+fn List[T Clonable].sorted(compare fn(&T, &T) Int) List[T] {
+	var out = self.clone()
+	out.buf.sort(compare)
+	return out
+}
 
 // Returns a new list of the values for which `predicate` is true, in their original
 // order.

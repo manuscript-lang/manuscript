@@ -99,21 +99,28 @@ static bool same_parameter_names(const MsMethod *l, const MsMethod *r) {
   return true;
 }
 
-static bool matches_declaration(MsCheckProgram *program, MsName name, const MsMethod *own, const MsMethod *want, MsTy wanted_res, MsStrBuild *why) {
+static bool type_ref_has_ref(const MsTypeRef *t) {
+  if (t == NULL) return false;
+  if (t->is_ref) return true;
+  for (uint32_t i = 0; t->kind == MS_TYPE_NAMED && i < t->args.len; i++) if (type_ref_has_ref(t->args.ptr[i])) return true;
+  return false;
+}
+
+static bool matches_declaration(MsCheckProgram *program, MsName name, const MsMethod *own, const MsMethod *want, MsTy wanted_ret, MsStrBuild *why) {
   if (own == NULL || want == NULL) { say(why, name, program, " has no declaration to compare"); return false; }
   if (own->consuming != want->consuming) {
     say(why, name, program, want->consuming ? " must take its receiver with `move`, as the interface does" : " must not take its receiver with `move`; the interface borrows it");
     return false;
   }
-  const bool want_ref = want->func.result != NULL && want->func.result->is_ref, own_ref = own->func.result != NULL && own->func.result->is_ref;
+  const bool want_ref = type_ref_has_ref(want->func.result), own_ref = type_ref_has_ref(own->func.result);
   if (want_ref && !own_ref) { say(why, name, program, " must return a `&` result, as the interface does"); return false; }
-  if (own_ref && !want_ref && !ms_check_property(program, wanted_res, MS_PROPERTY_CLONABLE)) {
-    say(why, name, program, " cannot adapt a `&` result to a non-Clonable owned return type");
+  if (own_ref && !want_ref && !ms_check_property(program, wanted_ret, MS_PROPERTY_CLONABLE)) {
+    say(why, name, program, " returns a `&` borrow, which cannot be cloned into the interface's non-Clonable owned result");
     return false;
   }
   if (!same_parameter_names(own, want)) { say(why, name, program, " must name its parameters like the interface"); return false; }
   if (own->mutating && !want->mutating) { say(why, name, program, " must not be `fn var`"); return false; }
-  if ((want_ref || ms_check_look_record(program, wanted_res)) && own->holding && !want->holding) { say(why, name, program, " must not be `fn hold`; the interface does not hold `self`"); return false; }
+  if (own->holding && !want->holding && (want_ref || !own_ref)) { say(why, name, program, " must not be `fn hold`"); return false; }
   return true;
 }
 

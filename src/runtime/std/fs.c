@@ -340,9 +340,16 @@ uint8_t ms_fs_read_limited(uv_file fd, int64_t max, bool cancel, const uv_stat_t
         break;
       }
 #ifndef _WIN32
-      if (waits && (ms_task_wait_fd(fd, MS_WAIT_READ, -1) & MS_WAIT_CANCELLED) != 0) {
-        status = ms_std_text("cancelled", err);
-        break;
+      if (waits) {
+        const uint32_t r = ms_task_wait_fd(fd, MS_WAIT_READ, -1);
+        if ((r & MS_WAIT_CANCELLED) != 0) {
+          status = ms_std_text("cancelled", err);
+          break;
+        }
+        if ((r & MS_WAIT_TIMEOUT) != 0) {
+          status = ms_std_status(MS_STATUS_TIMED_OUT, err);
+          break;
+        }
       }
 #else
       (void)waits;
@@ -456,12 +463,12 @@ static void whole_write_exec(void *data) {
     }
 #ifndef _WIN32
     if (waits) {
-      const uint32_t got = ms_task_wait_fd(fd, MS_WAIT_WRITE, -1);
-      if ((got & MS_WAIT_CANCELLED) != 0) {
+      const uint32_t r = ms_task_wait_fd(fd, MS_WAIT_WRITE, -1);
+      if ((r & MS_WAIT_CANCELLED) != 0) {
         j->status = ms_std_text("cancelled", &j->err);
         break;
       }
-      if ((got & MS_WAIT_TIMEOUT) != 0) {
+      if ((r & MS_WAIT_TIMEOUT) != 0) {
         j->status = ms_std_status(MS_STATUS_TIMED_OUT, &j->err);
         break;
       }

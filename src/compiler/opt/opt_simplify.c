@@ -537,7 +537,8 @@ static bool sm_dead_owned(MirModule *m, MirFunc *f) {
       if (i->res == MIR_NONE || !mir_result_mode(m, f, i, &mode) || mode != MM_MOVE || i->nargs > SD_MAX_ARGS) continue;
       const MirExtern *e = opt_extern_of(m, i);
       const bool dead_type = i->op == MOP_TypeNew && m->type_defs.ptr[i->imm.a].drop_fn1 == 0;
-      if (((i->op == MOP_AltNew && !mir_alt_is_view(i)) || dead_type || i->op == MOP_Clone || (e != NULL && e->pure && e->fresh)) && !s.cand[i->res]) {
+      const bool dead_clone = i->op == MOP_Clone && mir_clone_is_pure(m, mir_value_ty(f, i->res));
+      if (((i->op == MOP_AltNew && !mir_alt_is_view(i)) || dead_type || dead_clone || (e != NULL && e->pure && e->fresh)) && !s.cand[i->res]) {
         s.cand[i->res] = true; s.rem++;
       }
     }
