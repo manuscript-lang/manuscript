@@ -275,7 +275,7 @@ static bool method_value_holds_nonclonable_resource(const Body *body, const MsMe
   const MsTyTable *t = &body->program->types;
   const MsTy res = fn_ty != MS_TY_NONE && ms_ty_kind(t, fn_ty) == MS_TY_FUNCTION ? ms_ty_result(t, fn_ty) : MS_TY_NONE;
   if (src == NULL || res == MS_TY_NONE) return false;
-  return (src->consuming && ms_check_holds_resource(body->program, receiver) &&
+  return (src->consuming && (ms_check_holds_resource(body->program, receiver) || ms_ty_kind(t, receiver) == MS_TY_VARIABLE) &&
           !ms_check_property(body->program, receiver, MS_PROPERTY_CLONABLE)) ||
          (src->holding && ms_check_holds_resource(body->program, res) &&
           !ms_check_property(body->program, res, MS_PROPERTY_CLONABLE));
@@ -309,7 +309,7 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
     const MsExpr *root = expr->u.member.left; const MsLocal *home = root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
     const MsMethod *src = found.ptr[0].entry != NULL ? found.ptr[0].entry->source
                           : (found.ptr[0].operation != NULL
-                                 ? ms_check_operation_declaration(body->program, receiver, found.ptr[0].operation)
+                                 ? ms_check_operation_declaration(body->program, found.ptr[0].contract != MS_TY_NONE ? found.ptr[0].contract : receiver, found.ptr[0].operation)
                                  : NULL);
     if (src != NULL && !body->quiet && src->mutating) {
       if (home == NULL) report_ownership(body, expr->pos, "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure");

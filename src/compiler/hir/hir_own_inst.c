@@ -29,7 +29,7 @@ bool hir_ref_is_mutating(const MsCheckProgram *prog, const MsFacts *facts, const
     if (candidates[c] == MS_TY_NONE) continue;
     const MsTy rty = ms_ty_unref(&prog->types, candidates[c]);
     const MsTyRow *row = ms_ty_row(&prog->types, rty);
-    const MsDef *def = row->def != 0 ? ms_defs_get(&prog->defs, row->def) : NULL;
+    const MsDef *def = row->kind == MS_TY_CONTRACT && row->def != 0 ? ms_defs_get(&prog->defs, row->def) : NULL;
     if (def != NULL && def->symbol != 0 && prog->symbols.ptr[def->symbol].decl != NULL &&
         prog->symbols.ptr[def->symbol].decl->kind == MS_D_INTERFACE) {
       decl = prog->symbols.ptr[def->symbol].decl;
