@@ -220,7 +220,7 @@ static bool parse_module(Ref context, MsSpan input, Ref *module, MsStrBuild *why
   /* LLVM strips the debug info of a module whose metadata is invalid, without a word; the fault tables then lose their
    * lines. A module that names a compile unit must still have it after the parse. */
   size_t unit_at = 0;
-  if (ms_span_find(input, ms_span_of_text("!llvm.dbg.cu"), &unit_at) &&
+  if (ms_span_find(input, ms_span_of_text("\n!llvm.dbg.cu ="), &unit_at) &&
       api.LLVMGetNamedMetadataNumOperands(*module, "llvm.dbg.cu") == 0) {
     return message_failure(NULL, "the IR's debug info is invalid and LLVM dropped it (see the IR with `ms build --emit ir`)", why);
   }
