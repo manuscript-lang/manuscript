@@ -518,7 +518,7 @@ export fn time_timestamp_to_string(value &Timestamp) String {
 	return out.build().decode_utf8() or ""
 }
 
-fn saturating_local(seconds, offset Int) Int {
+export fn saturating_local(seconds, offset Int) Int {
 	if (
 		(offset > 0 and seconds > max_int - offset)
 		or (offset < 0 and seconds < min_int - offset)
