@@ -22,7 +22,7 @@ MsSpan ms_message_take_builder(MsArena *arena, MsStrBuild *builder);
 MsSpan ms_message_lowered(MsArena *arena, MsSpan text);
 
 /* The text of `format` with each conversion replaced by its argument, copied into the arena. Conversions:
- * %s a C string, %S an MsSpan, %z a size_t, %u an unsigned int, %c a char, %% a percent sign.
+ * %s a C string, %S an MsSpan, %d an int64_t, %z a size_t, %u an unsigned int, %c a char, %% a percent sign.
  *
  * A %S argument reaches the formatter by address: a 16-byte struct passed through `...` is miscompiled by
  * clang on Windows arm64 when it straddles the last argument register and the stack (#6274). Every function

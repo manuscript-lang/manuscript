@@ -57,16 +57,18 @@ MsSpan ms_invocation_quote(MsArena *arena, MsSpan text) {
 }
 
 bool ms_invocation_parse_int(MsSpan text, int64_t *out) {
-  size_t at = text.len > 0 && (text.ptr[0] == '-' || text.ptr[0] == '+') ? 1 : 0;
+  const bool neg = text.len > 0 && text.ptr[0] == '-';
+  size_t at = text.len > 0 && (neg || text.ptr[0] == '+') ? 1 : 0;
   if (at >= text.len) return false;
-  int64_t value = 0;
+  const uint64_t limit = (uint64_t)INT64_MAX + (neg ? 1u : 0u);
+  uint64_t value = 0;
   for (; at < text.len; at++) {
-    if (text.ptr[at] < '0' || text.ptr[at] > '9' || __builtin_mul_overflow(value, 10, &value) ||
-        __builtin_add_overflow(value, text.ptr[at] - '0', &value)) {
-      return false;
-    }
+    if (text.ptr[at] < '0' || text.ptr[at] > '9') return false;
+    const uint64_t digit = (uint64_t)(text.ptr[at] - '0');
+    if (value > (limit - digit) / 10u) return false;
+    value = value * 10u + digit;
   }
-  *out = text.ptr[0] == '-' ? -value : value;
+  *out = neg ? (int64_t)(0u - value) : (int64_t)value;
   return true;
 }
 

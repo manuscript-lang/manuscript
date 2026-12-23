@@ -33,7 +33,9 @@ void ms_json_string(MsStrBuild *out, MsSpan text) {
     const MsRune rune = ms_utf8_decode(text.ptr + at, text.len - at);
     const uint32_t scalar = rune.rune;
     size_t ei = 0;
-    if (scalar < 0x80 && ms_span_find_byte(ms_span_of(ESC_CH, sizeof(ESC_CH)), (uint8_t)scalar, &ei)) {
+    if (scalar == MS_RUNE_ERROR && rune.width == 1) {
+      unicode_escape(out, MS_RUNE_ERROR);
+    } else if (scalar < 0x80 && ms_span_find_byte(ms_span_of(ESC_CH, sizeof(ESC_CH)), (uint8_t)scalar, &ei)) {
       ms_strbuild_append_text(out, ESC_TEXT[ei]);
     } else if (scalar < 0x20 || scalar == '<' || scalar == '>' || scalar == '&' || scalar == 0x2028 ||
                scalar == 0x2029) {

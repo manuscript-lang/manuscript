@@ -26,7 +26,7 @@ typedef struct Encoder {
 
 typedef struct Decoder {
   z_stream strm;
-  bool active, has_max, gzip, ended, done;
+  bool active, has_max, gzip, ws, ended, done;
   uint64_t max_bytes, total;
   uint8_t failure; /* 0, or the status every later call returns */
 } Decoder;
@@ -136,7 +136,8 @@ void ms_zlib_decoder_free(void *h) {
 
 /* `max_bytes` below zero means no limit. */
 uint8_t ms_zlib_decoder_new(int64_t format, int64_t max_bytes, void **out, MsErr *err) {
-  const int bits = window_bits(format);
+  const bool ws = format == MS_ZLIB_DEFLATE_WS;
+  const int bits = ws ? -15 : window_bits(format);
   if (bits == 0) return ms_std_status(MS_STATUS_UNSUPPORTED, err);
   Decoder *d = ms_alloc_zeroed(sizeof *d);
   if (inflateInit2(&d->strm, bits) != Z_OK) {
@@ -145,6 +146,7 @@ uint8_t ms_zlib_decoder_new(int64_t format, int64_t max_bytes, void **out, MsErr
   }
   d->active = true;
   d->gzip = format == MS_ZLIB_GZIP;
+  d->ws = ws;
   d->has_max = max_bytes >= 0;
   d->max_bytes = d->has_max ? (uint64_t)max_bytes : 0;
   *out = d;
@@ -193,7 +195,7 @@ uint8_t ms_zlib_decode(void *h, const MsBytes *data, uint8_t eof, MsBytes *out, 
     const bool consumed = off == in.len;
     if (d->done || (d->ended && !d->gzip)) {
       d->done = true;
-      if (consumed) return MS_STATUS_OK;
+      if (consumed || (d->ws && eof)) return MS_STATUS_OK;
       ms_bytes_free(out);
       *out = (MsBytes){0};
       return decoder_fail(d, MS_STATUS_INVALID_DATA, err);

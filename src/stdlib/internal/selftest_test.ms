@@ -1,14 +1,19 @@
 import (
 	Bytes from "@std/bytes.ms",
 	Placement, PromiseOptions, promise from "@std/concurrency/promise.ms",
-	expect_equal, expect_error, expect_true from "@std/test/test.ms",
+	expect_equal, expect_error, expect_false, expect_true from "@std/test/test.ms",
 
 	msrt_test_edge_string from "@std/internal/abi/process.ms",
 	msrt_group_free, msrt_group_join, msrt_group_new, msrt_group_next, msrt_group_poll,
 	msrt_promise_drop, msrt_promise_sleep,
 	msrt_promise_wait_any from "@std/internal/abi/runtime.ms",
+	COMPRESS_DEFLATE, zlib_compress, zlib_ws_deflate,
+	zlib_ws_inflate from "@std/internal/archive/compress.ms",
+	GlobPatternSpec, compile_glob_pattern_for,
+	pattern_base_for from "@std/internal/fs/tree.ms",
 	parse_resolv_conf from "@std/internal/net/dns_wire.ms",
 	bytes_basename, bytes_clean, bytes_dirname from "@std/internal/path/core.ms",
+	match_glob_raw from "@std/internal/path/glob.ms",
 )
 
 test "float parse retains invalid overflow and special value behavior" {
@@ -184,4 +189,54 @@ test "parse_resolv_conf strips inline # and ; comments" {
 	expect_equal(parsed.servers, ["1.1.1.1:53", "8.8.8.8:53"])?
 	expect_equal(parsed.search, ["corp.local"])?
 	expect_equal(parsed.ndots, 3)?
+}
+
+test "parse_resolv_conf clamps ndots values above 15" {
+	expect_equal(parse_resolv_conf("options ndots:14\n".to_bytes()).ndots, 14)?
+	expect_equal(parse_resolv_conf("options ndots:15\n".to_bytes()).ndots, 15)?
+	expect_equal(parse_resolv_conf("options ndots:16\n".to_bytes()).ndots, 15)?
+	expect_equal(parse_resolv_conf("options ndots:20\n".to_bytes()).ndots, 15)?
+	expect_equal(
+		parse_resolv_conf("options ndots:99999999999999999999\n".to_bytes()).ndots, 15
+	)?
+}
+
+test "zlib_ws_inflate handles sync-flush, BFINAL=1 streams, and rejects trailing junk" {
+	payload := "hello permessage-deflate world!".to_bytes()
+	sync_wire := zlib_ws_deflate(payload)
+	expect_equal(zlib_ws_inflate(sync_wire, null)?, payload)?
+
+	final_wire := zlib_compress(payload, COMPRESS_DEFLATE, 6, null)?
+	expect_equal(zlib_ws_inflate(final_wire, null)?, payload)?
+
+	// RFC 7692 BFINAL=1 empty stored block with 00 00 ff ff stripped leaves [0x01].
+	expect_equal(zlib_ws_inflate(Bytes([1]), null)?, Bytes())?
+
+	// Trailing garbage after a BFINAL=1 block in the message itself must still fail.
+	junk := final_wire.concat(Bytes([1, 2, 3]))
+	expect_true(zlib_ws_inflate(junk, null).is_error())?
+}
+
+test "fs.glob pattern compilation and base extraction handle Windows paths" {
+	drive GlobPatternSpec := compile_glob_pattern_for("C:\\work\\sub\\*.ms", true)?
+	expect_true(drive.absolute)?
+	expect_false(drive.directories_only)?
+	expect_true(match_glob_raw(drive.glob, "C:/work/sub/a.ms")?)?
+	expect_equal(
+		pattern_base_for("D:\\other".view_bytes(), "C:\\work\\sub\\*.ms", true),
+		"C:/work/sub".to_bytes()
+	)?
+
+	unc := compile_glob_pattern_for("\\\\server\\share\\dir\\*.txt", true)?
+	expect_true(unc.absolute)?
+	expect_true(match_glob_raw(unc.glob, "//server/share/dir/a.txt")?)?
+
+	dir_only := compile_glob_pattern_for("sub\\dir\\", true)?
+	expect_false(dir_only.absolute)?
+	expect_true(dir_only.directories_only)?
+	expect_true(match_glob_raw(dir_only.glob, "sub/dir")?)?
+	expect_equal(
+		pattern_base_for("C:\\root".view_bytes(), "sub\\dir\\*.ms", true),
+		"C:/root/sub/dir".to_bytes()
+	)?
 }

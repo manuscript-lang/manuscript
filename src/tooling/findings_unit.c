@@ -305,6 +305,16 @@ static void test_decl_header_quoted_defaults(void) {
   ms_arena_free(&arena);
 }
 
+static void test_json_string_invalid_utf8(void) {
+  MsStrBuild out = ms_strbuild_new();
+  const uint8_t raw[] = {'a', 0xFF, 'b', 0xC3, 'c', 0xEF, 0xBF, 0xBD, 'd'};
+  ms_json_string(&out, ms_span_of(raw, sizeof(raw)));
+  const uint8_t expected[] = {'"', 'a', '\\', 'u', 'f', 'f', 'f', 'd', 'b', '\\', 'u', 'f', 'f', 'f', 'd', 'c', 0xEF,
+                              0xBF, 0xBD, 'd', '"'};
+  CHECK(ms_span_equal(ms_strbuild_span(&out), ms_span_of(expected, sizeof(expected))));
+  ms_strbuild_free(&out);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -315,5 +325,6 @@ int main(void) {
   test_lint_paren_fixes();
   test_lint_idiom_soundness();
   test_decl_header_quoted_defaults();
+  test_json_string_invalid_utf8();
   return failures == 0 ? 0 : 1;
 }

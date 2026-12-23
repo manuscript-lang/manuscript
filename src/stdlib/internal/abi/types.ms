@@ -72,6 +72,7 @@ export type MsCertInfo {
 export ZLIB_GZIP := 0
 export ZLIB_ZLIB := 1
 export ZLIB_DEFLATE := 2
+export ZLIB_DEFLATE_WS := 3
 export ZLIB_PUSH := 0
 export ZLIB_SYNC := 1
 export ZLIB_FINISH := 2
