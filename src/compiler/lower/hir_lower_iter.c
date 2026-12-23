@@ -737,8 +737,10 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
           pst[dp.root] |= PS_BAD;
         } else {
           pst[dp.root] |= PS_DEF;
-          if (s.rvalue.kind == HRV_REF) pst[dp.root] |= PS_ADDR;
-          else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < hfn->places.len) {
+          if (s.rvalue.kind == HRV_REF) {
+            const MsRef *rr = ms_facts_ref(facts, s.rvalue.ref_id);
+            pst[dp.root] |= (rr != NULL && rr->kind == MS_REF_CASE) ? PS_ADDR : PS_BAD;
+          } else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < hfn->places.len) {
             const HirPlace sp = hfn->places.ptr[s.rvalue.a.place];
             const MirTy sty = hl_place_mty(cx, subst, hfn, s.rvalue.a.place, recv_mty);
             const bool direct = sty == MIR_PTR || (hfn->locals.ptr[sp.root].flags & HIR_LF_BY_REF) != 0 ||

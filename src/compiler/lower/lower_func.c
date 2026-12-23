@@ -173,7 +173,7 @@ static bool call_borrows(const PlaceReturns *c, const MsExpr *value) {
 static bool returns_a_place(const PlaceReturns *c, const MsExpr *value) {
   if (value->kind == MS_E_NAME) {
     const MsRef *ref = ms_facts_ref(c->facts, value->id);
-    return ref != NULL && (ref->kind == MS_REF_PARAM || ref->kind == MS_REF_LOCAL);
+    return ref != NULL && (ref->kind == MS_REF_PARAM || ref->kind == MS_REF_LOCAL || ref->kind == MS_REF_CONSTANT);
   }
   if (value->kind == MS_E_CALL) return call_borrows(c, value);
   if (value->kind == MS_E_BINARY && value->op == MS_B_OR &&

@@ -593,9 +593,14 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
   if (!is_len && !is_set) return false;
   MsTy elem = MS_TY_NONE;
   if (!body_c_array_info(body, body_quiet_expr(body, callee->u.member.left, MS_TY_NONE), NULL, &elem)) return false;
-  (void)body_expr(body, callee->u.member.left, MS_TY_NONE);
+  const MsTy arr_ty = body_expr(body, callee->u.member.left, MS_TY_NONE);
   if (!is_set) {
     if (call->u.call.args.len != 0 && !body->quiet) body_reportf(body, call->pos, MS_CHECK_TYPE, "length() takes no arguments");
+    if (!body->quiet) {
+      MsCallArg *args = MS_ARENA_NEW(&body->program->arena, MsCallArg);
+      *args = (MsCallArg){.source = MS_ARG_WRITTEN, .node = {body->module, callee->u.member.left->id}};
+      ms_facts_add_call(body->facts, &(MsCall){.node = call->id, .callee_ty = arr_ty, .args = args, .arg_count = 1});
+    }
     *result = body_primitive(body, MS_BUILTIN_Int);
     return true;
   }
@@ -613,6 +618,13 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result) {
   if (call->u.call.args.len >= 2) {
     (void)body_expect(body, call->u.call.args.ptr[0].value, body_primitive(body, MS_BUILTIN_Int), (Context){0});
     (void)body_expect(body, call->u.call.args.ptr[1].value, elem, (Context){0});
+    if (!body->quiet) {
+      MsCallArg *args = MS_ARENA_NEW_ARRAY(&body->program->arena, MsCallArg, 3);
+      args[0] = (MsCallArg){.source = MS_ARG_WRITTEN, .node = {body->module, callee->u.member.left->id}, .flags = MS_PARAM_VAR};
+      args[1] = (MsCallArg){.source = MS_ARG_WRITTEN, .node = {body->module, call->u.call.args.ptr[0].value->id}};
+      args[2] = (MsCallArg){.source = MS_ARG_WRITTEN, .node = {body->module, call->u.call.args.ptr[1].value->id}, .flags = MS_PARAM_MOVE};
+      ms_facts_add_call(body->facts, &(MsCall){.node = call->id, .callee_ty = arr_ty, .args = args, .arg_count = 3});
+    }
   }
   *result = body_primitive(body, MS_BUILTIN_Void);
   return true;

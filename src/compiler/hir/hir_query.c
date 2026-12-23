@@ -149,8 +149,31 @@ HirPlaceResult hir_written_place(const MsCheckProgram *p, MsTy declared, const M
              : HIR_PLACE_NONE;
 }
 
+static bool stmts_return_non_place(const MsFacts *f, MsStmts stmts);
+static bool expr_returns_non_place(const MsFacts *f, const MsExpr *e) {
+  if (e == NULL) return false;
+  if (e->kind == MS_E_MATCH) {
+    for (size_t i = 0; i < e->u.match.arms.len; i++)
+      if (expr_returns_non_place(f, e->u.match.arms.ptr[i]->value) || stmts_return_non_place(f, e->u.match.arms.ptr[i]->body)) return true;
+    return false;
+  }
+  if (e->kind == MS_E_NAME) { const MsRef *r = ms_facts_ref(f, e->id); return r != NULL && r->kind == MS_REF_CONSTANT; }
+  return e->kind == MS_E_NUMBER || e->kind == MS_E_BOOL || e->kind == MS_E_TEXT || e->kind == MS_E_LIST || e->kind == MS_E_MAP;
+}
+static bool stmts_return_non_place(const MsFacts *f, MsStmts stmts) {
+  for (size_t i = 0; i < stmts.len; i++) {
+    const MsStmt *s = stmts.ptr[i];
+    if (s->kind == MS_S_RETURN && expr_returns_non_place(f, s->u.expr)) return true;
+    if (s->kind == MS_S_IF && (stmts_return_non_place(f, s->u.branch.body) || stmts_return_non_place(f, s->u.branch.else_body))) return true;
+    if ((s->kind == MS_S_WHILE && stmts_return_non_place(f, s->u.loop.body)) || (s->kind == MS_S_FOR && stmts_return_non_place(f, s->u.each.body))) return true;
+    if (s->kind == MS_S_CALL && s->u.expr != NULL && s->u.expr->kind == MS_E_MATCH && expr_returns_non_place(f, s->u.expr)) return true;
+  }
+  return false;
+}
+
 HirPlaceResult hir_place_result(const MsCheckProgram *p, uint32_t mod, uint32_t node, const MsFunc *fn) {
   if (fn == NULL || !ms_func_has_body(fn)) return HIR_PLACE_NONE;
+  if (mod < p->modules.len && stmts_return_non_place(&p->modules.ptr[mod].facts, fn->body)) return HIR_PLACE_NONE;
   const MsMethodEntry *m = ms_check_method_at(p, mod, node);
   const MsSymbol *sym = m == NULL ? decl_symbol(p, mod, node) : NULL;
   const MsTy declared = m != NULL ? m->ty : sym != NULL ? sym->ty : MS_TY_NONE;

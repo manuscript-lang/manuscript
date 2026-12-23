@@ -210,10 +210,26 @@ uint32_t hl_build_default_thunk(Lower *cx, uint32_t expr_mod, const MsExpr *def,
 MirValue hl_emit_default_val(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *e, MirTy dst_ty);
 MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, uint32_t param_idx,
                              MirTy dst_ty, const MirValue *prev_args, MirValue *err_out, MirTy *err_ty_out);
+typedef struct HlConvDrop {
+  MirValue val;
+  bool opt_box_only;
+} HlConvDrop;
+
+static inline void hl_emit_conv_drops(HirLowerCtx *hl, const HlConvDrop *drops, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    if (drops[i].opt_box_only) {
+      const MirTyData *vd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, drops[i].val));
+      mir_b_alt_release(hl->b, drops[i].val, vd->id, MIR_OPT_SOME, UINT32_MAX);
+    } else {
+      mir_b_drop(hl->b, drops[i].val);
+    }
+  }
+}
+
 MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MirFunc *cf, uint32_t param_idx,
                                          MirTy dst_ty, MirValue err_res, MirTy err_rty, const MirValue *args,
                                          const MirValue *dbslots, const MirTy *dbtys, const MirValue *dwb, uint32_t dnbox,
-                                         const MirValue *conv_drops, uint32_t nconv_drops);
+                                         const HlConvDrop *conv_drops, uint32_t nconv_drops);
 MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
                             uint32_t fallback);

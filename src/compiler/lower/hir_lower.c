@@ -690,10 +690,21 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         MirTy dty = MIR_VOID;
         const MirValue v = hl_load_place(&hl, s.dst, &dty);
         const MirTyData *sd = dty != MIR_NONE ? mir_ty_data(cx->module, dty) : NULL;
-        if (sd != NULL && sd->kind == MK_ALTERNATIVE && !sd->is_opt &&
+        if (sd != NULL && sd->kind == MK_ALTERNATIVE &&
             s.rvalue.ref_id < cx->module->alts.ptr[sd->id].ncases &&
             cx->module->alts.ptr[sd->id].cases[s.rvalue.ref_id].nfields > 0) {
-          mir_b_alt_release(&b, v, sd->id, s.rvalue.ref_id, UINT32_MAX);
+          if (sd->is_opt) {
+            const MirBlock rel_b = mir_b_new_block(&b), skip_b = mir_b_new_block(&b);
+            mir_b_br_if(&b, mir_b_opt_is_some(&b, v), rel_b, NULL, 0, skip_b, NULL, 0);
+            mir_b_seal_block(&b, rel_b);
+            mir_b_switch_to(&b, rel_b);
+            mir_b_alt_release(&b, v, sd->id, s.rvalue.ref_id, UINT32_MAX);
+            mir_b_jmp(&b, skip_b);
+            mir_b_seal_block(&b, skip_b);
+            mir_b_switch_to(&b, skip_b);
+          } else {
+            mir_b_alt_release(&b, v, sd->id, s.rvalue.ref_id, UINT32_MAX);
+          }
         }
         if (after_b != MIR_NONE) {
           mir_b_jmp(&b, after_b);
@@ -851,7 +862,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         const bool val_borrowed = t.value.place < hfn->places.len &&
                                   (hfn->places.ptr[t.value.place].proj_len > 0 ||
                                    borrowed_local[hfn->places.ptr[t.value.place].root] != 0);
-        const bool ret_owned = !stub->ret_borrowed && !(stub->ret_view && val_borrowed);
+        const bool ret_owned = !stub->ret_borrowed &&
+                               !(stub->ret_view && val_borrowed && lower_is_iface_or_opt(cx->module, stub->ret));
         const MirValue raw_rv = hl_load_operand(&hl, t.value, ret_owned, NULL);
         MirValue rv = hl_coerce_ref(&hl, hl_apply_conv(&hl, t.value.ast, raw_rv, ret_owned), stub->ret, ret_owned);
         const MirTy rty = mir_b_ty(&b, rv);

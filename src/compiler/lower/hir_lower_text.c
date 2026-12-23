@@ -397,12 +397,15 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
     } else if (c->kind == MS_CONV_OPTIONAL_WRAP) {
       const MirTy elem = mir_ty_data(hl->cx->module, to)->elem;
       if (mir_b_ty(hl->b, val) != to && !(mir_b_ty(hl->b, val) == MIR_PTR && elem != MIR_PTR)) {
+        bool boxed_inner = false;
         if (mir_b_ty(hl->b, val) != elem && mir_ty_data(hl->cx->module, elem)->kind == MK_IFACE) {
           val = hl_emit_iface_box(hl, val, c->from, ms_ty_args(&hl->cx->program->types, c->to)[0], elem, want_owned);
+          boxed_inner = true;
         } else if (mir_b_ty(hl->b, val) != elem && mir_ty_data(hl->cx->module, elem)->kind == MK_FN) {
           val = hl_emit_adapt_fn(hl, val, elem, want_owned);
+          boxed_inner = true;
         }
-        val = want_owned ? mir_b_opt_some(hl->b, val, to) : mir_b_opt_view(hl->b, val, to);
+        val = (want_owned || boxed_inner) ? mir_b_opt_some(hl->b, val, to) : mir_b_opt_view(hl->b, val, to);
       }
     } else if (c->kind == MS_CONV_NARROW) {
       const MirTy vty = mir_b_ty(hl->b, val);
