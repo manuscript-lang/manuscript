@@ -57,7 +57,7 @@ static MirTy lower_function(Lower *cx, MsTy ty) {
   const bool iface_view = rk->kind == MK_IFACE || (rk->is_opt && mir_ty_data(cx->module, rk->elem)->kind == MK_IFACE);
   const bool ret_borrowed =
       ms_ty_result_ref(table, ty) &&
-      (mir_needs_drop(cx->module, ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms))) &&
+      (mir_needs_clone(cx->module, ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms))) &&
       !iface_view;
   return mir_ty_fn(cx->module, tys, (uint32_t)count, ret, owned, ret_borrowed);
 }
@@ -282,7 +282,7 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     methods[i].ret = lower_type(cx, &subst, ms_ty_result(&cx->program->types, fn));
     methods[i].ret_borrowed =
         declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
-        (mir_needs_drop(cx->module, methods[i].ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms)));
+        (mir_needs_clone(cx->module, methods[i].ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms)));
     const MsTypeRef *written = declared != NULL ? declared->func.result : NULL;
     if (!lower_ty_is_view(cx->module, methods[i].ret) && hir_written_place(cx->program, fn, written) != HIR_PLACE_NONE) {
       /* The operation returns the address of a part: like the function behind it, it takes every parameter it does

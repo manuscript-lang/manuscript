@@ -75,7 +75,7 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
       const MirTyData *vd = mir_ty_data(hl->cx->module, vty);
       if (vd != NULL && vd->kind == MK_REF) {
         vty = vd->elem; v = mir_b_load(hl->b, v, vty);
-        if (moves && mir_needs_drop(hl->cx->module, vty)) v = mir_b_clone(hl->b, v, vty);
+        if (moves && mir_needs_clone(hl->cx->module, vty)) v = hl_emit_clone(hl, v, vty);
         vd = mir_ty_data(hl->cx->module, vty);
       }
       if (vd != NULL && vd->is_opt &&
@@ -207,7 +207,7 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
     const bool views_val = views && !mir_ty_is_list(hl->cx->module, ret_ty, NULL);
     const bool recv_temp = t->nargs > 0 && hl_local_is_temp(hl, hl_root_local(hl, t->args[0].place));
     const bool keep_view = views_val && (hl->b->func.ret_borrowed || (!recv_temp && (t->nargs == 0 || t->args[0].mode != HIR_MOVE)));
-    if (views_val && !keep_view && mir_needs_drop(hl->cx->module, ret_ty)) res = mir_b_clone(hl->b, res, ret_ty);
+    if (views_val && !keep_view && mir_needs_clone(hl->cx->module, ret_ty)) res = hl_emit_clone(hl, res, ret_ty);
     const HirLocal droot = hl_root_local(hl, t->dst);
     if (keep_view && droot != HIR_NO_LOCAL && hl->borrowed_local != NULL) hl->borrowed_local[droot] = 1;
   }
@@ -359,8 +359,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       MirTy lry = MIR_VOID;
       MirValue recv = hl_deref_val(hl, hl_eval_op(hl, t->args[0], MIR_NONE, false), &lry);
       if (lry == MIR_PTR && rty != MIR_NONE && rty != MIR_PTR) recv = mir_b_load(hl->b, recv, rty);
-      const MirValue res = mir_needs_drop(hl->cx->module, rty) ? mir_b_clone(hl->b, recv, rty) : recv;
-      if (mir_needs_drop(hl->cx->module, rty)) hl_emit_unwind_check(hl);
+      const MirValue res = mir_needs_clone(hl->cx->module, rty) ? hl_emit_clone(hl, recv, rty) : recv;
       hl_store_call_result(hl, t, res, dst_ty, true);
       return true;
     }
@@ -439,8 +438,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
               lower_result_def(hl->cx->module, dst_ty, NULL)) {
             res = hl_convert_result_alt(hl, res, dst_ty, !ret_view);
             is_view = false;
-          } else if (ret_view && !is_view && !recv_moves && mir_needs_drop(hl->cx->module, dst_ty)) {
-            res = mir_b_clone(hl->b, res, dst_ty);
+          } else if (ret_view && !is_view && !recv_moves && mir_needs_clone(hl->cx->module, dst_ty)) {
+            res = hl_emit_clone(hl, res, dst_ty);
           }
           hl_store_call_result(hl, t, res, dst_ty, !is_view);
           const HirLocal droot = hl_root_local(hl, t->dst);
@@ -547,9 +546,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
         }
         const bool ret_is_borrowed = fd->ret_borrowed;
         const bool is_view = ret_is_borrowed &&
-                             ((!any_hold_temp || dst_temp) || (!mir_needs_drop(hl->cx->module, fd->elem) && !dst_res));
-        if (!is_view && ret_is_borrowed && mir_needs_drop(hl->cx->module, fd->elem)) {
-          res = mir_b_clone(hl->b, res, fd->elem);
+                             ((!any_hold_temp || dst_temp) || (!mir_needs_clone(hl->cx->module, fd->elem) && !dst_res));
+        if (!is_view && ret_is_borrowed && mir_needs_clone(hl->cx->module, fd->elem)) {
+          res = hl_emit_clone(hl, res, fd->elem);
         }
         hl_store_call_result(hl, t, res, dst_ty, !is_view);
         if (is_view && droot != HIR_NO_LOCAL && hl->borrowed_local != NULL) {
@@ -771,9 +770,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     }
     bool is_view = ret_is_borrowed &&
                    ((!recv_moves && ((!recv_temp && !any_hold_temp) || dst_temp)) ||
-                    (!mir_needs_drop(hl->cx->module, cf->ret) && !dst_res));
+                    (!mir_needs_clone(hl->cx->module, cf->ret) && !dst_res));
     bool promoted_hold = false;
-    if (ret_is_borrowed && mir_needs_drop(hl->cx->module, cf->ret) && !lower_ty_is_view(hl->cx->module, cf->ret) &&
+    if (ret_is_borrowed && mir_needs_clone(hl->cx->module, cf->ret) && !lower_ty_is_view(hl->cx->module, cf->ret) &&
         hold_n == 1 && hold_k < total && mir_b_ty(hl->b, args[hold_k]) == cf->ret &&
         call->callee.kind == MS_REF_FUNCTION && call->callee.decl.module < hl->cx->program->modules.len) {
       const MsFunc *cfn = hir_find_func(hl->cx->program, &call->callee);
@@ -797,7 +796,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
             (hl->hfn->locals.ptr[hroot].flags & (HIR_LF_ALIAS | HIR_LF_PARAM)) == 0 &&
             (hl->borrowed_local == NULL || hl->borrowed_local[hroot] == 0)) {
           res = mir_b_move_out(hl->b, res, cf->ret);
-          mir_b_forget(hl->b, args[hold_k]);
+          if (mir_needs_drop(hl->cx->module, cf->ret)) mir_b_forget(hl->b, args[hold_k]);
           if (hl->borrowed_local != NULL) hl->borrowed_local[hroot] = 1;
           hl_clear_res_live(hl, hroot);
           is_view = false;
@@ -821,7 +820,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
         if (mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, args[0]))) mir_b_drop(hl->b, args[0]);
         is_view = true;
       } else if (k == 1u && rad->ncases == 3 && mir_owns(rad->borrowed, 2)) {
-        if (mir_needs_drop(hl->cx->module, cf->ret)) res = mir_b_clone(hl->b, res, cf->ret);
+        if (mir_needs_clone(hl->cx->module, cf->ret)) res = hl_emit_clone_dropping(hl, res, cf->ret, &args[0], NULL, 1u);
         if (mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, args[0]))) mir_b_drop(hl->b, args[0]);
         is_view = false;
       } else {
@@ -829,8 +828,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
         mir_b_alt_release(hl->b, args[0], res_alt, k, 1u);
         is_view = false;
       }
-    } else if (!is_view && !promoted_hold && ret_is_borrowed && mir_needs_drop(hl->cx->module, cf->ret)) {
-      res = mir_b_clone(hl->b, res, cf->ret);
+    } else if (!is_view && !promoted_hold && ret_is_borrowed && mir_needs_clone(hl->cx->module, cf->ret)) {
+      res = hl_emit_clone(hl, res, cf->ret);
     }
     if (dst_is_ref && mir_b_ty(hl->b, res) == MIR_PTR) {
       hl_store_place(hl, t->dst, mir_b_emit1(hl->b, MOP_Conv, res, mir_imm_none(), dst_ty));

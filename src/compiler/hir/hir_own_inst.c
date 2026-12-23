@@ -355,3 +355,63 @@ void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, con
   }
   ms_free(res_fn);
 }
+
+static bool ty_has_custom_clone_seen(const MsCheckProgram *prog, MsTy ty, MsTyList *seen) {
+  if (prog == NULL || ty == MS_TY_NONE) return false;
+  const MsTyTable *t = &prog->types;
+  const MsTyKind k = ms_ty_kind(t, ty);
+  if (k == MS_TY_PRIMITIVE || k == MS_TY_INVALID || ms_ty_is_plain_scalar(t, ty)) return false;
+  if (ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) ||
+      ms_ty_is(t, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(t, ty, MS_BUILTIN_Simd)) {
+    return false;
+  }
+  if (ms_ty_is(t, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(t, ty) > 0) {
+    return ty_has_custom_clone_seen(prog, ms_ty_args(t, ty)[0], seen);
+  }
+  for (size_t i = 0; i < seen->len; i++) {
+    if (seen->ptr[i] == ty) return false;
+  }
+  ms_ty_list_push(seen, ty);
+  bool found = false;
+  if (k == MS_TY_ALTERNATIVE) {
+    const MsDef *def = ms_check_def_of(prog, ty);
+    if (def != NULL) {
+      if (ms_check_decided_by_method((MsCheckProgram *)(uintptr_t)prog, ty, MS_PROPERTY_CLONABLE)) found = true;
+      for (size_t i = 0; !found && i < def->cases.len; i++) {
+        for (size_t f = 0; !found && f < def->cases.ptr[i].fields.len; f++) {
+          const MsTy ft = ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->cases.ptr[i].fields.ptr[f].ty);
+          found = ty_has_custom_clone_seen(prog, ft, seen);
+        }
+      }
+    }
+  } else if (k == MS_TY_TYPE) {
+    const MsDef *def = ms_check_def_of(prog, ty);
+    if (def != NULL && (ms_ty_builtin(t, ty) == MS_BUILTIN_NONE || def->fields.len > 0)) {
+      if (ms_check_decided_by_method((MsCheckProgram *)(uintptr_t)prog, ty, MS_PROPERTY_CLONABLE)) found = true;
+      for (size_t i = 0; !found && i < def->fields.len; i++) {
+        const MsTy ft = ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->fields.ptr[i].ty);
+        found = ty_has_custom_clone_seen(prog, ft, seen);
+      }
+    }
+  } else if (k == MS_TY_VARIABLE) {
+    const MsTyVariable *tv = ms_ty_variable((MsTyTable *)(uintptr_t)t, ty);
+    for (size_t i = 0; tv != NULL && i < tv->bounds.len; i++) {
+      const MsTy b = tv->bounds.ptr[i];
+      if (!ms_ty_is(t, b, MS_BUILTIN_TypeSet) || ms_ty_arg_count(t, b) == 0) continue;
+      const MsTy *members = ms_ty_args(t, b);
+      for (size_t j = 0; !found && j < ms_ty_arg_count(t, b); j++) {
+        found = ty_has_custom_clone_seen(prog, members[j], seen);
+      }
+    }
+  }
+  seen->len--;
+  return found;
+}
+
+bool hir_ty_needs_clone(const MsCheckProgram *prog, MsTy ty) {
+  if (hir_ty_needs_drop(prog, ty)) return true;
+  MsTyList seen = {0};
+  const bool custom = ty_has_custom_clone_seen(prog, ty, &seen);
+  ms_ty_list_free(&seen);
+  return custom;
+}

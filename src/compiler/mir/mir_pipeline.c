@@ -33,7 +33,7 @@ static void lower_containers(LowerCx *cx, MirFunc *func) {
           const MirTy int_p = MIR_INT;
           const uint32_t alloc = rt_extern(cx, &cx->alloc, "msrt_alloc", &int_p, 1, MIR_PTR);
           mir_inst_list_push(&out, mir_inst(MOP_Call, mir_imm_ext(alloc), inst.res, inst.loc, mir_args_copy(cx->module, &size, 1), 1));
-          if (mir_needs_drop(cx->module, d->elem)) (void)me_op2(&e, MOP_Call, inst.args[0], inst.res, mir_imm_func(mir_glue_find(cx->glue, MG_CLONE, ty, 0)), MIR_NONE);
+          if (mir_needs_clone(cx->module, d->elem)) (void)me_op2(&e, MOP_Call, inst.args[0], inst.res, mir_imm_func(mir_glue_find(cx->glue, MG_CLONE, ty, 0)), MIR_NONE);
           else if (bytes > 0) { const MirValue args[3] = {inst.res, inst.args[0], me_int(&e, bytes)}; (void)me_op(&e, MOP_MemCopy, args, 3, mir_imm_none(), MIR_NONE); }
           changed = true; continue;
         }
@@ -83,8 +83,8 @@ static void split_drop_ifs(MirModule *module, MirFunc *func) {
     }
 }
 
-static LowerKind kind_of(LowerCx *cx, MirTy ty) {
-  if (!mir_needs_drop(cx->module, ty)) return LK_PLAIN;
+static LowerKind kind_of(LowerCx *cx, MirTy ty, bool is_clone) {
+  if (is_clone ? !mir_needs_clone(cx->module, ty) : !mir_needs_drop(cx->module, ty)) return LK_PLAIN;
   if (mir_is_str_like(&cx->layouts, ty)) return LK_STR;
   const MirTyData *d = mir_ty_data(cx->module, ty);
   const bool obj = d->kind == MK_FN || (d->kind == MK_OBJ && d->obj_class != MIR_OBJ_COLLECTION) ||
@@ -110,12 +110,12 @@ static bool lower_inst(LowerCx *cx, MirFunc *func, MirInst *inst, MirValue *rema
     if (d->kind == MK_TYPE && cx->module->type_defs.ptr[d->id].clone_fn1 != 0) {
       to_call(inst, cx->module->type_defs.ptr[d->id].clone_fn1 - 1); return false;
     }
-    const LowerKind k = kind_of(cx, ty);
+    const LowerKind k = kind_of(cx, ty, true);
     if (k == LK_PLAIN || (k == LK_STR && cx->str_literal[src])) { remap[inst->res] = src; *any_remap = true; return true; }
     lower_rc_op(cx, inst, k, ty, true); return false;
   }
   if (inst->op == MOP_Drop) {
-    const MirTy ty = mir_value_ty(func, inst->args[0]); const LowerKind k = kind_of(cx, ty);
+    const MirTy ty = mir_value_ty(func, inst->args[0]); const LowerKind k = kind_of(cx, ty, false);
     if (k == LK_PLAIN) return true;
     lower_rc_op(cx, inst, k, ty, false); return false;
   }

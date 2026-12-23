@@ -902,6 +902,7 @@ HirPlaceIndex hir_place_index_build(MsArena *arena, const MsCheckProgram *prog, 
       .next = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, nplaces + 1),
       .proj_moved = MS_ARENA_NEW_ARRAY(arena, uint8_t, nlocals + 1),
       .needs_drop = MS_ARENA_NEW_ARRAY(arena, uint8_t, nplaces + 1),
+      .needs_clone = MS_ARENA_NEW_ARRAY(arena, uint8_t, nplaces + 1),
       .track_move = MS_ARENA_NEW_ARRAY(arena, uint8_t, nplaces + 1),
       .unwind_cand = MS_ARENA_NEW_ARRAY(arena, uint8_t, nplaces + 1),
       .nlocals = nlocals,
@@ -919,6 +920,7 @@ HirPlaceIndex hir_place_index_build(MsArena *arena, const MsCheckProgram *prog, 
     }
     const bool nd = hir_ty_needs_drop(prog, pl.ty);
     pix.needs_drop[pid] = nd ? 1u : 0u;
+    pix.needs_clone[pid] = (nd || hir_ty_needs_clone(prog, pl.ty)) ? 1u : 0u;
     if (nd && pl.proj_len == 0 && pl.root < nlocals &&
         (fn->locals.ptr[pl.root].flags & (HIR_LF_ALIAS | HIR_LF_FLAG | HIR_LF_INT)) == 0 &&
         !ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, pl.ty)) {

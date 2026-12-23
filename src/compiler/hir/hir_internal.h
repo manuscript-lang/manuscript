@@ -19,6 +19,7 @@ typedef struct HirParkedClose {
 MS_LIST_DEFINE(HirParkedCloseList, hir_parked_close_list, HirParkedClose)
 
 bool hir_ty_needs_drop(const MsCheckProgram *prog, MsTy ty);
+bool hir_ty_needs_clone(const MsCheckProgram *prog, MsTy ty);
 bool hir_ty_has_own_cleanup(const MsCheckProgram *prog, MsTy ty);
 HirLocal hir_ensure_drop_flag(HirFunc *fn, HirLocal *flags, HirPlaceId pid, HirOwnStats *stats);
 void hir_park_place(HirFunc *fn, HirPlaceId pid, HirParkedCloseList *parked, HirStmtList *out, MsPos pos, MsNode ast);
@@ -103,6 +104,7 @@ typedef struct HirPlaceIndex {
   uint32_t *next;       /* [nplaces] next place id with same root local */
   uint8_t *proj_moved;  /* [nlocals] 1 if any projected sub-place was moved */
   uint8_t *needs_drop;  /* [nplaces] cached hir_ty_needs_drop(prog, p.ty) */
+  uint8_t *needs_clone; /* [nplaces] cached hir_ty_needs_clone(prog, p.ty) */
   uint8_t *track_move;  /* [nplaces] 1 if place or its root participates in move/drop state */
   uint8_t *unwind_cand; /* [nplaces] 1 if eligible for HT_CALL unwind drop */
   uint32_t nlocals;

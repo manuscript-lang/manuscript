@@ -382,8 +382,8 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
         val = mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, vty == MIR_STR ? "msrt_string_borrow" : "msrt_bytes_borrow",
                                                    &p, 1, vty, true),
                             &val, 1);
-      } else if (mir_needs_drop(hl->cx->module, vty)) {
-        val = mir_b_clone(hl->b, val, vty);
+      } else if (mir_needs_clone(hl->cx->module, vty)) {
+        val = hl_emit_clone(hl, val, vty);
       }
       continue;
     }
@@ -418,7 +418,7 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
       if (rto != MIR_NONE && mir_ty_data(hl->cx->module, rto)->kind == MK_REF) continue;
       if (mir_ty_data(hl->cx->module, mir_b_ty(hl->b, val))->kind == MK_REF) {
         val = mir_b_load(hl->b, val, to);
-        if (want_owned && mir_needs_drop(hl->cx->module, to)) val = mir_b_clone(hl->b, val, to);
+        if (want_owned && mir_needs_clone(hl->cx->module, to)) val = hl_emit_clone(hl, val, to);
       }
     } else if (c->kind == MS_CONV_INTERFACE_VIEW) {
       if (mir_b_ty(hl->b, val) != to) val = hl_emit_iface_box(hl, val, c->from, c->to, to, want_owned);

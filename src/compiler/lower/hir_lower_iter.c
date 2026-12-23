@@ -382,14 +382,18 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     MirValue kv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 1), p.mk);
     MirValue some_v = MIR_NONE;
     if (p.mv == MIR_VOID) {
-      if (mir_needs_drop(hl->cx->module, p.mk)) kv = mir_b_clone(hl->b, kv, p.mk);
+      if (mir_needs_clone(hl->cx->module, p.mk)) kv = hl_emit_clone(hl, kv, p.mk);
       some_v = mir_b_opt_some(hl->b, kv, p.next_mty);
     } else {
       MirValue vv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 2), p.mv);
       const MirTy ety = mir_ty_data(hl->cx->module, p.next_mty)->elem;
       if (mir_ty_opt_boxed(hl->cx->module, ety)) {
-        if (mir_needs_drop(hl->cx->module, p.mk)) kv = mir_b_clone(hl->b, kv, p.mk);
-        if (mir_needs_drop(hl->cx->module, p.mv)) vv = mir_b_clone(hl->b, vv, p.mv);
+        const bool ck = mir_needs_clone(hl->cx->module, p.mk);
+        if (ck) kv = hl_emit_clone(hl, kv, p.mk);
+        if (mir_needs_clone(hl->cx->module, p.mv)) {
+          const MirValue kd = ck ? kv : MIR_NONE;
+          vv = hl_emit_clone_dropping(hl, vv, p.mv, &kd, NULL, kd != MIR_NONE ? 1u : 0u);
+        }
       }
       const MirValue ef[2] = {kv, vv};
       some_v = mir_b_opt_some(hl->b, mir_b_emit(hl->b, MOP_TypeNew, ef, 2, mir_imm_type(mir_ty_data(hl->cx->module, ety)->id), ety), p.next_mty);
@@ -639,8 +643,8 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
       return v;
     }
   }
-  if (want_owned && (op.mode != HIR_MOVE || is_borrowed) && mir_needs_drop(hl->cx->module, ty)) {
-    return mir_b_clone(hl->b, v, ty);
+  if (want_owned && (op.mode != HIR_MOVE || is_borrowed) && mir_needs_clone(hl->cx->module, ty)) {
+    return hl_emit_clone(hl, v, ty);
   }
   return v;
 }

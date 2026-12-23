@@ -482,12 +482,18 @@ MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy 
     const MirTypeDef *edef = &hl->cx->module->type_defs.ptr[eid];
     MirValue k = mir_b_type_get(hl->b, entry, eid, 0, edef->fields[0].ty);
     MirValue v = mir_b_type_get(hl->b, entry, eid, 1, edef->fields[1].ty);
-    if (af->params[1].mode == MM_MOVE && mir_needs_drop(hl->cx->module, edef->fields[0].ty)) k = mir_b_clone(hl->b, k, edef->fields[0].ty);
-    if (af->params[2].mode == MM_MOVE && mir_needs_drop(hl->cx->module, edef->fields[1].ty)) v = mir_b_clone(hl->b, v, edef->fields[1].ty);
+    const bool clone_k = af->params[1].mode == MM_MOVE && mir_needs_clone(hl->cx->module, edef->fields[0].ty);
+    const bool clone_v = af->params[2].mode == MM_MOVE && mir_needs_clone(hl->cx->module, edef->fields[1].ty);
+    if (clone_k) k = hl_emit_clone(hl, k, edef->fields[0].ty);
+    if (clone_v) {
+      const MirValue kd = clone_k ? k : MIR_NONE;
+      v = hl_emit_clone_dropping(hl, v, edef->fields[1].ty, &kd, NULL, kd != MIR_NONE ? 1u : 0u);
+    }
     const MirValue args[3] = {slot, k, v};
     (void)mir_b_call(hl->b, add_fn, args, 3);
   } else {
-    MirValue ev = af->params[1].mode == MM_MOVE && mir_needs_drop(hl->cx->module, ety) ? mir_b_clone(hl->b, entry, ety) : entry;
+    MirValue ev = af->params[1].mode == MM_MOVE && mir_needs_clone(hl->cx->module, ety) ? hl_emit_clone(hl, entry, ety)
+                                                                                        : entry;
     (void)mir_b_call2(hl->b, add_fn, slot, ev);
   }
   hl_emit_unwind_check(hl);
@@ -534,6 +540,10 @@ bool lower_hir_default_body(Lower *cx, const LowerDefault *item) {
       cargs[k] = mp[k].ty == MIR_PTR ? fp : mir_b_load(&b, fp, mp[k].ty);
     }
     val = mir_b_call(&b, hslot, cargs, hfn->nparams);
+    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+    const MirBlock ok_bb = lower_branch_fail(&b, mir_b_call_rt(&b, cx->unwinding, NULL, 0), true, true);
+    mir_b_ret(&b, MIR_NONE);
+    mir_b_switch_to(&b, ok_bb);
   }
   mir_b_store_or_put(&b, params[0], val, mir_needs_drop(cx->module, item->ty));
   mir_b_ret(&b, MIR_NONE);

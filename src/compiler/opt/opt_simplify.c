@@ -527,31 +527,6 @@ static bool sm_put_takes(MirFunc *f) {
 typedef struct SdState { bool *cand; uint32_t rem; bool changed; } SdState;
 static void sd_clear_cb(void *ctx, MirValue v) { SdState *s = ctx; if (s->cand[v]) { s->cand[v] = false; s->rem--; s->changed = true; } }
 
-static bool sm_clone_is_pure(const MirModule *m, MirTy ty, uint32_t depth) {
-  if (ty == MIR_NONE) return true;
-  if (depth > 16) return false;
-  const MirTyData *d = mir_ty_data(m, mir_ty_unscoped(ty));
-  switch ((MirTyKind)d->kind) {
-  case MK_IFACE: case MK_FN: return false;
-  case MK_ARRAY: return sm_clone_is_pure(m, d->elem, depth + 1);
-  case MK_TYPE: {
-    const MirTypeDef *td = &m->type_defs.ptr[d->id];
-    if (td->clone_fn1 != 0 && !td->bytes && td->seq_elem1 == 0 && td->map_key1 == 0 && td->drop_fn1 == 0) return false;
-    for (uint32_t i = 0; i < td->nfields; i++)
-      if (!td->fields[i].borrowed && !sm_clone_is_pure(m, td->fields[i].ty, depth + 1)) return false;
-    return true;
-  }
-  case MK_ALTERNATIVE: {
-    const MirAltDef *alt = &m->alts.ptr[d->id];
-    for (uint32_t c = 0; c < alt->ncases; c++)
-      for (uint32_t f = 0; f < alt->cases[c].nfields; f++)
-        if (!alt->cases[c].fields[f].borrowed && !sm_clone_is_pure(m, alt->cases[c].fields[f].ty, depth + 1)) return false;
-    return true;
-  }
-  default: return true;
-  }
-}
-
 static bool sm_dead_owned(MirModule *m, MirFunc *f) {
   MsArena arena = ms_arena_new();
   SdState s = {.cand = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)f->values.len + 1)};
@@ -562,7 +537,7 @@ static bool sm_dead_owned(MirModule *m, MirFunc *f) {
       if (i->res == MIR_NONE || !mir_result_mode(m, f, i, &mode) || mode != MM_MOVE || i->nargs > SD_MAX_ARGS) continue;
       const MirExtern *e = opt_extern_of(m, i);
       const bool dead_type = i->op == MOP_TypeNew && m->type_defs.ptr[i->imm.a].drop_fn1 == 0;
-      const bool dead_clone = i->op == MOP_Clone && sm_clone_is_pure(m, mir_value_ty(f, i->res), 0);
+      const bool dead_clone = i->op == MOP_Clone && mir_clone_is_pure(m, mir_value_ty(f, i->res));
       if (((i->op == MOP_AltNew && !mir_alt_is_view(i)) || dead_type || dead_clone || (e != NULL && e->pure && e->fresh)) && !s.cand[i->res]) {
         s.cand[i->res] = true; s.rem++;
       }
