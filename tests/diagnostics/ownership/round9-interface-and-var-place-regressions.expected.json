@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly",
+        "position": {
+          "file": "round9-interface-and-var-place-regressions.ms",
+          "line": 46,
+          "column": 12,
+          "offset": 884
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly",
+        "position": {
+          "file": "round9-interface-and-var-place-regressions.ms",
+          "line": 51,
+          "column": 12,
+          "offset": 947
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly",
+        "position": {
+          "file": "round9-interface-and-var-place-regressions.ms",
+          "line": 56,
+          "column": 12,
+          "offset": 1009
+        }
+      },
+      {
+        "code": "MS3001",
+        "phase": "type",
+        "message": "expected Animal, found Dog (in argument 'a' of replace_animal); a `var` interface parameter cannot mutate a concrete place of type Dog in place; declare the variable as Animal or pass a fresh value",
+        "position": {
+          "file": "round9-interface-and-var-place-regressions.ms",
+          "line": 62,
+          "column": 20,
+          "offset": 1117
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/round9-interface-and-var-place-regressions.ms:46:12: type: a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly\n    |\n 46 |     f := c.close\n    |            ^\n<DIR>/round9-interface-and-var-place-regressions.ms:51:12: type: a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly\n    |\n 51 |     f := p.peek\n    |            ^\n<DIR>/round9-interface-and-var-place-regressions.ms:56:12: type: a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly\n    |\n 56 |     f := b.view[Handle]\n    |            ^\n<DIR>/round9-interface-and-var-place-regressions.ms:62:20: type: expected Animal, found Dog (in argument 'a' of replace_animal); a `var` interface parameter cannot mutate a concrete place of type Dog in place; declare the variable as Animal or pass a fresh value\n    |\n 62 |     replace_animal(dogs[i], Dog(name: \"spot\"))\n    |                    ^\n4 errors; fix them and re-run\n"
+    }
+  }
+}

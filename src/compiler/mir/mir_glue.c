@@ -401,7 +401,8 @@ static uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLa
   MirValue *copies = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, count);
   for (uint32_t i = 0; i < count; i++) {
     const MirTy cty = captures[i].ty;
-    copies[i] = mir_b_clone(&b, mir_b_load(&b, mirgl_ptr_at(&b, src, captures[i].offset), cty), cty);
+    const MirValue val = mir_b_load(&b, mirgl_ptr_at(&b, src, captures[i].offset), cty);
+    copies[i] = captures[i].dropped ? mir_b_clone(&b, val, cty) : val;
   }
   const MirValue object = gl_alloc(&b, alloc, size);
   const int64_t words[2] = {0, GL_CLOSURE_CODE_OFFSET};
@@ -442,7 +443,12 @@ static void scan_inst(const MirModule *module, MirLayouts *layouts, const MirFun
       else { want(drops, inst->imm.a); want(clones, inst->imm.a); mir_idlist_push(keys, inst->imm.a); }
     }
     return;
-  case MOP_ClosureNew: if (inst->imm.tag == MI_FUNC && inst->res != MIR_NONE) mir_bits_set(&demand->closures, inst->imm.a); return;
+  case MOP_ClosureNew:
+    if (inst->imm.tag == MI_FUNC && inst->res != MIR_NONE) {
+      mir_bits_set(&demand->closures, inst->imm.a);
+      if (module->funcs.ptr[inst->imm.a].ncapture_closers > 0) demand->block_clone_deny = true;
+    }
+    return;
   default: return;
   }
 }
@@ -515,7 +521,13 @@ bool mir_glue(MirModule *module, MirGlue *glue) {
     if (!mir_bits_test(&demand.closures, func)) continue;
     if (missing(glue, MG_CLOSURE_DROP, MIR_VOID, func)) { mirgl_record(glue, MG_CLOSURE_DROP, MIR_VOID, func, mirgl_make_closure_drop(module, &layouts, func, false)); made = true; }
     if (missing(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func)) { mirgl_record(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func, mirgl_make_closure_drop(module, &layouts, func, true)); made = true; }
-    if (missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func)) { mirgl_record(glue, MG_CLOSURE_CLONE, MIR_VOID, func, mirgl_make_closure_clone(module, glue, &layouts, func)); made = true; }
+    if (missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func)) {
+      const uint32_t cl = module->funcs.ptr[func].ncapture_closers > 0
+                              ? mir_glue_find(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0)
+                              : mirgl_make_closure_clone(module, glue, &layouts, func);
+      mirgl_record(glue, MG_CLOSURE_CLONE, MIR_VOID, func, cl);
+      made = true;
+    }
   }
   ms_arena_free(&scratch); mir_layouts_free(&layouts); return made;
 }

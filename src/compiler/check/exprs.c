@@ -271,6 +271,22 @@ static bool set_field(Body *body, MsTy receiver, MsName name, MsTy *ty) {
   return false;
 }
 
+static bool method_value_holds_nonclonable_resource(const Body *body, const MsMethod *src, MsTy receiver, MsTy fn_ty) {
+  const MsTyTable *t = &body->program->types;
+  const MsTy res = fn_ty != MS_TY_NONE && ms_ty_kind(t, fn_ty) == MS_TY_FUNCTION ? ms_ty_result(t, fn_ty) : MS_TY_NONE;
+  if (src == NULL || res == MS_TY_NONE) return false;
+  return (src->consuming && ms_check_holds_resource(body->program, receiver) &&
+          !ms_check_property(body->program, receiver, MS_PROPERTY_CLONABLE)) ||
+         (src->holding && ms_check_holds_resource(body->program, res) &&
+          !ms_check_property(body->program, res, MS_PROPERTY_CLONABLE));
+}
+
+static void check_bound_method_value(Body *body, MsPos pos, const MsMethod *src, MsTy receiver, MsTy fn_ty) {
+  if (!body->quiet && method_value_holds_nonclonable_resource(body, src, receiver, fn_ty)) {
+    body_reportf(body, pos, MS_CHECK_TYPE, "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly");
+  }
+}
+
 static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsSymbol *ns_sym = NULL;
   if (body_find_namespace_member(body, expr->u.member.left, expr->u.member.name, expr->pos, true, &ns_sym)) return ns_sym == NULL ? MS_TY_NONE : symbol_expr(body, expr, expr->u.member.name, ns_sym, expected);
@@ -291,16 +307,14 @@ static MsTy member_expr(Body *body, const MsExpr *expr, MsTy expected) {
     const MsRef mref = body_method_ref(&found.ptr[0], receiver); body_set_ref(body, expr->id, mref);
     if ((ms_ty_is(t, receiver, MS_BUILTIN_Ptr) || ms_ty_is(t, receiver, MS_BUILTIN_ConstPtr) || ms_ty_is(t, receiver, MS_BUILTIN_CFn)) && mref.kind == MS_REF_NATIVE && !body->quiet) body_report_c_value(body, expr->pos, ms_check_span(body->program, expr->u.member.name));
     const MsExpr *root = expr->u.member.left; const MsLocal *home = root->kind == MS_E_NAME ? body_find_local(body, root->u.sym) : NULL;
-    const MsMethodEntry *e = found.ptr[0].entry;
-    if (e != NULL && !body->quiet && e->source != NULL && e->source->mutating && home == NULL) {
+    const MsMethod *src = found.ptr[0].entry != NULL ? found.ptr[0].entry->source
+                          : (found.ptr[0].operation != NULL
+                                 ? ms_check_operation_declaration(body->program, receiver, found.ptr[0].operation)
+                                 : NULL);
+    if (src != NULL && !body->quiet && src->mutating && home == NULL) {
       report_ownership(body, expr->pos, "a method value that changes its receiver must come from a variable, like `xs.append`; call the method, or write a closure");
     }
-    const MsTy res = ty != MS_TY_NONE && ms_ty_kind(t, ty) == MS_TY_FUNCTION ? ms_ty_result(t, ty) : MS_TY_NONE;
-    if (e != NULL && !body->quiet && e->source != NULL && res != MS_TY_NONE &&
-        ((e->source->consuming && ms_check_holds_resource(body->program, receiver) && !ms_check_property(body->program, receiver, MS_PROPERTY_CLONABLE)) ||
-         (e->source->holding && ms_check_holds_resource(body->program, res) && !ms_check_property(body->program, res, MS_PROPERTY_CLONABLE)))) {
-      body_reportf(body, expr->pos, MS_CHECK_TYPE, "a method that consumes a resource or answers a view of it cannot be used as a value, since the value could be called twice; call the method directly");
-    }
+    check_bound_method_value(body, expr->pos, src, receiver, ty);
     if (home != NULL && takes_element_mutator(t, ty, receiver)) report_ownership(body, expr->pos, "this method takes a callback that can change the receiver's elements, so it cannot be used as a value; call it, or write a closure");
   } else body_report_unknown_member(body, expr, receiver);
   ms_method_match_list_free(&found);
@@ -435,6 +449,9 @@ static bool explicit_method_value(Body *body, const MsExpr *expr, MsTy *ty) {
     body_check_type_bounds(body, expr->pos, names.ptr, values.ptr, names.len);
     body_set_ref(body, expr->id, *ms_facts_ref(body->facts, member->id));
     *ty = ms_ty_subst(&body->program->types, method, e->variables.ptr + e->shared, args.ptr, args.len);
+    if (!method_value_holds_nonclonable_resource(body, e->source, receiver, method)) {
+      check_bound_method_value(body, expr->pos, e->source, receiver, *ty);
+    }
   }
   ms_ty_list_free(&names); ms_ty_list_free(&values); ms_ty_list_free(&args); ms_method_match_list_free(&found);
   return ok;
