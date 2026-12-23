@@ -78,17 +78,35 @@ static void emit_c_param_types(EmitCx *cx, const MirExtern *def, const MirCSig *
     ms_strbuild_printf(params, "ptr sret([%u x i8]) align %u", sig->ret.size, sig->ret.align > 8 ? sig->ret.align : 8);
     first = false;
   }
+  const uint32_t start = def->indirect ? 1u : 0u;
+  const bool sysv_abi = mir_c_abi_host() == MIR_CABI_SYSV;
   bool any_mem = false;
-  for (uint32_t p = def->indirect ? 1u : 0u; p < limit; p++) any_mem |= sig->params[p].memory;
+  for (uint32_t p = start; p < limit; p++) any_mem |= sig->params[p].memory;
   uint32_t *order = ms_alloc(sizeof(uint32_t) * (limit + 1u));
-  const uint32_t operands = mir_c_operand_order(sig, limit, order);
+  uint32_t operands = 0;
+  if (def->variadic) {
+    for (uint32_t p = start; p < limit; p++) order[operands++] = p;
+  } else {
+    operands = mir_c_operand_order(sig, limit, order);
+  }
   for (uint32_t at = 0; at < operands; at++) {
     const uint32_t p = order[at];
     if (p == MIR_C_FILLERS) {
       if (any_mem) { fillers(params, sig, false); first = ms_strbuild_length(params) == 0; }
     } else if (sig->params[p].pass == MIR_CPASS_PARTS) {
-      for (uint32_t part = 0; part < sig->params[p].nparts; part++, first = false)
-        ms_strbuild_printf(params, "%s%s", first ? "" : ", ", part_type(sig->params[p].parts[part].kind));
+      if (def->variadic && sig->params[p].memory) {
+        if (sysv_abi) {
+          const uint32_t align = sig->params[p].align > 8 ? sig->params[p].align : 8;
+          ms_strbuild_printf(params, "%sptr byval([%u x i8]) align %u", first ? "" : ", ", sig->params[p].size, align);
+        } else {
+          ms_strbuild_printf(params, "%s[%u x %s]", first ? "" : ", ", sig->params[p].nparts,
+                             part_type(sig->params[p].parts[0].kind));
+        }
+        first = false;
+      } else {
+        for (uint32_t part = 0; part < sig->params[p].nparts; part++, first = false)
+          ms_strbuild_printf(params, "%s%s", first ? "" : ", ", part_type(sig->params[p].parts[part].kind));
+      }
     } else if (sig->params[p].pass != MIR_CPASS_PLAIN) {
       ms_strbuild_printf(params, "%sptr", first ? "" : ", "); first = false;
     } else {
@@ -216,8 +234,15 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
   if (sig.ret.pass == MIR_CPASS_SRET)
     ms_strbuild_printf(&args, "ptr sret([%u x i8]) align %u %s", sig.ret.size, sig.ret.align > 8 ? sig.ret.align : 8, result_area);
   char area[48];
+  const uint32_t start = def->indirect ? 1u : 0u;
+  const bool sysv_abi = mir_c_abi_host() == MIR_CABI_SYSV;
   uint32_t *order = ms_alloc(sizeof(uint32_t) * (inst->nargs + 1u));
-  const uint32_t operands = mir_c_operand_order(&sig, inst->nargs, order);
+  uint32_t operands = 0;
+  if (def->variadic) {
+    for (uint32_t p = start; p < inst->nargs; p++) order[operands++] = p;
+  } else {
+    operands = mir_c_operand_order(&sig, inst->nargs, order);
+  }
   for (uint32_t at = 0; at < operands; at++) {
     const uint32_t arg = order[at];
     if (arg == MIR_C_FILLERS) { fillers(&args, &sig, true); continue; }
@@ -231,11 +256,25 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
     }
     store_c(cx, inst->args[arg], area, mir_c_area_bytes(&sig.params[arg]));
     if (sig.params[arg].pass == MIR_CPASS_PARTS) {
-      for (uint32_t p = 0; p < sig.params[arg].nparts; p++) {
-        const uint32_t n = cx->next++;
-        const char *type = part_type(sig.params[arg].parts[p].kind);
-        ms_strbuild_printf(cx->out, "  %%cp%u = load %s, ptr %s, align 1\n", n, type, emit_address(cx, area, sig.params[arg].parts[p].offset).text);
-        ms_strbuild_printf(&args, "%s%s %%cp%u", ms_strbuild_length(&args) > 0 ? ", " : "", type, n);
+      if (def->variadic && sig.params[arg].memory) {
+        if (sysv_abi) {
+          const uint32_t align = sig.params[arg].align > 8 ? sig.params[arg].align : 8;
+          ms_strbuild_printf(&args, "%sptr byval([%u x i8]) align %u %s", ms_strbuild_length(&args) > 0 ? ", " : "",
+                             sig.params[arg].size, align, area);
+        } else {
+          const uint32_t n = cx->next++;
+          const char *pty = part_type(sig.params[arg].parts[0].kind);
+          ms_strbuild_printf(cx->out, "  %%cp%u = load [%u x %s], ptr %s, align 1\n", n, sig.params[arg].nparts, pty, area);
+          ms_strbuild_printf(&args, "%s[%u x %s] %%cp%u", ms_strbuild_length(&args) > 0 ? ", " : "",
+                             sig.params[arg].nparts, pty, n);
+        }
+      } else {
+        for (uint32_t p = 0; p < sig.params[arg].nparts; p++) {
+          const uint32_t n = cx->next++;
+          const char *type = part_type(sig.params[arg].parts[p].kind);
+          ms_strbuild_printf(cx->out, "  %%cp%u = load %s, ptr %s, align 1\n", n, type, emit_address(cx, area, sig.params[arg].parts[p].offset).text);
+          ms_strbuild_printf(&args, "%s%s %%cp%u", ms_strbuild_length(&args) > 0 ? ", " : "", type, n);
+        }
       }
     } else ms_strbuild_printf(&args, "%sptr %s", ms_strbuild_length(&args) > 0 ? ", " : "", area);
   }
@@ -252,7 +291,7 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
   ms_strbuild_append_byte(cx->out, ' ');
   if (def->variadic) {
     MsStrBuild fixed = ms_strbuild_new();
-    emit_c_param_types(cx, def, &sig, sig.any_memory ? inst->nargs : def->nfixed, &fixed);
+    emit_c_param_types(cx, def, &sig, def->nfixed, &fixed);
     ms_strbuild_printf(cx->out, "(%.*s) ", (int)ms_strbuild_length(&fixed), (const char *)ms_strbuild_span(&fixed).ptr);
     ms_strbuild_free(&fixed);
   }

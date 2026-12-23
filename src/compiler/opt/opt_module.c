@@ -222,12 +222,21 @@ static bool leaf_calls_marked(const MirFunc *f, const bool *marked, uint32_t nfu
   return false;
 }
 
+static bool leaf_call_matches(const MirFunc *f, const MirInst *call, const MirFunc *callee) {
+  if (call->nargs != callee->nparams) return false;
+  for (uint32_t i = 0; i < call->nargs; i++)
+    if (f->values.ptr[call->args[i]] != callee->params[i].ty) return false;
+  const MirTy want_ret = call->res == MIR_NONE ? (MirTy)MIR_VOID : f->values.ptr[call->res];
+  return want_ret == callee->ret;
+}
+
 static bool leaf_inline_into(MirModule *m, MirFunc *f, const bool *leaf, uint32_t nfuncs) {
   bool changed = false;
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++) {
       const MirInst *inst = &f->blocks.ptr[bi].insts.ptr[ii];
       if (!mir_call_fn(inst) || inst->imm.a >= nfuncs || !leaf[inst->imm.a]) continue;
+      if (!leaf_call_matches(f, inst, &m->funcs.ptr[inst->imm.a])) continue;
       leaf_inline_at(m, f, bi, ii, &m->funcs.ptr[inst->imm.a]);
       changed = true;
       break;

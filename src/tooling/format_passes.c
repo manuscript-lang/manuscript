@@ -140,9 +140,14 @@ static bool mergeable(const NameGrouper *c, const Item *a, const Item *b, bool l
 }
 
 static void join_items(NameGrouper *c, const ItemList *items, bool list) {
-  size_t first = 0;
+  if (items->len == 0) return;
+  size_t first = 0, total = items->ptr[0].nnames;
   for (size_t k = 1; k <= items->len; k++) {
-    if (k < items->len && mergeable(c, &items->ptr[k - 1], &items->ptr[k], list)) continue;
+    if (k < items->len && total + items->ptr[k].nnames <= GROUP_LIMIT &&
+        mergeable(c, &items->ptr[k - 1], &items->ptr[k], list)) {
+      total += items->ptr[k].nnames;
+      continue;
+    }
     const size_t last = k - 1;
     if (last > first) {
       const Item *it = items->ptr;
@@ -163,6 +168,7 @@ static void join_items(NameGrouper *c, const ItemList *items, bool list) {
       edit_list_push(&c->edits, ((FmtEdit){.from = it[first].lo, .to = it[last].hi, .text = fmt_take(c->f, &text)}));
     }
     first = k;
+    total = k < items->len ? items->ptr[k].nnames : 0;
   }
 }
 
