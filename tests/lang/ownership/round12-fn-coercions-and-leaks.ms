@@ -269,6 +269,19 @@ test "view-Result ok return does not leak and .get() does not double-free" {
 	compiled_view := pass_view_result(compiled)
 	pat := compiled_view.get()
 	expect_true(pat.matches(text: "x123y"))?
+
+	// Owned tag-1 error inside a 3-case view-Result (&List[Int]!)
+	nums := [1, 2, 3]
+	bad_slice := nums.slice(1, 10)
+	slice_err := bad_slice.err()
+	expect_true(slice_err.message.starts_with("value out of range: slice(1, 10)"))?
+
+	// Borrowed tag-2 error forwarded through a 3-case view-Result (&List[String]!)
+	orig_err List[String]! := error(Error(kind: "E_VIEW", message: "borrowed-view-error".repeat(2)))
+	err_view := pass_view_result(orig_err)
+	got_err := err_view.err()
+	expect_equal(got_err.kind, "E_VIEW")?
+	expect_equal(got_err.message, "borrowed-view-error".repeat(2))?
 }
 // expect-exit: 0
 // expect-tests: passed=9 failed=0

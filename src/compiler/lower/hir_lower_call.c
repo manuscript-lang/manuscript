@@ -817,10 +817,13 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     if (ms_span_is_text(rmn, "get") || ms_span_is_text(rmn, "err")) {
       const uint32_t k = ms_span_is_text(rmn, "err") ? 1u : 0u;
       const MirAltDef *rad = &hl->cx->module->alts.ptr[res_alt];
-      const bool case_bor = mir_owns(rad->borrowed, k) || (k == 1u && rad->ncases == 3 && mir_owns(rad->borrowed, 2));
-      if (case_bor) {
+      if (mir_owns(rad->borrowed, k)) {
         if (mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, args[0]))) mir_b_drop(hl->b, args[0]);
         is_view = true;
+      } else if (k == 1u && rad->ncases == 3 && mir_owns(rad->borrowed, 2)) {
+        if (mir_needs_drop(hl->cx->module, cf->ret)) res = mir_b_clone(hl->b, res, cf->ret);
+        if (mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, args[0]))) mir_b_drop(hl->b, args[0]);
+        is_view = false;
       } else {
         res = mir_b_alt_take(hl->b, args[0], res_alt, k, 0, cf->ret);
         mir_b_alt_release(hl->b, args[0], res_alt, k, 1u);
