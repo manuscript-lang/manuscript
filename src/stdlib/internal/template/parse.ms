@@ -13,34 +13,6 @@ fn syntax_error(line UInt, reason &String) Error {
 	)
 }
 
-export fn missing_value_error(path &String) Error {
-	return Error(
-		f"template: no value for {path}", kind: "ENOENT",
-		details: {"path": path.clone()}
-	)
-}
-
-export fn invalid_filter_error(name, reason &String) Error {
-	return Error(
-		f"template: filter {name}: {reason}", kind: "EINVAL",
-		details: {"filter": name.clone()}
-	)
-}
-
-export fn partial_depth_error(name String, limit UInt) Error {
-	return Error(
-		f"template: partial {name} is nested more than {limit} deep; a partial may include itself",
-		kind: "EOVERFLOW",
-		details: {"partial": name},
-	)
-}
-
-export fn unknown_partial_error(name String) Error {
-	return Error(
-		f"template: unknown partial {name}", kind: "ENOENT", details: {"partial": name}
-	)
-}
-
 // The parsed form of a template, shared by the parser and the renderer.
 
 // A comparison or logical operator of an expression.
@@ -412,6 +384,7 @@ type ExprParser {
 	toks List[Tok]
 	end Tok
 	at, line UInt
+	depth UInt = 0
 }
 
 fn hold ExprParser.peek() &Tok {
@@ -431,6 +404,14 @@ fn ExprParser.is_word(text &String) Bool {
 
 fn ExprParser.fail(reason &String) Error {
 	return syntax_error(line: self.line, reason: reason)
+}
+
+fn var ExprParser.enter_depth() Void! {
+	if self.depth >= MAX_DEPTH {
+		return error(self.fail("expression is nested too deeply"))
+	}
+
+	self.depth += 1
 }
 
 fn var ExprParser.or_expr() Expr! {
@@ -462,8 +443,10 @@ fn var ExprParser.and_expr() Expr! {
 fn var ExprParser.not_expr() Expr! {
 	if self.is_word("not") {
 		self.at += 1
+		self.enter_depth()?
 
 		inner := self.not_expr()?
+		self.depth -= 1
 		return ok(Expr.Op(Operator.Not, [inner]))
 	}
 
@@ -488,6 +471,7 @@ fn var ExprParser.call_args(input Expr) List[Expr]! {
 	if not self.is_sym("(") { return ok(args) }
 
 	self.at += 1
+	self.enter_depth()?
 
 	while not self.is_sym(")") {
 		args.append(self.or_expr()?)
@@ -499,6 +483,7 @@ fn var ExprParser.call_args(input Expr) List[Expr]! {
 		}
 	}
 
+	self.depth -= 1
 	self.at += 1
 	return ok(args)
 }
@@ -556,7 +541,10 @@ fn var ExprParser.primary() Expr! {
 	}
 
 	if t.kind == TokKind.Sym and t.text == "(" {
+		self.enter_depth()?
+
 		inner := self.or_expr()?
+		self.depth -= 1
 		if not self.is_sym(")") { return error(self.fail("expected )")) }
 
 		self.at += 1

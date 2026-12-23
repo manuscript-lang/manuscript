@@ -76,11 +76,13 @@ static void emit_fields(Text *t, uint32_t first, uint32_t count, const uint8_t *
       ms_strbuild_append_text(&t->out, ": ");
     }
     emit_element(t, f->shape, ms_shape_member_at(base, f), depth);
+    if (ms_unwinding()) break;
   }
   if (order != NULL && order != stack_order) ms_free(order);
   ms_strbuild_append_byte(&t->out, ')');
 }
 static void emit(Text *t, uint32_t shape_idx, const uint8_t *slot, int depth, bool nested) {
+  if (ms_unwinding()) return;
   const MsShape *shape = ms_shape_at(t->table, shape_idx);
   const MsShapeHook *hook = ms_shape_hook(t->table, shape_idx);
   switch (shape->kind) {
@@ -125,6 +127,10 @@ static void emit(Text *t, uint32_t shape_idx, const uint8_t *slot, int depth, bo
     MsOwnSlot own;
     hook->to_text(ms_own_gather(&own, t->table, shape, slot), &piece);
     ms_own_done(&own);
+    if (ms_unwinding()) {
+      ms_string_release(&piece);
+      return;
+    }
     append_owned(t, &piece);
     return;
   }
@@ -140,6 +146,7 @@ static void emit(Text *t, uint32_t shape_idx, const uint8_t *slot, int depth, bo
       for (size_t i = 0; i < list->len; i++) {
         if (i > 0) ms_strbuild_append_text(&t->out, ", ");
         emit_element(t, shape->elem, (const uint8_t *)list->ptr + i * el->size, depth);
+        if (ms_unwinding()) return;
       }
       ms_strbuild_append_byte(&t->out, ']');
       return;
@@ -168,9 +175,11 @@ static void emit(Text *t, uint32_t shape_idx, const uint8_t *slot, int depth, bo
         if (!first) ms_strbuild_append_text(&t->out, ", ");
         first = false;
         emit_element(t, shape->elem, e + lo.key_offset, depth);
+        if (ms_unwinding()) return;
         if (is_map) {
           ms_strbuild_append_text(&t->out, ": ");
           emit_element(t, shape->value, e + lo.value_offset, depth);
+          if (ms_unwinding()) return;
         }
       }
       ms_strbuild_append_byte(&t->out, ')');
@@ -218,6 +227,11 @@ static void emit(Text *t, uint32_t shape_idx, const uint8_t *slot, int depth, bo
 void ms_shape_text_at(const MsShapeTable *table, uint32_t shape, const void *value, bool repr, MsString *out) {
   Text t = {.table = table, .out = ms_strbuild_new(), .repr = repr};
   emit(&t, shape, value, 0, false);
+  if (ms_unwinding()) {
+    ms_strbuild_free(&t.out);
+    *out = ms_string_empty();
+    return;
+  }
   *out = ms_strbuild_finish(&t.out);
   ms_strbuild_free(&t.out);
 }

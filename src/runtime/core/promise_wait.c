@@ -222,9 +222,67 @@ bool ms_promise_end(MsPromise id) {
   return promise_cell_any(id, &m) != NULL && pwait_has_result_meta(m);
 }
 
+typedef struct PrmResultDrop {
+  const MsTypeDesc *desc;
+  uint8_t *heap;
+  uint64_t small[PROMISE_SMALL_WORDS];
+  bool is_small;
+} PrmResultDrop;
+
+bool promise_desc_may_park(const MsTypeDesc *desc) {
+  if (desc == NULL) return false;
+  switch ((MsKind)desc->kind) {
+    case MS_KIND_INT:
+    case MS_KIND_FLOAT:
+    case MS_KIND_BOOL:
+    case MS_KIND_POD:
+    case MS_KIND_STRING:
+    case MS_KIND_BYTES: return false;
+    case MS_KIND_SHARED:
+    case MS_KIND_LIST:
+    case MS_KIND_MAP:
+    case MS_KIND_SET:
+    case MS_KIND_CUSTOM: return true;
+  }
+  return true;
+}
+
+static void pwait_drop_result_cb(void *argument) {
+  PrmResultDrop *const d = argument;
+  ms_slot_drop_owned(d->desc, d->is_small ? (uint8_t *)d->small : d->heap);
+}
+
+static void pwait_drop_result_entry(void *argument) {
+  PrmResultDrop *const d = argument;
+  ms_shield_enter();
+  MsFaultText msg = {0};
+  (void)ms_guard_call(pwait_drop_result_cb, d, &msg);
+  ms_fault_text_free(&msg);
+  ms_free(d->heap);
+  ms_free(d);
+  ms_shield_exit();
+}
+
 void promise_release_result(MsPromiseCell *cell) {
   uint8_t *const bytes = promise_result_bytes(cell);
   if (bytes != NULL) {
+    if (!ms_sched_can_park() && promise_desc_may_park(cell->desc)) {
+      PrmResultDrop *const d = ms_alloc(sizeof *d);
+      d->desc = cell->desc;
+      d->heap = cell->result;
+      d->is_small = cell->small_result;
+      if (cell->small_result) __builtin_memcpy(d->small, cell->small, sizeof d->small);
+      cell->result = NULL;
+      cell->small_result = false;
+      cell->desc = NULL;
+      if (ms_task_spawn(pwait_drop_result_entry, d, MS_SPAWN_DETACHED, 0) != 0) return;
+      MsFaultText msg = {0};
+      (void)ms_guard_call(pwait_drop_result_cb, d, &msg);
+      ms_fault_text_free(&msg);
+      ms_free(d->heap);
+      ms_free(d);
+      return;
+    }
     ms_slot_drop_owned(cell->desc, bytes);
     ms_free(cell->result);
   }

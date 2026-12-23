@@ -71,7 +71,7 @@ export fn retry[T](
 		if attempt >= policy.attempts or not result.is_error() { return result }
 		if retryable != null and not retryable(result.err()) { return result }
 
-		void sleep(jittered(policy, attempt)).wait()
+		sleep(jittered(policy, attempt)).wait()?
 		attempt += 1
 	}
 }
@@ -126,7 +126,9 @@ fn var RateLimiter.try_acquire() Bool {
 fn var RateLimiter.acquire() Void {
 	while not self.try_acquire() {
 		ready := self.stamp.shift(self.interval)
-		void sleep(ready.difference(monotonic()).max(Duration(nanos: 1))).wait()
+		if sleep(ready.difference(monotonic()).max(Duration(nanos: 1))).wait().is_error() {
+			return
+		}
 	}
 }
 

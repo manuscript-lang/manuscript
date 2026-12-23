@@ -443,10 +443,13 @@ static void test_deadline_and_stop_remote(void) {
 static int map_live_items = 0;
 static int64_t map_fail_copy_id = -1;
 
+static int64_t map_fail_drop_id = -1;
+
 static void map_item_drop(uint8_t *slot) {
   int64_t id = 0;
   __builtin_memcpy(&id, slot, sizeof id);
   if (id > 0) map_live_items--;
+  if (id == map_fail_drop_id) ms_fault_post_text(MS_FAULT_KIND_FAULT, "drop boom");
 }
 
 static void map_item_copy(const uint8_t *src, uint8_t *dst) {
@@ -541,6 +544,22 @@ static void test_map_set_clone_unwind(void) {
   CHECK(ms_guard_call(call_map_update, &u, &msg) == MS_GUARD_FAULT);
   ms_fault_text_release(&msg);
   CHECK(m.len == 0 && map_step_calls == 0 && map_live_items == 0);
+
+  /* msrt_map_update: existing key with panicking initial drop must not invoke step. */
+  map_fail_copy_id = -1;
+  int64_t ek = 7, ev = 70;
+  map_live_items += 2;
+  ms_map_insert(&m, &map_item_desc, &map_item_desc, (uint8_t *)&ek, (uint8_t *)&ev);
+  map_fail_drop_id = 99;
+  map_live_items++;
+  MapUnwindCtx u2 = {.dst = &m, .key = 7, .init = 99};
+  CHECK(ms_guard_call(call_map_update, &u2, &msg) == MS_GUARD_FAULT);
+  ms_fault_text_release(&msg);
+  CHECK(m.len == 1 && map_step_calls == 0 && map_live_items == 2);
+  map_fail_drop_id = -1;
+  ms_map_drop(&m, &map_item_desc, &map_item_desc);
+  m = (MsMap){0};
+  CHECK(map_live_items == 0);
 
   /* msrt_map_merge: value copy unwind on 2nd entry must drop 2nd entry's already-copied key. */
   MsMap src = {0};

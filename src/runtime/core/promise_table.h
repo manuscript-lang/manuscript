@@ -41,6 +41,7 @@ enum PromiseMail {
   MAIL_CANCEL,
   MAIL_DROP,
   MAIL_LIMIT,
+  MAIL_DROP_CLOSURE,
 };
 
 #define GENERATION_MASK 0xffffffu /* 24 bits: `isolate << 56 | generation << 32 | (row + 1)` */
@@ -253,6 +254,7 @@ bool promise_run_foreign_deferred(MsPromise id, MsPromiseCell *cell, uint64_t m)
 bool promise_take_cell(MsPromise id, MsPromiseCell *cell, const MsTypeDesc *desc, uint8_t *out);
 void promise_request_cancel(MsPromise id);
 void promise_stop(MsPromise id, bool in_mail);
+bool promise_desc_may_park(const MsTypeDesc *desc);
 void promise_release_result(MsPromiseCell *cell);
 void promise_free_row(size_t row);
 bool promise_ended_without_value(uint8_t state);

@@ -208,7 +208,8 @@ static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     if (acc != (size_t)n) {
       r->overflow = true;
       child_kill_group(c);
-      uv_read_stop(s);
+      close_pipe(r, 1);
+      close_pipe(r, 2);
     }
   } else if (n < 0)
     close_pipe(r, which);
