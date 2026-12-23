@@ -38,6 +38,7 @@ typedef struct ReState {
   uint32_t name_count;
   uint32_t name_entry_size;
   const uint8_t *name_table;
+  bool jit;
   _Atomic uintptr_t cache;
   _Atomic uint32_t refs;
 } ReState;
@@ -111,6 +112,7 @@ void *ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure) {
   (void)pcre2_pattern_info(compiled, PCRE2_INFO_NAMECOUNT, &name_count);
   (void)pcre2_pattern_info(compiled, PCRE2_INFO_NAMEENTRYSIZE, &name_entry_size);
   (void)pcre2_pattern_info(compiled, PCRE2_INFO_NAMETABLE, &name_table);
+  const bool jit = pcre2_jit_compile(compiled, PCRE2_JIT_COMPLETE) == 0;
   ReState *state = ms_alloc(sizeof *state);
   *state = (ReState){.gen = gen,
                      .code = compiled,
@@ -119,6 +121,7 @@ void *ms_regex_compile(const MsBytes *pattern, MsRegexFailure *failure) {
                      .name_count = name_count,
                      .name_entry_size = name_entry_size,
                      .name_table = name_table,
+                     .jit = jit,
                      .refs = 1};
   atomic_init(&state->cache, 0);
   return state;
@@ -166,7 +169,10 @@ int64_t ms_regex_exec(void *re, void *data, const MsBytes *subject, uint64_t sta
                       uint64_t *match_end) {
   const ReState *s = (const ReState *)re;
   const MsSpan text = ms_bytes_span(subject);
-  const int rc = pcre2_match(s->code, text.ptr, text.len, start, PCRE2_NO_UTF_CHECK, (pcre2_match_data *)data, s->ctx);
+  const int rc =
+      s->jit && text.ptr != NULL && start <= text.len
+          ? pcre2_jit_match(s->code, text.ptr, text.len, start, 0, (pcre2_match_data *)data, s->ctx)
+          : pcre2_match(s->code, text.ptr, text.len, start, PCRE2_NO_UTF_CHECK, (pcre2_match_data *)data, s->ctx);
   if (rc >= 0) {
     const PCRE2_SIZE *v = pcre2_get_ovector_pointer((pcre2_match_data *)data);
     *match_start = v[0] == PCRE2_UNSET ? UINT64_MAX : (uint64_t)v[0];
@@ -175,7 +181,7 @@ int64_t ms_regex_exec(void *re, void *data, const MsBytes *subject, uint64_t sta
   }
   if (rc == PCRE2_ERROR_NOMATCH) return EXEC_NONE;
   const bool budget = rc == PCRE2_ERROR_MATCHLIMIT || rc == PCRE2_ERROR_DEPTHLIMIT || rc == PCRE2_ERROR_HEAPLIMIT ||
-                      rc == PCRE2_ERROR_NOMEMORY;
+                      rc == PCRE2_ERROR_JIT_STACKLIMIT || rc == PCRE2_ERROR_NOMEMORY;
   return budget ? EXEC_BUDGET : EXEC_FAILED;
 }
 

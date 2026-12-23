@@ -6,6 +6,14 @@ The one results page of the suite ([groups.txt](groups.txt), [README](README.md)
 
 _Whole programs against rust, go, node and c. Run: `make perf GROUP=suite`._
 
+### 2026-12-22, enable PCRE2 JIT (`sljit`) with interpreter fallback and budget limits (on `5d6658ec`)
+
+Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`). Vendored `deps/sljit/sljit_src` and `deps/sljit/LICENSE` from the pinned `pcre2-10.49.tar.gz` via `cmake/FetchCLibs.cmake`, enabled `PCRE2_SUPPORT_JIT ON` in `cmake/targets/third_party.cmake`, and updated `src/runtime/std/regex.c` to call `pcre2_jit_compile(..., PCRE2_JIT_COMPLETE)` and dispatch via `pcre2_jit_match` (with automatic `pcre2_match` interpreter fallback and `PCRE2_ERROR_JIT_STACKLIMIT` mapped to `EXEC_BUDGET` alongside `MATCH_LIMIT`):
+
+| program | ms before | ms after | node | go |
+|---|---:|---:|---:|---:|
+| regex | 1000 | 281 (-71.9%, 3.56x faster, 0.34x Node, 0.09x Go) | 822 | 3032 |
+
 ### 2026-12-22, zero-copy chunk moves in `streams.ms` (`read_chunks`, `collect`, `copy`, on `e75c5fa6`)
 
 Release `ms` on 4 vCPU Intel Xeon 2.30 GHz Linux x86_64 VM, min of 5 (`bench/perf/suite/run.sh 5`). `read_chunks`, `collect`, and `copy` in `src/stdlib/io/streams.ms` used `for item in source`, which bound each yielded chunk as a borrowed `&Bytes` (`ref<Bytes>`), forcing `first = chunk` in `read_chunks` to deep-clone the entire single-shot regular-file buffer (2x RSS, 2x minor page faults, 2x kernel `sys` time) before immediately releasing the original. Pulling owned chunks directly via `while true { chunk := source.next()?; if chunk == null { break } ... }` eliminates the clone (`grep` peak RSS 45.5 MB -> 23.5 MB, minor faults 11,283 -> 5,787):
