@@ -494,15 +494,24 @@ type Walk {
 // Applies a Bool flag: `--no-name` clears it, `--name=value` sets it, `--name` sets it
 // true. `at` is where the `=` is in `body`, if there is one.
 fn var Walk.apply_bool(flag &Flag, negated Bool, body &String, at UInt?) Void! {
+	cut := at
+
 	if negated {
+		if cut != null {
+			return error(cli_invalid_value(
+				"flag", f"no-{flag.name}", body.view(cut + 1, body.length()), "no value"
+			))
+		}
+
 		self.values[flag.name.clone()] = ["false"]
 		return ok()
 	}
 
-	var supplied = "true"
-	cut := at
-	if cut != null { supplied = body.view(cut + 1, body.length()).clone() }
-	return store(self.values, flag, supplied)
+	if cut != null {
+		return store(self.values, flag, body.view(cut + 1, body.length()))
+	}
+
+	return store(self.values, flag, "true")
 }
 
 // Applies the flag a `-x`, `--name`, `--name=value` or `--name value` token names.
