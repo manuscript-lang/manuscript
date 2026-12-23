@@ -10,6 +10,7 @@
 #include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/string.h"
+#include "runtime/core/unwind.h"
 
 #define DISTINCT_HASH_THRESHOLD 16
 
@@ -35,16 +36,16 @@ static void post_overflow(const char *msg) { ms_fault_post_text(MS_FAULT_KIND_OV
 
 static bool seen_before(MsMap *seen, const MsList *result, const MsTypeDesc *d, const uint8_t *elem) {
   if (seen != NULL) {
-    if (ms_map_has(seen, d, NULL, elem)) return true;
+    if (ms_map_has(seen, d, NULL, elem) || ms_unwinding()) return true;
     MsrtScratch copy;
     msrt_scratch_open(&copy, d->size);
     ms_slot_copy(d, elem, copy.ptr);
-    ms_map_insert(seen, d, NULL, copy.ptr, NULL);
+    if (!ms_unwinding()) ms_map_insert(seen, d, NULL, copy.ptr, NULL);
     msrt_scratch_close(&copy);
-    return false;
+    return ms_unwinding();
   }
   for (size_t j = 0; j < result->len; j++)
-    if (ms_slot_equal(d, ms_list_slot(result, d, j), elem)) return true;
+    if (ms_slot_equal(d, ms_list_slot(result, d, j), elem) || ms_unwinding()) return true;
   return false;
 }
 
@@ -54,12 +55,21 @@ void msrt_list_distinct(const MsList *v, const MsTypeDesc *d, MsList *out) {
   const bool hashed = ms_desc_hashable(d) && v->len > DISTINCT_HASH_THRESHOLD;
   for (size_t i = 0; i < v->len; i++) {
     const uint8_t *elem = ms_list_slot(v, d, i);
-    if (seen_before(hashed ? &seen : NULL, &result, d, elem)) continue;
+    if (seen_before(hashed ? &seen : NULL, &result, d, elem)) {
+      if (ms_unwinding()) break;
+      continue;
+    }
     ms_list_reserve(&result, d->size, 1);
     ms_slot_copy(d, elem, ms_list_slot(&result, d, result.len));
+    if (ms_unwinding()) break;
     result.len++;
   }
   ms_map_drop(&seen, d, NULL);
+  if (ms_unwinding()) {
+    ms_list_drop_desc(&result, d);
+    *out = empty_list;
+    return;
+  }
   *out = result;
 }
 

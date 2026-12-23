@@ -23,6 +23,7 @@ void msrt_map_add(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, uint8_t 
 typedef void (*MsUpdateFn)(uint8_t *env, uint8_t *slot);
 void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key, uint8_t *initial,
                      MsUpdateFn step, uint8_t *env);
+void msrt_map_merge(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const MsMap *other);
 void msrt_map_remove(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key);
 
 uint8_t msrt_map_contains(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const uint8_t *key);
@@ -31,5 +32,6 @@ uint8_t msrt_map_get(const MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd,
 
 uint8_t msrt_set_contains(const MsMap *m, const MsTypeDesc *kd, const uint8_t *key);
 void msrt_set_add_copy(MsMap *m, const MsTypeDesc *kd, const uint8_t *key);
+void msrt_set_values(const MsMap *m, const MsTypeDesc *kd, MsList *out);
 
 #endif

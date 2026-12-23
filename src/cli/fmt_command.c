@@ -402,6 +402,8 @@ static void format_files(const FmtFile *files, size_t count, const FmtOptions *o
   size_t workers = uv_available_parallelism();
   workers = workers > MAX_WORKERS ? MAX_WORKERS : workers;
   workers = workers > count ? count : workers;
+  /* `--drop-labels` type-checks the project for each file; rewriting siblings concurrently races with reads. */
+  if (options->drop_labels && !options->check) workers = 1;
   uv_thread_t threads[MAX_WORKERS];
   size_t started = 0;
   /* The calling thread is a worker too; a thread that cannot start only leaves its share to the others. */

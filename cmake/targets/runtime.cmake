@@ -85,7 +85,7 @@ ms_executable(proc_unit runtime/std SOURCES proc_unit.c LINK ms_std_process ms_e
 add_test(NAME std_proc COMMAND proc_unit)
 ms_executable(core_alloc_unit runtime/core SOURCES alloc_unit.c LINK ms_core)
 add_test(NAME core_alloc COMMAND core_alloc_unit)
-ms_executable(core_unit runtime/core SOURCES core_unit.c LINK ms_core)
+ms_executable(core_unit runtime/core SOURCES core_unit.c LINK ms_values ms_core)
 add_test(NAME core_unit COMMAND core_unit)
 ms_executable(shared_unit runtime/core SOURCES shared_unit.c LINK ms_core)
 add_test(NAME shared_unit COMMAND shared_unit)

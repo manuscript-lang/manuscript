@@ -9,8 +9,10 @@
 #include "base/map.h"
 #include "base/strbuild.h"
 #include "runtime/core/alloc.h"
+#include "runtime/core/fault.h"
 #include "runtime/core/map.h"
 #include "runtime/core/string.h"
+#include "runtime/core/unwind.h"
 #include "runtime/std/shape_text.h"
 
 enum { MAX_TEXT_DEPTH = 64 };
@@ -349,6 +351,11 @@ int32_t msstd_jr_run_default(const void *t, int64_t mem_idx, void *slot, const v
   const MsShapeTable *tb = t;
   if (tb->defaults == NULL) return 0;
   tb->defaults[mem_idx](slot, base);
+  if (ms_unwinding()) {
+    msrt_unwinding_pause();
+    ms_shield_enter();
+    return -1;
+  }
   return 1;
 }
 void msstd_jr_drop_slot(const void *t, int64_t idx, void *slot) {
@@ -479,5 +486,11 @@ uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8
                            .ignore_unknown = ignore_unknown,
                            .out = out,
                            .err = err};
-  return cb(&req);
+  const uint8_t st = cb(&req);
+  if (st == 255) {
+    ms_shield_exit();
+    msrt_unwinding_resume();
+    return MS_STATUS_FAILED;
+  }
+  return st;
 }

@@ -232,12 +232,20 @@ void ms_list_clone_desc(const MsList *source, const MsTypeDesc *element, MsList 
   MsList copy = {0};
   if (source->len != 0) {
     ms_list_reserve(&copy, element->size, source->len);
-    if (ms_desc_is_plain(element))
+    if (ms_desc_is_plain(element)) {
       __builtin_memcpy(copy.ptr, source->ptr, source->len * element->size);
-    else
-      for (size_t i = 0; i < source->len; i++)
+      copy.len = source->len;
+    } else {
+      for (size_t i = 0; i < source->len; i++) {
         ms_slot_copy(element, ms_list_slot(source, element, i), ms_list_slot(&copy, element, i));
-    copy.len = source->len;
+        if (ms_map_is_unwinding()) {
+          ms_list_drop_desc(&copy, element);
+          *out = (MsList){0};
+          return;
+        }
+        copy.len++;
+      }
+    }
   }
   *out = copy;
 }

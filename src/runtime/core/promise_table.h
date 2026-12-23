@@ -247,7 +247,7 @@ static inline void promise_post_waiter(uint32_t owner, uint64_t tok) {
 
 void promise_wake(size_t row);
 bool promise_claim_queued(size_t row);
-bool promise_run_deferred(MsPromise id, int64_t deadline, bool guarded);
+bool promise_run_deferred(MsPromise id, int64_t deadline, bool force_spawn);
 ptrdiff_t promise_run_row(MsPromise id, size_t row, int64_t deadline);
 bool promise_run_foreign_deferred(MsPromise id, MsPromiseCell *cell, uint64_t m);
 bool promise_take_cell(MsPromise id, MsPromiseCell *cell, const MsTypeDesc *desc, uint8_t *out);

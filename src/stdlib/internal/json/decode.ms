@@ -39,6 +39,7 @@ export type Dec {
 	names Map[UInt, String] = Map[UInt, String]()
 	path List[String] = []
 	err String = "invalid data"
+	unwound Bool = false
 }
 
 // One shape-table entry unpacked into plain fields.
@@ -457,24 +458,24 @@ fn decode_optional(
 fn drop_fields(var dc &Dec, fl &Fields, upto UInt) Void {
 	for done in 0..upto {
 		mp := jshape.sh_at(dc.members, (fl.first + done) * 32).as_const()
-		e_shape := sh_u32(mp, 4)
-		e_off := member_offset(sh_u32_raw(mp, 8))
-		data_abi.msstd_jr_drop_slot(
-			dc.table, e_shape, ptr_byte_add(fl.base.as_const(), e_off)
-		)
+		slot := ptr_byte_add(fl.base.as_const(), member_offset(sh_u32_raw(mp, 8)))
+		data_abi.msstd_jr_drop_slot(dc.table, sh_u32(mp, 4), slot)
 	}
 }
 
 fn decode_absent_field(var dc &Dec, fl &Fields, i, f_shape, name_off UInt) Int {
 	mp := jshape.sh_at(dc.members, (fl.first + i) * 32).as_const()
 	slot := ptr_byte_add(fl.base.as_const(), member_offset(sh_u32_raw(mp, 8)))
-	if (
-		(sh_u32_raw(mp, 24).to_int() & jshape.SH_MEMBER_DEFAULT) != 0
-		and data_abi.msstd_jr_run_default(
+
+	if (sh_u32_raw(mp, 24).to_int() & jshape.SH_MEMBER_DEFAULT) != 0 {
+		rc := data_abi.msstd_jr_run_default(
 			dc.table, fl.first + i, slot, fl.base.as_const()
-		) != 0
-	) {
-		return 1
+		)
+
+		if rc != 0 {
+			if rc < 0 { dc.unwound = true }
+			return if rc < 0 { 0 } else { 1 }
+		}
 	}
 
 	fs := load_shape(dc, f_shape)
@@ -768,9 +769,12 @@ fn cb_decode(req ConstPtr[Void]) UInt8 {
 	text := msstd_sh_read_str(sh_cptr_field(req, READ_TEXT))
 	lim := check_limits(text.length(), req)
 	if lim.status != MS_STATUS_OK { return to_u8(lim.status) }
-	if try_stream_decode(req, text, lim.max_depth, lim.max_values) { return 0 }
 
-	res := parse_request(req, text)
+	sr := try_stream_decode(req, text, lim.max_depth, lim.max_values)
+	if sr != 0 { return if sr == 1 { 0 } else { 255 } }
+
+	err := sh_opt_ptr_field(req, READ_ERR)
+	res := parse_json_value(text, lim.max_depth, lim.max_values, err)
 	if res.status != MS_STATUS_OK { return to_u8(res.status) }
 
 	table := sh_cptr_field(req, READ_TABLE)
@@ -782,8 +786,8 @@ fn cb_decode(req ConstPtr[Void]) UInt8 {
 	out := sh_ptr_field(req, READ_OUT)
 	jr_zero(out, load_shape(dc, root).size)
 	if decode_with(dc, root, res.value, out, 0) { return 0 }
+	if dc.unwound { return 255 }
 
-	err := sh_opt_ptr_field(req, READ_ERR)
 	if err != null {
 		msstd_sh_set_err(
 			err, f"invalid data: at ${dc.path.reversed().join("")}: {dc.err}"

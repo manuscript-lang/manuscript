@@ -10,6 +10,7 @@
 #include "runtime/core/unwind.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/alloc.h"
+#include "runtime/core/map.h"
 #include "runtime/sys/sys.h"
 
 static int failures = 0;
@@ -439,6 +440,155 @@ static void test_deadline_and_stop_remote(void) {
   ms_sched_teardown();
 }
 
+static int map_live_items = 0;
+static int64_t map_fail_copy_id = -1;
+
+static void map_item_drop(uint8_t *slot) {
+  int64_t id = 0;
+  __builtin_memcpy(&id, slot, sizeof id);
+  if (id > 0) map_live_items--;
+}
+
+static void map_item_copy(const uint8_t *src, uint8_t *dst) {
+  int64_t id = 0;
+  __builtin_memcpy(&id, src, sizeof id);
+  if (id == map_fail_copy_id) {
+    int64_t zero = 0;
+    __builtin_memcpy(dst, &zero, sizeof zero);
+    ms_fault_post_text(MS_FAULT_KIND_FAULT, "clone boom");
+    return;
+  }
+  __builtin_memcpy(dst, &id, sizeof id);
+  if (id > 0) map_live_items++;
+}
+
+static uint8_t map_item_eq(const uint8_t *a, const uint8_t *b) {
+  int64_t ia = 0, ib = 0;
+  __builtin_memcpy(&ia, a, sizeof ia);
+  __builtin_memcpy(&ib, b, sizeof ib);
+  return ia == ib ? 1 : 0;
+}
+
+static int64_t map_item_hash(const uint8_t *slot) {
+  int64_t id = 0;
+  __builtin_memcpy(&id, slot, sizeof id);
+  return (int64_t)ms_hash_int((uint64_t)id);
+}
+
+static const MsTypeDesc map_item_desc = {
+    .size = sizeof(int64_t),
+    .align = _Alignof(int64_t),
+    .kind = MS_KIND_CUSTOM,
+    .drop = map_item_drop,
+    .copy = map_item_copy,
+    .eq = map_item_eq,
+    .hash = map_item_hash,
+};
+
+static int map_step_calls = 0;
+static void map_update_step(uint8_t *env, uint8_t *val) {
+  (void)env;
+  (void)val;
+  map_step_calls++;
+}
+
+typedef struct {
+  MsMap *dst;
+  const MsMap *src;
+  int64_t key;
+  int64_t init;
+  uint8_t got;
+  MsList out;
+} MapUnwindCtx;
+
+static void call_map_update(void *arg) {
+  MapUnwindCtx *c = arg;
+  msrt_map_update(c->dst, &map_item_desc, &map_item_desc, (const uint8_t *)&c->key, (uint8_t *)&c->init,
+                  map_update_step, NULL);
+}
+
+static void call_map_merge(void *arg) {
+  MapUnwindCtx *c = arg;
+  msrt_map_merge(c->dst, &map_item_desc, &map_item_desc, c->src);
+}
+
+static void call_map_get(void *arg) {
+  MapUnwindCtx *c = arg;
+  int64_t out = 0;
+  c->got = msrt_map_get(c->dst, &map_item_desc, &map_item_desc, (const uint8_t *)&c->key, (uint8_t *)&out);
+}
+
+static void call_set_add_copy(void *arg) {
+  MapUnwindCtx *c = arg;
+  msrt_set_add_copy(c->dst, &map_item_desc, (const uint8_t *)&c->key);
+}
+
+static void call_set_values(void *arg) {
+  MapUnwindCtx *c = arg;
+  msrt_set_values(c->dst, &map_item_desc, &c->out);
+}
+
+static void test_map_set_clone_unwind(void) {
+  map_live_items = 0;
+  map_step_calls = 0;
+
+  /* msrt_map_update: panicking key copy must drop initial and not publish or call step. */
+  MsMap m = {0};
+  map_fail_copy_id = 10;
+  map_live_items++; /* initial value owned by call */
+  MapUnwindCtx u = {.dst = &m, .key = 10, .init = 20};
+  MsFaultText msg = {0};
+  CHECK(ms_guard_call(call_map_update, &u, &msg) == MS_GUARD_FAULT);
+  ms_fault_text_release(&msg);
+  CHECK(m.len == 0 && map_step_calls == 0 && map_live_items == 0);
+
+  /* msrt_map_merge: value copy unwind on 2nd entry must drop 2nd entry's already-copied key. */
+  MsMap src = {0};
+  int64_t k1 = 1, v1 = 101, k2 = 2, v2 = 102;
+  map_live_items += 4;
+  ms_map_insert(&src, &map_item_desc, &map_item_desc, (uint8_t *)&k1, (uint8_t *)&v1);
+  ms_map_insert(&src, &map_item_desc, &map_item_desc, (uint8_t *)&k2, (uint8_t *)&v2);
+  map_fail_copy_id = 102;
+  MapUnwindCtx mg = {.dst = &m, .src = &src};
+  CHECK(ms_guard_call(call_map_merge, &mg, &msg) == MS_GUARD_FAULT);
+  ms_fault_text_release(&msg);
+  CHECK(m.len == 1 && map_live_items == 6);
+
+  /* msrt_map_get: panicking value copy must return 0. */
+  map_fail_copy_id = 101;
+  MapUnwindCtx g = {.dst = &m, .key = 1, .got = 1};
+  CHECK(ms_guard_call(call_map_get, &g, &msg) == MS_GUARD_FAULT);
+  ms_fault_text_release(&msg);
+  CHECK(g.got == 0 && map_live_items == 6);
+
+  map_fail_copy_id = -1;
+  ms_map_drop(&m, &map_item_desc, &map_item_desc);
+  ms_map_drop(&src, &map_item_desc, &map_item_desc);
+  CHECK(map_live_items == 0);
+
+  /* msrt_set_add_copy + msrt_set_values unwind cleanup. */
+  MsMap s = {0};
+  map_fail_copy_id = 50;
+  MapUnwindCtx sa = {.dst = &s, .key = 50};
+  CHECK(ms_guard_call(call_set_add_copy, &sa, &msg) == MS_GUARD_FAULT);
+  ms_fault_text_release(&msg);
+  CHECK(s.len == 0 && map_live_items == 0);
+
+  int64_t sk1 = 1, sk2 = 2;
+  map_live_items += 2;
+  ms_map_insert(&s, &map_item_desc, NULL, (uint8_t *)&sk1, NULL);
+  ms_map_insert(&s, &map_item_desc, NULL, (uint8_t *)&sk2, NULL);
+  map_fail_copy_id = 2;
+  MapUnwindCtx sv = {.dst = &s};
+  CHECK(ms_guard_call(call_set_values, &sv, &msg) == MS_GUARD_FAULT);
+  ms_fault_text_release(&msg);
+  CHECK(sv.out.len == 0 && sv.out.ptr == NULL && map_live_items == 2);
+
+  map_fail_copy_id = -1;
+  ms_map_drop(&s, &map_item_desc, NULL);
+  CHECK(map_live_items == 0);
+}
+
 int main(void) {
   test_timers();
   test_queue();
@@ -450,6 +600,7 @@ int main(void) {
   test_fault_inside_shield_and_nested_guard();
   test_promise_end_cancels_deferred();
   test_deadline_and_stop_remote();
+  test_map_set_clone_unwind();
   test_frames();
   test_frames_set();
   test_record();

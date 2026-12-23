@@ -157,10 +157,113 @@ static void test_erased_int_set_tombstones(void) {
   ms_map_drop(&str_set, &ms_desc_string, NULL);
 }
 
+static bool test_unwinding = false;
+static int test_live_items = 0;
+static int64_t test_fail_id = -1;
+
+static bool test_is_unwinding(void) { return test_unwinding; }
+
+static void tracked_drop(uint8_t *slot) {
+  int64_t id = 0;
+  __builtin_memcpy(&id, slot, sizeof id);
+  if (id > 0) test_live_items--;
+}
+
+static void tracked_copy(const uint8_t *src, uint8_t *dst) {
+  int64_t id = 0;
+  __builtin_memcpy(&id, src, sizeof id);
+  if (id == test_fail_id) {
+    test_unwinding = true;
+    int64_t zero = 0;
+    __builtin_memcpy(dst, &zero, sizeof zero);
+    return;
+  }
+  __builtin_memcpy(dst, &id, sizeof id);
+  if (id > 0) test_live_items++;
+}
+
+static uint8_t tracked_eq(const uint8_t *a, const uint8_t *b) {
+  int64_t ia = 0, ib = 0;
+  __builtin_memcpy(&ia, a, sizeof ia);
+  __builtin_memcpy(&ib, b, sizeof ib);
+  return ia == ib ? 1 : 0;
+}
+
+static int64_t tracked_hash(const uint8_t *slot) {
+  int64_t id = 0;
+  __builtin_memcpy(&id, slot, sizeof id);
+  return (int64_t)ms_hash_int((uint64_t)id);
+}
+
+static const MsTypeDesc tracked_desc = {
+    .size = sizeof(int64_t),
+    .align = _Alignof(int64_t),
+    .kind = MS_KIND_CUSTOM,
+    .drop = tracked_drop,
+    .copy = tracked_copy,
+    .eq = tracked_eq,
+    .hash = tracked_hash,
+};
+
+static void test_erased_clone_unwind(void) {
+  ms_map_set_unwinding(test_is_unwinding);
+  test_live_items = 0;
+
+  MsMap map = {0};
+  for (int64_t i = 1; i <= 4; i++) {
+    int64_t k = i;
+    int64_t v = 100 + i;
+    test_live_items += 2;
+    ms_map_insert(&map, &tracked_desc, &tracked_desc, (uint8_t *)&k, (uint8_t *)&v);
+  }
+  CHECK(test_live_items == 8);
+
+  /* Key copy unwinds on entry 3: entries 1..2 keys+values must be dropped. */
+  test_unwinding = false;
+  test_fail_id = 3;
+  MsMap copy1 = {0};
+  ms_map_clone(&map, &tracked_desc, &tracked_desc, &copy1);
+  CHECK(test_unwinding && copy1.len == 0 && copy1.slots == NULL && test_live_items == 8);
+
+  /* Value copy unwinds on entry 3: entry 3's already-cloned key and entries 1..2 must be dropped. */
+  test_unwinding = false;
+  test_fail_id = 103;
+  MsMap copy2 = {0};
+  ms_map_clone(&map, &tracked_desc, &tracked_desc, &copy2);
+  CHECK(test_unwinding && copy2.len == 0 && copy2.slots == NULL && test_live_items == 8);
+
+  test_unwinding = false;
+  test_fail_id = -1;
+  ms_map_drop(&map, &tracked_desc, &tracked_desc);
+  CHECK(test_live_items == 0);
+
+  /* List clone unwinds on element 3: elements 1..2 must be dropped and output zeroed. */
+  MsList list = {0};
+  ms_list_reserve(&list, sizeof(int64_t), 4);
+  for (int64_t i = 1; i <= 4; i++) {
+    int64_t v = i;
+    test_live_items++;
+    ms_list_push(&list, sizeof(int64_t), &v);
+  }
+  CHECK(test_live_items == 4);
+  test_unwinding = false;
+  test_fail_id = 3;
+  MsList list_copy = {0};
+  ms_list_clone_desc(&list, &tracked_desc, &list_copy);
+  CHECK(test_unwinding && list_copy.len == 0 && list_copy.ptr == NULL && test_live_items == 4);
+
+  test_unwinding = false;
+  test_fail_id = -1;
+  ms_list_drop_desc(&list, &tracked_desc);
+  CHECK(test_live_items == 0);
+  ms_map_set_unwinding(NULL);
+}
+
 int main(void) {
   test_erased_string_map();
   test_erased_set_of_lists();
   test_erased_int_set_tombstones();
   test_specialized();
+  test_erased_clone_unwind();
   return failures == 0 ? 0 : 1;
 }

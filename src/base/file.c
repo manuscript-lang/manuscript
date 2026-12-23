@@ -118,9 +118,18 @@ static bool make_one(MsSpan path) {
   return result_ == 0 || result_ == UV_EEXIST;
 }
 
+static bool is_dir_sep(uint8_t c) {
+#ifdef _WIN32
+  return c == '/' || c == '\\';
+#else
+  return c == '/';
+#endif
+}
+
 bool ms_dir_make_all(MsSpan path) {
   for (size_t end = 1; end <= path.len; end++) {
-    if (end != path.len && path.ptr[end] != '/') continue;
+    if (end != path.len && !is_dir_sep(path.ptr[end])) continue;
+    if (is_dir_sep(path.ptr[end - 1])) continue;
     const bool drive = end == 2 && path.ptr[1] == ':'; /* "C:" names a drive, not a directory */
     if (!drive && !make_one(ms_span_of(path.ptr, end))) return false;
   }

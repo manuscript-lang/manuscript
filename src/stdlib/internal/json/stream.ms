@@ -33,6 +33,7 @@ type StreamState {
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	strings ConstPtr[Void]
 	sc Scanner
+	unwound Bool = false
 }
 
 type SShape {
@@ -246,7 +247,7 @@ fn drop_seen_fields(st &StreamState, fl &SFields, seen UInt64) Void {
 	}
 }
 
-fn finish_absent_fields(st &StreamState, fl &SFields, seen UInt64) Bool {
+fn finish_absent_fields(var st &StreamState, fl &SFields, seen UInt64) Bool {
 	var cur = seen
 
 	for i in 0..fl.cnt {
@@ -257,14 +258,21 @@ fn finish_absent_fields(st &StreamState, fl &SFields, seen UInt64) Bool {
 		f_shape := sh_u32(mp, 4)
 		slot := ptr_byte_add(fl.base.as_const(), member_offset(sh_u32_raw(mp, 8)))
 
-		if (
-			(sh_u32_raw(mp, 24).to_int() & jshape.SH_MEMBER_DEFAULT) != 0
-			and data_abi.msstd_jr_run_default(
+		if (sh_u32_raw(mp, 24).to_int() & jshape.SH_MEMBER_DEFAULT) != 0 {
+			rc := data_abi.msstd_jr_run_default(
 				st.table, fl.first + i, slot, fl.base.as_const()
-			) != 0
-		) {
-			cur = cur | bit
-			continue
+			)
+
+			if rc < 0 {
+				st.unwound = true
+				drop_seen_fields(st, fl, cur)
+				return false
+			}
+
+			if rc != 0 {
+				cur = cur | bit
+				continue
+			}
 		}
 
 		fs := s_shape(st, f_shape)
@@ -501,15 +509,15 @@ fn stream_value(var st &StreamState, idx UInt, slot Ptr[Void], depth Int) Bool {
 }
 
 // Attempts direct streaming typed decode from a C `JsonReadReq` into its `out` slot.
-// Returns true on full success; returns false with `out` cleanly dropped on any
-// fallback.
+// Returns 1 on full success, 2 when a field default panicked (after cleaning up `out`),
+// or 0 with `out` cleanly dropped on any fallback.
 export fn try_stream_decode(
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	req ConstPtr[Void],
 	text &String,
 	max_depth,
 	max_values UInt
-) Bool {
+) Int {
 	table := jshape.sh_cptr_field(req, 56)
 	root := jshape.sh_root(table)
 	out := jshape.sh_ptr_field(req, 88)
@@ -522,11 +530,11 @@ export fn try_stream_decode(
 		members: sh_members_base(table), strings: sh_strings_base(table),
 		sc: Scanner(n: raw.length(), max_depth: max_depth, max_values: max_values)
 	)
-	if not stream_value(st, root, out, 0) { return false }
+	if not stream_value(st, root, out, 0) { return if st.unwound { 2 } else { 0 } }
 
 	skip_space(st.raw, st.sc)
-	if st.sc.pos == st.sc.n { return true }
+	if st.sc.pos == st.sc.n { return 1 }
 
 	data_abi.msstd_jr_drop_slot(table, root, out)
-	return false
+	return 0
 }
