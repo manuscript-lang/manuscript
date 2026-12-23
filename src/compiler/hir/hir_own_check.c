@@ -273,11 +273,12 @@ static void check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, 
       if (s.kind == HS_STORAGE_DEAD && s.local < nl && s.local >= fn->nparams) {
         const HirLocal ret_r = t.kind == HT_RETURN && t.value.place < np ? fn->places.ptr[t.value.place].root : HIR_NO_LOCAL;
         for (uint32_t ci = 0; ci < ncarriers; ci++) {
-          const HirLocal h = carriers[ci];
-          const uint32_t slot = lv->slot[h];
-          if (h == s.local || h == ret_r || slot == UINT32_MAX || !hir_live_bit(cur, slot) || !borrows_from(st, h, s.local) || reported[h]) continue;
-          reported[h] = true;
-          const MsName hnm = local_display_name(fn, h), snm = local_display_name(fn, s.local);
+          const HirLocal h = carriers[ci]; const uint32_t slot = lv->slot[h];
+          const uint16_t hf = fn->locals.ptr[h].flags; const MsTy hty = fn->locals.ptr[h].ty;
+          if (h == s.local || h == ret_r || slot == UINT32_MAX || !hir_live_bit(cur, slot) || !borrows_from(st, h, s.local) || reported[h] ||
+              ((hf & HIR_LF_TEMP) != 0 && (hf & (HIR_LF_ALIAS | HIR_LF_BY_REF)) == 0 && !is_look_or_ref(prog, hty) &&
+               (hty == MS_TY_NONE || ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, hty)) != MS_TY_FUNCTION))) continue;
+          reported[h] = true; const MsName hnm = local_display_name(fn, h), snm = local_display_name(fn, s.local);
           if (hnm != MS_NAME_EMPTY) own_reportf(prog, fn->module, s.pos, "borrow `%N` outlives its owner `%N`; declare `%N` in an outer scope or clone before storing", hnm, snm, snm);
           else own_reportf(prog, fn->module, s.pos, "borrow outlives its owner `%N`; declare `%N` in an outer scope or clone before storing", snm, snm);
         }
