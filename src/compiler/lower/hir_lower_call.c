@@ -327,7 +327,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
           }
           args[i] = v;
         }
-        if (!fbor && i < 64) ctor_owned |= UINT64_C(1) << i;
+        const bool iface_box = fields[i].borrowed && mir_ty_data(hl->cx->module, fields[i].ty)->kind == MK_IFACE;
+        if ((!fbor || iface_box) && i < 64) ctor_owned |= UINT64_C(1) << i;
       }
       made = mir_b_emit(hl->b, is_case ? MOP_AltNew : MOP_TypeNew, args, total,
                         is_case ? mir_imm_case(d->id, call->callee.index) : mir_imm_type(d->id), dst_ty);

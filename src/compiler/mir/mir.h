@@ -243,7 +243,7 @@ typedef enum MirStd { MSTD_NONE, MSTD_RESULT, MSTD_JSON_VALUE, MSTD_OPTION } Mir
 typedef struct MirCaseDef { MsName name; MirField *fields; uint32_t nfields; } MirCaseDef;
 typedef struct MirAltDef {
   MsName name; uint8_t std; MirCaseDef *cases; uint32_t ncases;
-  uint64_t borrowed; bool opaque; uint32_t text_fn1, json_fn1, tree_fn1;
+  uint64_t borrowed; bool opaque; uint32_t text_fn1, json_fn1, tree_fn1, clone_fn1;
 } MirAltDef;
 MS_LIST_DEFINE(MirAltDefList, mir_alt_def_list, MirAltDef)
 

@@ -485,13 +485,56 @@ void hl_premark_borrowed(Lower *cx, const MsFacts *facts, const LowerSubst *subs
         const HirStmt s = bb->stmts.ptr[si];
         if (s.kind != HS_ASSIGN || s.dst >= hfn->places.len || hfn->places.ptr[s.dst].proj_len != 0) continue;
         const HirLocal r = hfn->places.ptr[s.dst].root;
-        if (r < hfn->nparams || r >= nlocals || def_cnt[r] != 1 || borrowed_local[r] != 0 || non_owning_local[r] != 0 ||
-            (hfn->locals.ptr[r].flags & (HIR_LF_VAR | HIR_LF_DEFAULTED)) != 0) {
+        if (r < hfn->nparams || r >= nlocals || def_cnt[r] != 1 || non_owning_local[r] != 0 ||
+            (hfn->locals.ptr[r].flags & HIR_LF_DEFAULTED) != 0) {
+          continue;
+        }
+        const bool r_var = (hfn->locals.ptr[r].flags & HIR_LF_VAR) != 0;
+        if (s.rvalue.kind == HRV_ITER_INIT && s.rvalue.a.place < hfn->places.len) {
+          const HirLocal sr = hfn->places.ptr[s.rvalue.a.place].root;
+          if ((hfn->locals.ptr[sr].flags & HIR_LF_VAR) == 0 &&
+              ((sr < hfn->nparams && borrowed_local[sr] == 1) || non_owning_local[sr] == 2)) {
+            non_owning_local[r] = 2;
+            again = true;
+          }
+          continue;
+        }
+        if (r_var) continue;
+        if (s.rvalue.kind == HRV_ITER_NEXT && s.rvalue.a.place < hfn->places.len) {
+          const HirLocal sr = hfn->places.ptr[s.rvalue.a.place].root;
+          if (non_owning_local[sr] == 2) { non_owning_local[r] = 2; again = true; }
+          continue;
+        }
+        if ((s.rvalue.kind == HRV_ADDR_OF || s.rvalue.kind == HRV_PROBE) && s.rvalue.a.place < hfn->places.len) {
+          const HirLocal sr = hfn->places.ptr[s.rvalue.a.place].root;
+          if ((hfn->locals.ptr[sr].flags & HIR_LF_VAR) == 0 &&
+              ((sr < hfn->nparams && borrowed_local[sr] == 1) || non_owning_local[sr] == 2)) {
+            non_owning_local[r] = 2;
+            again = true;
+          }
           continue;
         }
         const MirTy dty = local_tys[r];
         const MirTyData *dd = dty != MIR_NONE ? mir_ty_data(cx->module, dty) : NULL;
         const bool boxed_opt = dd != NULL && dd->is_opt && mir_ty_opt_boxed(cx->module, dd->elem);
+        if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < hfn->places.len &&
+            hl_conv_is_non_allocating(facts, s.rvalue.a.ast) && hl_conv_is_non_allocating(facts, s.ast)) {
+          const HirLocal sr = hfn->places.ptr[s.rvalue.a.place].root;
+          if ((hfn->locals.ptr[sr].flags & HIR_LF_VAR) == 0 &&
+              (!boxed_opt || hl_place_mty(cx, subst, hfn, s.rvalue.a.place, recv_mty) == dty)) {
+            if (!s.rvalue.flag && borrowed_local[r] == 0 && slots[r] == MIR_NONE && non_owning_local[sr] == 1) {
+              non_owning_local[r] = 1;
+              again = true;
+            } else if (s.rvalue.a.mode != HIR_MOVE &&
+                       ((sr < hfn->nparams && borrowed_local[sr] == 1) || non_owning_local[sr] == 2) &&
+                       (borrowed_local[r] == 1 || (!s.rvalue.flag && slots[r] == MIR_NONE && dty != MIR_NONE && mir_needs_drop(cx->module, dty)))) {
+              non_owning_local[r] = 2;
+              again = true;
+            }
+          }
+          continue;
+        }
+        if (borrowed_local[r] != 0) continue;
         if (s.rvalue.kind == HRV_REF) {
           const MsRef *ref = ms_facts_ref(facts, s.rvalue.ref_id);
           if (ref != NULL && ref->kind == MS_REF_CONSTANT) {
@@ -514,19 +557,6 @@ void hl_premark_borrowed(Lower *cx, const MsFacts *facts, const LowerSubst *subs
             !boxed_opt && hl_conv_is_non_allocating(facts, s.ast)) {
           non_owning_local[r] = 1;
           again = true;
-        } else if (s.rvalue.kind == HRV_USE && !s.rvalue.flag && s.rvalue.a.place < hfn->places.len &&
-                   hl_conv_is_non_allocating(facts, s.rvalue.a.ast) && hl_conv_is_non_allocating(facts, s.ast)) {
-          const HirLocal sr = hfn->places.ptr[s.rvalue.a.place].root;
-          if ((hfn->locals.ptr[sr].flags & HIR_LF_VAR) != 0) continue;
-          if (boxed_opt && hl_place_mty(cx, subst, hfn, s.rvalue.a.place, recv_mty) != dty) continue;
-          if (non_owning_local[sr] == 1) {
-            non_owning_local[r] = 1;
-            again = true;
-          } else if (s.rvalue.a.mode != HIR_MOVE && dty != MIR_NONE && mir_needs_drop(cx->module, dty) &&
-                     ((sr < hfn->nparams && borrowed_local[sr] == 1) || non_owning_local[sr] == 2)) {
-            non_owning_local[r] = 2;
-            again = true;
-          }
         }
       }
     }

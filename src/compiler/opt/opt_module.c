@@ -298,7 +298,7 @@ bool opt_strip_depth(MirModule *m) {
     }                                                                                                        \
     for (uint32_t a = 0; a < (M)->alts.len; a++) {                                                           \
       MirAltDef *ad = &(M)->alts.ptr[a];                                                                     \
-      VISIT1(ad->text_fn1); VISIT1(ad->tree_fn1); VISIT1(ad->json_fn1);                                      \
+      VISIT1(ad->text_fn1); VISIT1(ad->tree_fn1); VISIT1(ad->json_fn1); VISIT1(ad->clone_fn1);               \
     }                                                                                                        \
     for (uint32_t o = 0; o < (M)->obj_hooks.len; o++) {                                                      \
       VISIT1((M)->obj_hooks.ptr[o].text_fn1); VISIT1((M)->obj_hooks.ptr[o].json_fn1);                        \

@@ -866,7 +866,11 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
       const MirValue pv = (fi < hfn->nparams && mut_slots[fi] != MIR_NONE) ? mir_b_load(hl->b, mut_slots[fi], mut_tys[fi]) : prev_args[fi];
       const MirTy fty = mir_b_ty(hl->b, pv);
       if (rec_def != NULL) {
-        if (fi >= rec_def->fields.len || (rfields != NULL && fi < nrfields && rfields[fi].borrowed)) continue;
+        if (fi >= rec_def->fields.len) continue;
+        if (rfields != NULL && fi < nrfields && rfields[fi].borrowed) {
+          if (mir_ty_data(cx->module, fty)->kind == MK_IFACE) mir_b_drop(hl->b, pv);
+          continue;
+        }
         const MsTy fms = ms_ty_subst(&cx->program->types, rec_def->fields.ptr[fi].ty, dsubst.vars, dsubst.args, dsubst.count);
         if (fms != MS_TY_NONE && ms_check_holds_resource(cx->program, fms)) {
           const uint32_t closer = lower_resource_closer(cx, fms, fty);

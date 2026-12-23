@@ -256,6 +256,16 @@ static MirTy lower_alt(Lower *cx, MsTy ty) {
   alt->ncases = (uint32_t)def->cases.len;
   const MsBuiltin builtin = ms_ty_builtin(&cx->program->types, ty);
   alt->std = builtin == MS_BUILTIN_Result ? MSTD_RESULT : builtin == MS_BUILTIN_JsonValue ? MSTD_JSON_VALUE : MSTD_NONE;
+  if (ms_check_decided_by_method(cx->program, ty, MS_PROPERTY_CLONABLE) &&
+      ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
+    const uint32_t clone = lower_named_method(cx, ty, MS_HOOK_CLONE);
+    if (clone != MIR_NONE) {
+      const MirFunc *cf = &cx->module->funcs.ptr[clone];
+      if (cf->nparams == 1 && cf->params[0].mode != MM_MOVE && cf->ret == result) {
+        cx->module->alts.ptr[id].clone_fn1 = clone + 1;
+      }
+    }
+  }
   return result;
 }
 
