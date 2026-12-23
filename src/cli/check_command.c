@@ -223,6 +223,9 @@ static bool check_input(MsArena *arena, const CheckSelection *selection, const C
   (void)ms_checked_input_load_with(arena, &input_checked, input->path, MS_INPUT_ANALYSIS, &load);
   const MsGraph *graph = &input_checked.graph;
   analysis->deny_warnings = analysis->deny_warnings || graph->lint.deny_warnings;
+  if (split_lint != NULL) {
+    split_lint->deny_warnings = split_lint->deny_warnings || graph->lint.deny_warnings;
+  }
   if (input_checked.checked && input_checked.findings.len == 0 && !graph->library && graph->project_root.len == 0) {
     ms_require_main(arena, &input_checked.program, input_checked.entry, true, &input_checked.findings);
   }

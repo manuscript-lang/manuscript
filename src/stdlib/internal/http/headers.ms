@@ -361,8 +361,11 @@ export fn find_first_field(fields &List[RawField], target &String) Bytes? {
 
 // Whether the client asked for gzip and the response is a body it decodes: a lone gzip
 // Content-Encoding.
-export fn is_decodes_gzip(add_gzip Bool, method &String, fields &List[RawField]) Bool {
+export fn is_decodes_gzip(
+	add_gzip Bool, method &String, status Int, fields &List[RawField]
+) Bool {
 	if not add_gzip or method == "HEAD" { return false }
+	if status < 200 or status == 204 or status == 304 { return false }
 	if count_field(fields, "Content-Encoding") != 1 { return false }
 
 	coding := find_first_field(fields, "Content-Encoding")

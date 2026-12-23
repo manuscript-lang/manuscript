@@ -566,6 +566,63 @@ static void test_ledger_defers_measure(MsSpan tmp) {
   ms_strbuild_free(&root);
 }
 
+static void test_process_find_skips_dir(MsSpan tmp) {
+  MsStrBuild bin_dir = ms_strbuild_new();
+  ms_path_append_joined(&bin_dir, tmp, ms_span_of_text("path-bin"));
+  check(ms_dir_make_all(ms_strbuild_span(&bin_dir)), "create path-bin dir");
+
+  MsStrBuild sub_dir = ms_strbuild_new();
+#ifdef _WIN32
+  ms_path_append_joined(&sub_dir, ms_strbuild_span(&bin_dir), ms_span_of_text("dir_tool.exe"));
+#else
+  ms_path_append_joined(&sub_dir, ms_strbuild_span(&bin_dir), ms_span_of_text("dir_tool"));
+#endif
+  check(ms_dir_make_all(ms_strbuild_span(&sub_dir)), "create dir matching tool name");
+
+  MsStrBuild exe_file = ms_strbuild_new();
+#ifdef _WIN32
+  ms_path_append_joined(&exe_file, ms_strbuild_span(&bin_dir), ms_span_of_text("real_tool.exe"));
+#else
+  ms_path_append_joined(&exe_file, ms_strbuild_span(&bin_dir), ms_span_of_text("real_tool"));
+#endif
+  check(ms_file_write(ms_strbuild_span(&exe_file), ms_span_of_text("#!/bin/sh\n")), "write real_tool");
+#ifndef _WIN32
+  {
+    MsStrBuild cpath = ms_strbuild_new();
+    ms_strbuild_append(&cpath, ms_strbuild_span(&exe_file));
+    ms_strbuild_append_byte(&cpath, '\0');
+    uv_fs_t req;
+    check(uv_fs_chmod(NULL, &req, (const char *)ms_strbuild_span(&cpath).ptr, 0755, NULL) == 0, "chmod real_tool");
+    uv_fs_req_cleanup(&req);
+    ms_strbuild_free(&cpath);
+  }
+#endif
+
+  char saved[4096] = {0};
+  size_t saved_len = sizeof saved;
+  const bool had_path = uv_os_getenv("PATH", saved, &saved_len) == 0;
+  MsStrBuild new_path = ms_strbuild_new();
+  ms_strbuild_append(&new_path, ms_strbuild_span(&bin_dir));
+  ms_strbuild_append_byte(&new_path, '\0');
+  check(uv_os_setenv("PATH", (const char *)ms_strbuild_span(&new_path).ptr) == 0, "set PATH");
+
+  check(!ms_process_find(ms_span_of_text("dir_tool")), "directory on PATH is not executable");
+  check(ms_process_find(ms_span_of_text("real_tool")), "regular file on PATH is found");
+#ifdef _WIN32
+  check(!ms_process_find(ms_span_of_text("dir_tool.exe")), "dir with .exe is not executable");
+  check(ms_process_find(ms_span_of_text("real_tool.exe")), "real_tool.exe does not double-append .exe");
+#endif
+
+  if (had_path)
+    (void)uv_os_setenv("PATH", saved);
+  else
+    (void)uv_os_unsetenv("PATH");
+  ms_strbuild_free(&new_path);
+  ms_strbuild_free(&exe_file);
+  ms_strbuild_free(&sub_dir);
+  ms_strbuild_free(&bin_dir);
+}
+
 int main(void) {
   MsString base = ms_temp_dir();
   MsString tmp = ms_string_empty();
@@ -584,6 +641,7 @@ int main(void) {
   test_touch_throttling(ms_string_span(&tmp));
   test_resolve_root_override(ms_string_span(&tmp));
   test_max_mb_from_env();
+  test_process_find_skips_dir(ms_string_span(&tmp));
 
   ms_path_remove_tree(ms_string_span(&tmp));
   ms_string_release(&tmp);

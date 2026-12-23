@@ -779,7 +779,7 @@ fn sc_byte_escaped(var p &Parser, st, c Int) Int {
 	if c == 47 { return SC_ESCAPED_END_TAG_OPEN }
 	if is_ascii_letter(c) { return SC_DOUBLE_ESCAPE_START }
 
-	return sc_unread(p, SC_DATA)
+	return sc_unread(p, SC_ESCAPED)
 }
 
 // Steps the double-escaped states.
