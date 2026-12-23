@@ -414,7 +414,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
                                                                         : mir_b_opt_get(&b, pv, local_tys[i]));
         pv = lower_pick_end(&b, &pk, mir_b_opt_none(&b, local_tys[i]));
       }
-      if (needs_slot[i]) {
+      if (needs_slot[i] || (def_opt && def_drop_flags != NULL && def_drop_flags[i] != MIR_NONE)) {
         slots[i] = mir_b_slot(&b, local_tys[i]);
         if (i < np && !def_opt) {
           if (!is_drop && stub->params[i + poff].mode == MM_MOVE && mir_needs_drop(cx->module, local_tys[i])) mir_b_put(&b, slots[i], pv);
@@ -784,13 +784,20 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
             }
           }
           const MirTyData *dd = dty != MIR_NONE ? mir_ty_data(cx->module, dty) : NULL;
+          const bool boxed_opt = dd != NULL && dd->is_opt && mir_ty_opt_boxed(cx->module, dd->elem);
           const MsRef *nv_ref = rv.kind == HRV_REF ? ms_facts_ref(hl.facts, rv.ref_id) : NULL;
+          const bool non_alloc = hl_conv_is_non_allocating(hl.facts, s.ast);
           const bool non_owning_use =
-              rv.kind == HRV_USE && rv.a.place < hfn->places.len && hfn->places.ptr[rv.a.place].proj_len == 0 &&
-              non_owning_local[hfn->places.ptr[rv.a.place].root] == 1;
+              non_alloc && rv.kind == HRV_USE && rv.a.place < hfn->places.len &&
+              hfn->places.ptr[rv.a.place].proj_len == 0 && non_owning_local[hfn->places.ptr[rv.a.place].root] == 1 &&
+              hl_conv_is_non_allocating(hl.facts, rv.a.ast) &&
+              (!boxed_opt || hl_place_mty(cx, subst, hfn, rv.a.place, recv_mty) == dty);
           const bool non_owning_rv =
-              non_owning_use || rv.kind == HRV_CONST_INT || rv.kind == HRV_CONST_BOOL || rv.kind == HRV_CONST_VOID ||
-              rv.kind == HRV_CONST_TEXT || (nv_ref != NULL && nv_ref->kind == MS_REF_CASE && dd != NULL && dd->is_opt);
+              non_owning_use ||
+              (non_alloc && !boxed_opt &&
+               (rv.kind == HRV_CONST_INT || rv.kind == HRV_CONST_BOOL || rv.kind == HRV_CONST_VOID ||
+                rv.kind == HRV_CONST_TEXT)) ||
+              (non_alloc && nv_ref != NULL && nv_ref->kind == MS_REF_CASE && dd != NULL && dd->is_opt);
           if (!res_borrow && !non_owning_rv && borrowed_local[hfn->places.ptr[s.dst].root] == 0) {
             owned_written[hfn->places.ptr[s.dst].root] = 1;
           }

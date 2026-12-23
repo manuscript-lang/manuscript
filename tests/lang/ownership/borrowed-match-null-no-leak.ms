@@ -1,8 +1,10 @@
 // conform: tags=ownership,tier-stdlib
 // conform: phase=test
 import (
+	promise from "@std/concurrency/promise.ms",
+	panic from "@std/core.ms",
 	JsonValue, parse from "@std/data/json.ms",
-	expect_equal from "@std/test/test.ms",
+	expect_equal, expect_error from "@std/test/test.ms",
 )
 
 enum Payload {
@@ -93,6 +95,10 @@ test "JsonValue.as_string and json.parse[Map[String, Rec]] do not leak strings" 
 	expect_equal(parsed["a"].tag, "t1-1234567890123456")?
 }
 
+fn boom_default() String {
+	panic("boom-default")
+}
+
 test "borrowed match returning boxed recursive optional stays leak-free" {
 	n := RecNode.Link(
 		name: "outer-heap-node-1234567890",
@@ -103,5 +109,17 @@ test "borrowed match returning boxed recursive optional stays leak-free" {
 	leaf := RecNode.Leaf(name: "leaf-heap-node-1234567890")
 	expect_equal(leaf.next_node() == null, true)?
 }
+
+test "closure with panicking default for borrowed drop parameter builds and unwinds cleanly" {
+	r := promise(
+		() => {
+			f := fn(x String, s &String = boom_default()) Int => (
+				(x.length().to_int() or 0) + (s.length().to_int() or 0)
+			)
+			return ok(f("owned-arg-".repeat(8)))
+		}
+	).wait()
+	_ := expect_error(r)?
+}
 // expect-exit: 0
-// expect-tests: passed=4 failed=0
+// expect-tests: passed=5 failed=0

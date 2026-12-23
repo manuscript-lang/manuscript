@@ -158,6 +158,7 @@ MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty);
 void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *inst, const MirFunc *stub,
                             const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
                             MirTy *local_tys, uint8_t *needs_slot, uint8_t *borrowed_local);
+bool hl_conv_is_non_allocating(const MsFacts *facts, MsNode node);
 void hl_premark_borrowed(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
                          const MirValue *slots, const MirTy *local_tys, const uint8_t *def_cnt,
                          uint8_t *borrowed_local, uint8_t *non_owning_local);

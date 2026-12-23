@@ -927,13 +927,17 @@ bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal dr
       if (!imm_borrow) {
         if (b2 != bi || s2 != si) return false;
       } else {
-        if (st2.rvalue.kind == HRV_CONST_INT || st2.rvalue.kind == HRV_CONST_BOOL ||
-            st2.rvalue.kind == HRV_CONST_VOID || st2.rvalue.kind == HRV_CONST_TEXT) {
+        if (!boxed_opt && (st2.rvalue.kind == HRV_CONST_INT || st2.rvalue.kind == HRV_CONST_BOOL ||
+                           st2.rvalue.kind == HRV_CONST_VOID || st2.rvalue.kind == HRV_CONST_TEXT) &&
+            hl_conv_is_non_allocating(hl->facts, st2.ast)) {
           continue;
         }
         if (st2.rvalue.kind == HRV_REF) {
           const MsRef *ref = ms_facts_ref(hl->facts, st2.rvalue.ref_id);
-          if (ref != NULL && ref->kind == MS_REF_CASE && dd != NULL && dd->is_opt) continue;
+          if (ref != NULL && ref->kind == MS_REF_CASE && dd != NULL && dd->is_opt &&
+              hl_conv_is_non_allocating(hl->facts, st2.ast)) {
+            continue;
+          }
           const MsExpr *ce = ref != NULL && ref->kind == MS_REF_CONSTANT ? hl_const_expr(hl->cx, ref) : NULL;
           if (ce != NULL && lower_constant_is_view(hl->cx, &hl->cx->program->modules.ptr[ref->decl.module].facts, ce)) {
             continue;
@@ -941,12 +945,18 @@ bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal dr
           return false;
         }
         if (st2.rvalue.kind != HRV_USE || st2.rvalue.a.place >= hfn->places.len) return false;
+        if (!hl_conv_is_non_allocating(hl->facts, st2.rvalue.a.ast) || !hl_conv_is_non_allocating(hl->facts, st2.ast)) {
+          return false;
+        }
         if (boxed_opt && hl_place_mty(hl->cx, hl->subst, hfn, st2.rvalue.a.place, hl->receiver_mty) != dty) {
           return false;
         }
         const HirLocal sr = hfn->places.ptr[st2.rvalue.a.place].root;
-        if (hl->borrowed_local[sr] != 1 || (hfn->locals.ptr[sr].flags & HIR_LF_VAR) != 0) return false;
-        if (sr >= hfn->nparams && (hl->non_owning_local == NULL || hl->non_owning_local[sr] == 0)) {
+        const bool sr_non_owning = hl->non_owning_local != NULL && hl->non_owning_local[sr] != 0;
+        if ((hl->borrowed_local[sr] != 1 && !sr_non_owning) || (hfn->locals.ptr[sr].flags & HIR_LF_VAR) != 0) {
+          return false;
+        }
+        if (sr >= hfn->nparams && !sr_non_owning) {
           for (size_t s3 = s2 + 1; s3 < bb2->stmts.len; s3++) {
             const HirStmt st3 = bb2->stmts.ptr[s3];
             if (st3.kind == HS_STORAGE_DEAD && st3.local == droot) break;
