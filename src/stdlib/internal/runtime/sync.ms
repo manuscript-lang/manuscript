@@ -39,15 +39,14 @@ fn Locked[T].unlock() Void {
 	msrt_mutex_unlock(self.lock)
 }
 
-// Runs `body` while holding the mutex, releasing it before returning.
+// Runs `body` while holding the mutex, releasing it before returning or unwinding.
 // ms: effect ffi
 fn Locked[T].with[R](body fn(var &T) R) R {
 	msrt_mutex_lock(self.lock)
 
+	_guard := MutexGuard(lock: self.lock)
 	var value = ptr_ref[T](self.cell)
-	res := body(value)
-	msrt_mutex_unlock(self.lock)
-	return res
+	return body(value)
 }
 
 // Drops the inner `T` and frees both the heap cell and the OS mutex.
@@ -55,4 +54,13 @@ fn Locked[T].with[R](body fn(var &T) R) R {
 fn Locked[T].free() Void {
 	ptr_free[T](self.cell)
 	msrt_mutex_free(self.lock)
+}
+
+type MutexGuard {
+	lock Ptr[MsMutex]
+}
+
+// ms: effect ffi
+fn move MutexGuard.drop() Void {
+	msrt_mutex_unlock(self.lock)
 }

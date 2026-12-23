@@ -255,16 +255,16 @@ fn validate_headers(hold fields &HttpHeaders, ex &ServeEx) Void! {
 	if chk == 2 { return error(limit_exceeded()) }
 }
 
-fn exchange_writable(ex &ServeEx) Bool {
-	return not (ex.response_closed or ex.headers_sent or ex.upgraded)
+fn check_headers_writable(ex &ServeEx) Void! {
+	if ex.response_closed or ex.upgraded { return error(resource_closed()) }
+	if ex.headers_sent { return error(invalid_input()) }
 }
 
 export fn serve_exchange_send_headers(addr, status Int, fields &HttpHeaders) Void! {
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
 	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
-	if not exchange_writable(ex) { return error(resource_closed()) }
-
+	check_headers_writable(ex)?
 	validate_headers(fields, ex)?
 	ex.status = status
 	ex.headers_sent = true
@@ -341,8 +341,7 @@ export fn serve_exchange_send(
 	if status < 200 or status > 599 { return error(invalid_input()) }
 
 	var ex = ptr_ref[ServeEx](ex_slot_from_addr(addr))
-	if not exchange_writable(ex) { return error(resource_closed()) }
-
+	check_headers_writable(ex)?
 	validate_headers(fields, ex)?
 	if note_oversized(ex, body.length()) {
 		return error(Error("response too large", kind: "EOVERFLOW"))

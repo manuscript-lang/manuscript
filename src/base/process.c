@@ -164,7 +164,11 @@ static bool executable_in(MsSpan directory, MsSpan name, MsStrBuild *path) {
   ms_strbuild_append_byte(&candidate, '/');
   ms_strbuild_append(&candidate, name);
 #ifdef _WIN32
-  ms_strbuild_append_text(&candidate, ".exe");
+  const bool has_exe = name.len >= 4 && name.ptr[name.len - 4] == '.' &&
+                       (name.ptr[name.len - 3] == 'e' || name.ptr[name.len - 3] == 'E') &&
+                       (name.ptr[name.len - 2] == 'x' || name.ptr[name.len - 2] == 'X') &&
+                       (name.ptr[name.len - 1] == 'e' || name.ptr[name.len - 1] == 'E');
+  if (!has_exe) ms_strbuild_append_text(&candidate, ".exe");
 #endif
   MsOsText text = ms_os_text_new(ms_strbuild_span(&candidate));
   uv_fs_t request;

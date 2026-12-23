@@ -95,7 +95,12 @@ static bool start_worker(Supervisor *s) {
   if (uv_exepath(exe, &size) != 0) return false;
   uv_file to_child[2], from_child[2];
   if (uv_pipe(to_child, 0, 0) != 0) return false;
-  if (uv_pipe(from_child, 0, 0) != 0) return false;
+  if (uv_pipe(from_child, 0, 0) != 0) {
+    uv_fs_t close_req;
+    (void)uv_fs_close(NULL, &close_req, to_child[0], NULL);
+    (void)uv_fs_close(NULL, &close_req, to_child[1], NULL);
+    return false;
+  }
   char *args[] = {exe, (char *)"lsp", NULL};
   char **env = worker_environment();
   uv_stdio_container_t stdio[3];
@@ -115,6 +120,8 @@ static bool start_worker(Supervisor *s) {
   (void)uv_fs_close(NULL, &request, to_child[0], NULL);
   (void)uv_fs_close(NULL, &request, from_child[1], NULL);
   if (started != 0) {
+    uv_close((uv_handle_t *)&worker->process, NULL);
+    (void)uv_run(uv_default_loop(), UV_RUN_NOWAIT);
     ms_free(worker);
     (void)uv_fs_close(NULL, &request, to_child[1], NULL);
     (void)uv_fs_close(NULL, &request, from_child[0], NULL);
@@ -125,7 +132,11 @@ static bool start_worker(Supervisor *s) {
   s->from_worker = fdopen(from_child[0], "rb");
   s->generation++;
   if (s->log) (void)fprintf(stderr, "ms-lsp: worker %d started\n", worker->process.pid);
-  if (s->to_worker == NULL || s->from_worker == NULL) return false;
+  if (s->to_worker == NULL || s->from_worker == NULL) {
+    if (s->to_worker == NULL) (void)uv_fs_close(NULL, &request, to_child[1], NULL);
+    if (s->from_worker == NULL) (void)uv_fs_close(NULL, &request, from_child[0], NULL);
+    return false;
+  }
   s->worker_reader = lsp_input_attach_handle(s->events, s->from_worker, s->generation, false);
   return s->worker_reader != NULL;
 }

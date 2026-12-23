@@ -72,7 +72,7 @@ static void result_type(MsStrBuild *out, EmitCx *cx, const MirExtern *def, const
   ms_strbuild_append_text(out, ret->pass == MIR_CPASS_SRET || leaves.len == 0 ? "void" : emit_leaf_kind(leaves.ptr[0])->mem);
 }
 
-static void emit_c_param_types(EmitCx *cx, const MirExtern *def, const MirCSig *sig, uint32_t limit, MsStrBuild *params) {
+static void emit_c_param_types(EmitCx *cx, const MirExtern *def, const MirCSig *sig, uint32_t limit, bool include_mem, MsStrBuild *params) {
   bool first = true;
   if (sig->ret.pass == MIR_CPASS_SRET) {
     ms_strbuild_printf(params, "ptr sret([%u x i8]) align %u", sig->ret.size, sig->ret.align > 8 ? sig->ret.align : 8);
@@ -85,6 +85,7 @@ static void emit_c_param_types(EmitCx *cx, const MirExtern *def, const MirCSig *
   for (uint32_t at = 0; at < operands; at++) {
     const uint32_t p = order[at];
     if (p == MIR_C_FILLERS) {
+      if (!include_mem) break;
       if (any_mem) { fillers(params, sig, false); first = ms_strbuild_length(params) == 0; }
     } else if (sig->params[p].pass == MIR_CPASS_PARTS) {
       for (uint32_t part = 0; part < sig->params[p].nparts; part++, first = false)
@@ -110,7 +111,7 @@ bool emit_c_declare(EmitCx *cx, const MirExtern *def) {
   MirCSig sig;
   if (!mir_c_sig(cx->layouts, def, &sig)) return false;
   MsStrBuild params = ms_strbuild_new();
-  emit_c_param_types(cx, def, &sig, def->variadic ? def->nfixed : def->nparams, &params);
+  emit_c_param_types(cx, def, &sig, def->variadic ? def->nfixed : def->nparams, true, &params);
   ms_strbuild_append_text(cx->out, "declare ");
   result_type(cx->out, cx, def, &sig.ret);
   ms_strbuild_append_byte(cx->out, ' ');
@@ -206,6 +207,12 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
   MirCSig sig;
   *done = mir_c_sig(cx->layouts, def, &sig);
   if (!*done) return true;
+  const bool stack_varargs = def->variadic && mir_c_vararg_stack_only(mir_c_abi_host());
+  if (stack_varargs) {
+    mir_c_sig_free(&sig);
+    *done = mir_c_sig_placed(cx->layouts, def, &sig);
+    if (!*done) return true;
+  }
   if (!mir_c_plain_ok(cx->layouts, def, &sig)) {
     cx->why = "C function with a struct and a parameter or result that is not a C value";
     mir_c_sig_free(&sig);
@@ -252,7 +259,7 @@ static bool emit_c_call(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_
   ms_strbuild_append_byte(cx->out, ' ');
   if (def->variadic) {
     MsStrBuild fixed = ms_strbuild_new();
-    emit_c_param_types(cx, def, &sig, sig.any_memory ? inst->nargs : def->nfixed, &fixed);
+    emit_c_param_types(cx, def, &sig, def->nfixed, stack_varargs, &fixed);
     ms_strbuild_printf(cx->out, "(%.*s) ", (int)ms_strbuild_length(&fixed), (const char *)ms_strbuild_span(&fixed).ptr);
     ms_strbuild_free(&fixed);
   }

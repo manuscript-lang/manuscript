@@ -197,7 +197,7 @@ fn screen_extended(pat &Bytes, start UInt) ScreenRes {
 
 	var k UInt = start + 3
 	while k < pat.length() and pat.get(k) != b')' { k += 1 }
-	return clean(k)
+	return clean(if k < pat.length() { k + 1 } else { k })
 }
 
 fn screen_group(pat &Bytes, start UInt) ScreenRes {
@@ -227,26 +227,103 @@ fn screen_escape(pat &Bytes, i UInt) ScreenRes {
 	return clean(i + 2)
 }
 
-fn screen_item(pat &Bytes, i UInt, b UInt8) ScreenRes {
+type FlagScan {
+	matched, scoped, x_set, x_val Bool
+	next UInt
+}
+
+fn scan_group_flags(pat &Bytes, open UInt) FlagScan {
+	if byte_at(pat, open + 1) != 63 {
+		return FlagScan(false, false, false, false, open + 1)
+	}
+
+	n := pat.length()
+	var j UInt = open + 2
+	var negated = false
+	var x_set = false
+	var x_val = false
+
+	if byte_at(pat, j) == 94 {
+		x_set = true
+		x_val = false
+		j += 1
+	}
+
+	while j < n {
+		c := pat.get(j)
+		if c == b')' or c == b':' {
+			return FlagScan(true, c == b':', x_set, x_val, j + 1)
+		}
+
+		if c == b'-' {
+			negated = true
+		} else if is_flag_byte(c) {
+			if c == b'x' {
+				x_set = true
+				x_val = not negated
+			}
+		} else {
+			return FlagScan(false, false, false, false, open + 1)
+		}
+
+		j += 1
+	}
+
+	return FlagScan(false, false, false, false, open + 1)
+}
+
+fn skip_x_comment(pat &Bytes, from UInt) UInt {
+	n := pat.length()
+	var i UInt = from
+	while i < n and pat.get(i) != b'\n' { i += 1 }
+	return i
+}
+
+fn screen_open(
+	pat &Bytes, i UInt, var x_mode &Bool, var x_stack &List[Bool]
+) ScreenRes {
+	res := screen_group(pat, i)
+	if res.why != "" { return res }
+	if byte_at(pat, i + 1) == 63 and byte_at(pat, i + 2) == 35 { return res }
+
+	fs := scan_group_flags(pat, i)
+
+	if fs.matched and not fs.scoped {
+		if fs.x_set { x_mode = fs.x_val }
+		return clean(fs.next)
+	}
+
+	x_stack.append(x_mode)
+	if fs.matched and fs.x_set { x_mode = fs.x_val }
+	return clean(if fs.matched { fs.next } else { res.next })
+}
+
+fn screen_step(
+	pat &Bytes, i UInt, var x_mode &Bool, var x_stack &List[Bool]
+) ScreenRes {
+	b := pat.get(i)
+	if x_mode and b == b'#' { return clean(skip_x_comment(pat, i + 1)) }
+
+	if b == b')' {
+		if not x_stack.is_empty() { x_mode = x_stack.pop() or false }
+		return clean(i + 1)
+	}
+
 	if b == b'\\' { return screen_escape(pat, i) }
 	if b == b'[' { return screen_class(pat, i) }
+	if b == b'(' { return screen_open(pat, i, x_mode, x_stack) }
 
-	return screen_group(pat, i)
+	return clean(i + 1)
 }
 
 fn screen_pattern(pat &Bytes) ScreenRes {
 	n := pat.length()
 	var i UInt = 0
+	var x_mode = false
+	var x_stack List[Bool] = []
 
 	while i < n {
-		b := pat.get(i)
-
-		if b != b'\\' and b != b'[' and b != b'(' {
-			i += 1
-			continue
-		}
-
-		res := screen_item(pat, i, b)
+		res := screen_step(pat, i, x_mode, x_stack)
 		if res.why != "" { return res }
 
 		i = res.next

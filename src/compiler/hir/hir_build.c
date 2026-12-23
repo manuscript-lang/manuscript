@@ -779,7 +779,7 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
       const HirLocal keep = cond < b->fn->places.len ? b->fn->places.ptr[cond].root : HIR_NO_LOCAL;
       hb_kill_temps_except(b, t0, keep, stmt->pos, stmt->id);
     }
-    if (pat != NULL) hb_promote_temps(b, t0, false);
+    if (pat != NULL) hb_promote_temps(b, t0, true);
     const HirBlock then_bb = hb_new_block(b);
     const HirBlock else_bb = stmt->u.branch.else_body.len > 0 ? hb_new_block(b) : HIR_NO_BLOCK;
     const HirBlock join_bb = hb_new_block(b);
@@ -842,8 +842,7 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     const MsTy ety = ms_facts_type(b->facts, stmt->id);
     bool is_range = false, is_seq = false;
     hir_for_iter_classify(b->prog, b->facts, iter_expr, ety, &is_range, &is_seq);
-    const uint8_t str_iter =
-        is_seq ? hir_str_iter_match(b->prog, b->facts, b->hir, b->fn, iter_expr, stmt->u.each.body, ety, &str_text, &str_sep) : 0;
+    const uint8_t str_iter = is_seq ? hir_str_iter_match(b->prog, b->facts, b->hir, b->fn, iter_expr, stmt->u.each.body, ety, &str_text, &str_sep) : 0;
     if (str_iter != 0) is_seq = false;
     const uint32_t t0 = (uint32_t)b->live_temps.len;
     hb_scope_push(b);
@@ -898,7 +897,9 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
     const HirPlaceId iter = hb_place_of_expr(b, str_iter != 0 ? str_text : iter_expr);
     const HirPlaceId sep_p = str_iter == 1 ? hb_place_of_expr(b, str_sep) : HIR_NO_PLACE;
     hb_promote_temps(b, t0, true);
-    const bool move_res_iter = str_iter == 0 && ms_facts_use(b->facts, iter_expr->id) == MS_USE_MOVE && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety);
+    const MsTy iter_ty = ms_facts_type(b->facts, iter_expr->id);
+    const bool move_res_iter = str_iter == 0 && iter_ty != MS_TY_NONE && ms_ty_is(&b->prog->types, iter_ty, MS_BUILTIN_List) &&
+                               ms_facts_use(b->facts, iter_expr->id) == MS_USE_MOVE && ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, ety);
     HirOperand iop = hb_op(iter, str_iter != 0 ? str_text->id : iter_expr->id);
     if (move_res_iter) iop.mode = HIR_MOVE;
     MsTy cur_ty = MS_TY_NONE, stream_res = MS_TY_NONE;

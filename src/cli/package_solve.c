@@ -163,8 +163,11 @@ static const Download *ensure_download(Solver *s, MsSpan url, MsSpan reference, 
   if (hit != NULL) return hit;
   Download entry = {.url = url, .reference = reference};
   if (!s->request->remote->fetch(s->request->remote->self, s->arena, url, reference, locked, nested, &entry.fetched,
-                                 s->error) ||
-      !ms_package_check_version(s->arena, url, reference, entry.fetched.manifest, s->error)) {
+                                 s->error)) {
+    return NULL;
+  }
+  if (!ms_package_check_version(s->arena, url, reference, entry.fetched.manifest, s->error)) {
+    ms_manifest_free(entry.fetched.manifest);
     return NULL;
   }
   download_list_push(&s->downloads, entry);
@@ -453,6 +456,12 @@ bool ms_resolve(MsArena *arena, const MsResolveRequest *request, MsResolved *out
                              (unsigned)kMaxRounds,
                              solver.chosen.len > 0 ? solver.chosen.ptr[0].group.repo : ms_span_of_text("a repository"));
 done:
+  for (size_t i = 0; i < solver.downloads.len; i++) {
+    MsManifest *m = solver.downloads.ptr[i].fetched.manifest;
+    bool kept = false;
+    for (size_t j = 0; ok && !kept && j < out->ncopies; j++) kept = out->copies[j].manifest == m;
+    if (!kept) ms_manifest_free(m);
+  }
   ask_list_free(&solver.asks);
   choice_list_free(&solver.chosen);
   download_list_free(&solver.downloads);

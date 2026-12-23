@@ -191,6 +191,18 @@ MirValue hl_emit_clone(HirLowerCtx *hl, MirValue v, MirTy ty) {
   return hl_emit_clone_dropping(hl, v, ty, NULL, NULL, 0);
 }
 
+void hl_emit_unwind_check_slot(HirLowerCtx *hl, MirValue slot, MirTy ty) {
+  if (hl->is_drop && !hl->stub->closer) return;
+  if (hl->cx->unwinding == MIR_NONE) {
+    hl->cx->unwinding = mir_extern_get(hl->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+  }
+  const MirValue unw = mir_b_call_rt(hl->b, hl->cx->unwinding, NULL, 0);
+  const MirBlock ok_bb = lower_branch_fail(hl->b, unw, true, true);
+  if (mir_needs_drop(hl->cx->module, ty)) mir_b_drop(hl->b, mir_b_take(hl->b, slot, ty));
+  hl_emit_unwind_exit(hl);
+  mir_b_switch_to(hl->b, ok_bb);
+}
+
 MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
   HirProgram *hir = ms_hir_attach(hl->cx->program);
   const HirFunc *child = &hir->funcs.ptr[child_id];

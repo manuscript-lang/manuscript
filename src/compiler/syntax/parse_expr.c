@@ -104,8 +104,12 @@ MS_NODISCARD static bool if_expression(Parser *p, MsToken t, MsExpr **out) {
   if (parse_kind(p) != MS_T_Else)
     return parse_fail(p, parse_peek(p), ms_span_of_text("an if expression needs an else branch; write 'if c { a } else { b }', or use an if statement when no value is needed"));
   MsToken else_token = parse_next(p);
-  if (parse_kind(p) == MS_T_If) { if (!if_expression(p, parse_next(p), &els)) return false; }
-  else if (!if_branch(p, &els)) return false;
+  if (parse_kind(p) == MS_T_If) {
+    if (!parse_enter(p)) return false;
+    const bool ok = if_expression(p, parse_next(p), &els);
+    p->depth--;
+    if (!ok) return false;
+  } else if (!if_branch(p, &els)) return false;
   MsArm **arms = MS_ARENA_NEW_ARRAY(p->arena, MsArm *, 2);
   for (int k = 0; k < 2; k++) {
     MsPos pos = k == 0 ? t.pos : else_token.pos;
@@ -728,8 +732,11 @@ MS_NODISCARD static bool if_statement(Parser *p, MsToken t, MsStmt *st, MsStmt *
   parse_newlines(p);
   if (parse_take(p, MS_T_Else)) {
     if (parse_kind(p) == MS_T_If) {
+      if (!parse_enter(p)) return false;
       else_body.ptr = MS_ARENA_NEW_ARRAY(p->arena, MsStmt *, 1);
-      if (!parse_statement(p, false, &else_body.ptr[0])) return false;
+      const bool ok = parse_statement(p, false, &else_body.ptr[0]);
+      p->depth--;
+      if (!ok) return false;
       else_body.len = 1;
     } else if (!parse_suite(p, &else_body)) return false;
   }

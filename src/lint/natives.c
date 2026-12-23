@@ -205,5 +205,6 @@ void lint_natives_check(Lint *lint, const char *path) {
                    name);
     lint_report(lint, path, at, "native-entry", message);
   }
+  (void)fclose(file);
   free(seen);
 }

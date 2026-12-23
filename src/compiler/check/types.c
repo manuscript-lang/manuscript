@@ -435,7 +435,8 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   const MsDef *def = ms_check_def_of(program, ty);
   if (ms_ty_kind(types, ty) == MS_TY_NATIVE) return native_is_data(program, ty) ? false : blocked(MS_DATA_HANDLE, ty, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue)) return false;
-  if (!ms_check_closeable(program, ty) && has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
+  if (!ms_check_closeable(program, ty) && !ms_check_holds_resource(program, ty) && !ms_check_look_record(program, ty) &&
+      has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
   if (ms_check_def_opaque(program, def)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   if (ms_check_closeable(program, ty)) return blocked(MS_DATA_RESOURCE, ty, reason, part);
   if (ms_check_look_record(program, ty)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
@@ -567,7 +568,7 @@ static bool compute(MsCheckProgram *program, MsTy ty, MsProperty prop) {
     }
     return false;
   }
-  if (ms_check_decided_by_method(program, ty, prop)) return prop != MS_PROPERTY_HASHABLE || (!ms_check_holds_resource(program, ty) && property_in(program, ty, MS_PROPERTY_EQUAL));
+  if (ms_check_decided_by_method(program, ty, prop)) return prop != MS_PROPERTY_HASHABLE || (!ms_check_holds_resource(program, ty) && property_in(program, ty, MS_PROPERTY_EQUAL) && property_in(program, ty, MS_PROPERTY_CLONABLE));
   if (prop == MS_PROPERTY_HASHABLE && ms_check_decided_by_method(program, ty, MS_PROPERTY_EQUAL)) return false;
   switch (ms_ty_kind(types, ty)) {
   case MS_TY_FUNCTION: case MS_TY_CONTRACT: return false;
@@ -580,7 +581,7 @@ static bool compute(MsCheckProgram *program, MsTy ty, MsProperty prop) {
   if (b == MS_BUILTIN_Simd) return prop == MS_PROPERTY_CLONABLE || prop == MS_PROPERTY_DATA;
   if (b == MS_BUILTIN_List || b == MS_BUILTIN_Map || b == MS_BUILTIN_Set || b == MS_BUILTIN_Shared) return prop != MS_PROPERTY_HASHABLE && args_have(program, ty, prop);
   if (b == MS_BUILTIN_BigInt || b == MS_BUILTIN_Regex || b == MS_BUILTIN_Timestamp) return prop == MS_PROPERTY_EQUAL && b != MS_BUILTIN_Regex;
-  return ms_ty_kind(types, ty) != MS_TY_NATIVE && ms_check_def_of(program, ty) != NULL && parts_have(program, ty, prop);
+  return ms_ty_kind(types, ty) != MS_TY_NATIVE && ms_check_def_of(program, ty) != NULL && parts_have(program, ty, prop) && (prop != MS_PROPERTY_HASHABLE || property_in(program, ty, MS_PROPERTY_CLONABLE));
 }
 
 static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property) {
@@ -592,7 +593,8 @@ static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property) {
     const bool held = !ms_check_data_blocker(program, ty, &path, &reason, &part);
     ms_strbuild_free(&path); return held;
   }
-  if ((property == MS_PROPERTY_HASHABLE || property == MS_PROPERTY_CLONABLE) && ms_check_holds_resource(program, ty)) return false;
+  if ((property == MS_PROPERTY_HASHABLE || property == MS_PROPERTY_CLONABLE) &&
+      (ms_check_holds_resource(program, ty) || ms_check_look_record(program, ty))) return false;
   MsPropertyMemo *memo = &program->properties;
   const uint64_t key = (uint64_t)ty << 2 | (uint64_t)property;
   const MsHeld *known = ms_property_answers_get(&memo->done, key);

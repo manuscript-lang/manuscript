@@ -241,9 +241,9 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *
       __builtin_memcpy(&imm.i, &fval, sizeof fval);
       return mir_b_emit0(hl->b, MOP_Const, imm, dst_ty);
     }
-    if (hl_ty_is_int_or_bool(hl->cx->module, dst_ty) && dst_ty != MIR_BOOL) {
+    if (dst_ty == MIR_INT) {
       if (!lower_const_number(hl->cx, expr_mod, e, MIR_INT, &bits)) return MIR_NONE;
-      return dst_ty == MIR_INT ? mir_b_iconst(hl->b, (int64_t)bits) : mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)bits), dst_ty);
+      return mir_b_iconst(hl->b, (int64_t)bits);
     }
     return MIR_NONE;
   }

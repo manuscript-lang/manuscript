@@ -196,6 +196,8 @@ static bool install_manifest(Install *in, MsSpan manifest, const SpanList *updat
     in->opened = ok;
   }
   if (ok) {
+    for (size_t i = 0; i < in->resolved.ncopies; i++) ms_manifest_free(in->resolved.copies[i].manifest);
+    in->resolved = (MsResolved){0};
     const MsResolveRequest request = {.roots = roots.ptr, .nroots = roots.len, .old = old.ptr, .nold = old.len,
                                       .update = update->ptr, .nupdate = update->len,
                                       .remote = &in->remote.remote};
@@ -214,6 +216,8 @@ static bool install_manifest(Install *in, MsSpan manifest, const SpanList *updat
 }
 
 static void finish_install(Install *in) {
+  for (size_t i = 0; i < in->resolved.ncopies; i++) ms_manifest_free(in->resolved.copies[i].manifest);
+  in->resolved = (MsResolved){0};
   if (in->opened) {
     ms_git_remote_close(&in->remote);
   }

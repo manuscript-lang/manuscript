@@ -1,6 +1,8 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	JsonValue from "@std/data/json.ms",
+
+	number_scan from "@std/internal/json/lex.ms",
 )
 
 // Template errors. Each message names the line, path, filter or partial but never
@@ -323,16 +325,8 @@ fn lex_string(raw &Bytes, start, line UInt) Lexed! {
 }
 
 fn valid_number(raw &Bytes, start, end UInt) Bool {
-	var dots UInt = 0
-
-	for i in start..end {
-		if raw[i] != b'.' { continue }
-
-		dots += 1
-		if dots > 1 or i + 1 >= end or not is_digit(raw[i + 1]) { return false }
-	}
-
-	return true
+	scan := number_scan(raw, end, start)
+	return scan.ok and scan.end == end
 }
 
 // A number or word token: its first byte, then every byte `kind` continues with.

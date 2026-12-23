@@ -192,7 +192,7 @@ bool ms_pool_admit(size_t bytes, bool *cancelled) {
     *cancelled = (got & MS_WAIT_CANCELLED) != 0;
     return false;
   }
-  return true;
+  return granted;
 }
 
 void ms_pool_release(void) {
@@ -354,7 +354,7 @@ static struct {
   MsServiceOp *close_op;
   int close_status;
   size_t closing;
-  bool running;
+  atomic_bool running;
 } stop_state;
 
 static int stop_request_of(int sig) {
@@ -369,7 +369,7 @@ static void on_stop_signal(uv_signal_t *h, int sig) {
   stop_state.on_stop(stop_request_of(sig));
 }
 void ms_io_stop_raise(int sig) {
-  if (stop_state.running) stop_state.on_stop(stop_request_of(sig));
+  if (atomic_load_explicit(&stop_state.running, memory_order_acquire)) stop_state.on_stop(stop_request_of(sig));
 }
 static void on_grace(uv_timer_t *h) {
   (void)h;
@@ -403,6 +403,7 @@ static void stop_start_op(MsServiceOp *op) {
   }
   const bool grace = ok && uv_timer_init(loop, &stop_state.grace) == 0;
   if (ok && grace) {
+    atomic_store_explicit(&stop_state.running, true, memory_order_release);
     ms_service_op_done(op, 0);
     return;
   }
@@ -422,10 +423,12 @@ typedef struct {
 } StopArmOp;
 static void stop_arm_op(MsServiceOp *base) {
   StopArmOp *a = (StopArmOp *)base;
-  if (stop_state.running) (void)uv_timer_start(&stop_state.grace, on_grace, (uint64_t)a->seconds * MS_PER_S, 0);
+  if (atomic_load_explicit(&stop_state.running, memory_order_acquire))
+    (void)uv_timer_start(&stop_state.grace, on_grace, (uint64_t)a->seconds * MS_PER_S, 0);
   ms_service_op_done(base, 0);
 }
 static void stop_end_op(MsServiceOp *op) {
+  atomic_store_explicit(&stop_state.running, false, memory_order_release);
   stop_state.closing = stop_state.signal_count + 1;
   stop_state.close_op = op;
   stop_state.close_status = 0;
@@ -445,11 +448,10 @@ static int svc_run_stack_op(void (*start)(MsServiceOp *)) {
 }
 
 bool ms_io_stop_start(MsStopFn on_stop, MsStopExpiredFn on_expired) {
-  if (stop_state.running) return false;
+  if (atomic_load_explicit(&stop_state.running, memory_order_acquire)) return false;
   stop_state.on_stop = on_stop;
   stop_state.on_expired = on_expired;
-  stop_state.running = svc_run_stack_op(stop_start_op) == 0;
-  return stop_state.running;
+  return svc_run_stack_op(stop_start_op) == 0;
 }
 void ms_io_stop_arm(uint32_t seconds) {
   StopArmOp *op = ms_service_op_new(sizeof *op, stop_arm_op);
@@ -457,8 +459,7 @@ void ms_io_stop_arm(uint32_t seconds) {
   ms_service_post(&op->op);
 }
 void ms_io_stop_end(void) {
-  if (!stop_state.running) return;
-  stop_state.running = false;
+  if (!atomic_load_explicit(&stop_state.running, memory_order_acquire)) return;
   (void)svc_run_stack_op(stop_end_op);
 }
 

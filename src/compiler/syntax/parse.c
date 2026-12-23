@@ -50,7 +50,7 @@ MsSpan parse_describe(Parser *p, MsToken t) { return describe_tok(p, t, true); }
 static MsSpan need_hint(Parser *p, MsTok k, MsToken found) {
   const MsTok fk = (MsTok)found.kind;
   if (k == MS_T_LBrace || k == MS_T_RBrace) k = k == MS_T_LBrace ? MS_T_BlockOpen : MS_T_BlockClose;
-  if (parse_previous(p).kind == MS_T_Question && fk != MS_T_Newline && fk != MS_T_Eof) return ms_span_of_text(TERNARY_HINT);
+  if (p->at > 0 && parse_previous(p).kind == MS_T_Question && fk != MS_T_Newline && fk != MS_T_Eof) return ms_span_of_text(TERNARY_HINT);
   if (k == MS_T_BlockOpen && fk == MS_T_Name && parse_text_is(p, found, "is")) return ms_span_of_text(IS_HINT);
   if (k == MS_T_Name) {
     const MsSpan ft = parse_text(p, found);

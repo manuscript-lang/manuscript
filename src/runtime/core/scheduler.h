@@ -138,7 +138,9 @@ typedef struct MsParkedDrop {
 
 typedef struct MsObjDropState {
   uint32_t depth;
-  MsObj *pending;
+  MsObj **pending;
+  size_t count;
+  size_t capacity;
 } MsObjDropState;
 
 typedef struct MsDropQueueState {

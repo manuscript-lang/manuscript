@@ -80,19 +80,15 @@ static MsSpan first_line(MsArena *arena, MsSpan doc, size_t limit) {
       return line;
     }
     const MsSpan head = sub(line, 0, ms_utf8_offset_of(line.ptr, line.len, limit - 1));
-    long cut = -1;
+    size_t cut_bytes = head.len;
     for (size_t i = head.len; i > 0; i--) {
       if (head.ptr[i - 1] == ' ') {
-        cut = (long)(i - 1);
+        if (ms_utf8_count(head.ptr, i - 1) >= limit / 2) cut_bytes = i - 1;
         break;
       }
     }
-    if (cut < (long)(limit / 2)) {
-      cut = (long)limit - 1;
-    }
-    size_t take = (size_t)cut < chars ? (size_t)cut : chars;
     MsStrBuild out = ms_strbuild_new();
-    ms_strbuild_append(&out, sub(line, 0, ms_utf8_offset_of(line.ptr, line.len, take)));
+    ms_strbuild_append(&out, sub(line, 0, cut_bytes));
     ms_strbuild_append_text(&out, "\xE2\x80\xA6");
     return ms_message_take_builder(arena, &out);
   }

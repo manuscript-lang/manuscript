@@ -496,7 +496,7 @@ MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy 
                                                                                         : entry;
     (void)mir_b_call2(hl->b, add_fn, slot, ev);
   }
-  hl_emit_unwind_check(hl);
+  hl_emit_unwind_check_slot(hl, slot, map_ty);
   const MirValue next = mir_b_binop(hl->b, MOP_IAdd, idx, mir_b_iconst(hl->b, 1));
   mir_b_br(hl->b, head, &next, 1);
   mir_b_seal_block(hl->b, head);

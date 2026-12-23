@@ -323,13 +323,15 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
   MsStrBuild *out = cx->out;
   bool exported = func->linkage == ML_EXPORT || cx->module->entry == index, first = true;
   const bool cold = !exported && func_always_faults(cx->module, func);
-  bool has_var = false, has_raw_ptr = false;
+  uint32_t var_ptrs = 0;
+  bool other_has_ptr = false;
   for (uint32_t p = 0; p < func->nparams; p++) {
-    if (func->params[p].ty != MIR_PTR) continue;
-    if (func->params[p].mode == MM_VAR) has_var = true;
-    else has_raw_ptr = true;
+    if (func->params[p].mode == MM_VAR && func->params[p].ty == MIR_PTR) { var_ptrs++; continue; }
+    if (emit_is_indirect(cx, func->params[p].ty)) { other_has_ptr = true; continue; }
+    const MsSpan pl = emit_leaves(cx, func->params[p].ty);
+    for (size_t l = 0; l < pl.len; l++) other_has_ptr |= pl.ptr[l] == MIR_LEAF_PTR;
   }
-  const bool var_noalias = has_var && !has_raw_ptr && func_has_loop(func);
+  const bool var_noalias = var_ptrs == 1 && !other_has_ptr && func_has_loop(func);
   MsSpan result = emit_leaves(cx, func->ret);
   const char *linkage = cx->avail ? (exported ? "available_externally " : "available_externally hidden ")
                                   : (exported ? "" : (define && !cx->multi ? "internal " : "hidden "));
