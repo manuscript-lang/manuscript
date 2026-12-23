@@ -42,5 +42,8 @@ export fn floor_div(a, b Int) Int {
 }
 
 export fn floor_mod(a, b Int) Int {
-	return a - floor_div(a, b) * b
+	r := a % b
+	if r != 0 and (a < 0) != (b < 0) { return r + b }
+
+	return r
 }

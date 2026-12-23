@@ -15,11 +15,12 @@ import (
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 	sys_wall_clock_now from "@std/internal/time/sys.ms",
 	LocalFields, date_from_days, days_from_civil, days_in_month, is_leap,
-	parse_duration_nanos, time_duration_abs, time_duration_add, time_duration_divide,
-	time_duration_multiply, time_duration_negate, time_duration_subtract,
-	time_from_local, time_instant_difference, time_instant_shift,
-	time_local_from_calendar, time_parse_timestamp, time_timestamp_calendar,
-	time_timestamp_format, time_timestamp_to_string from "@std/internal/time/time.ms",
+	normalize_timestamp, parse_duration_nanos, time_duration_abs, time_duration_add,
+	time_duration_divide, time_duration_multiply, time_duration_negate,
+	time_duration_subtract, time_from_local, time_instant_difference,
+	time_instant_shift, time_local_from_calendar, time_parse_timestamp,
+	time_timestamp_calendar, time_timestamp_format,
+	time_timestamp_to_string from "@std/internal/time/time.ms",
 	load, local_name from "@std/internal/time/zone.ms",
 )
 
@@ -365,8 +366,9 @@ fn hold Timestamp.clamp(hold low, high &Timestamp) &Timestamp {
 // unknown zone returns `EINVAL`.
 fn Timestamp.calendar(zone &String) Date! {
 	resolved := load(zone)?
-	at := resolved.at(self.seconds)
-	return ok(time_timestamp_calendar(self, at.offset, at.abbreviation))
+	norm := normalize_timestamp(self)
+	at := resolved.at(norm.seconds)
+	return ok(time_timestamp_calendar(norm, at.offset, at.abbreviation))
 }
 
 /*

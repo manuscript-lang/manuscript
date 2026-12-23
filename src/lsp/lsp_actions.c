@@ -278,10 +278,27 @@ static void import_end_lines(MsSpan source, const MsModule *module, size_t line_
     if (!found || start > source.len) continue;
     LspTokenList tokens = {0};
     lsp_scan_tokens(ms_span_of(source.ptr + start, end - start), &tokens);
+    size_t depth = 0;
+    bool grouped = false;
     for (size_t t = 0; t < tokens.len; t++) {
-      if (tokens.ptr[t].kind == LSP_TOKEN_STRING) {
-        ends->ptr[line] = lsp_position(source, start + tokens.ptr[t].end).line;
-        break;
+      const LspEditorToken *tok = &tokens.ptr[t];
+      if (tok->kind == LSP_TOKEN_CHAR && tok->end > tok->start) {
+        const uint8_t ch = source.ptr[start + tok->start];
+        if (ch == '(') depth++;
+        else if (ch == ')' && depth > 0) {
+          depth--;
+          if (depth == 0 && grouped) {
+            ends->ptr[line] = lsp_position(source, start + tok->end).line;
+            break;
+          }
+        }
+      } else if (tok->kind == LSP_TOKEN_STRING) {
+        if (depth > 0) {
+          grouped = true;
+        } else {
+          ends->ptr[line] = lsp_position(source, start + tok->end).line;
+          break;
+        }
       }
     }
     lsp_token_list_free(&tokens);

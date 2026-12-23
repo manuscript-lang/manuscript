@@ -102,6 +102,7 @@ fn bmp_supported(info &BmpInfo) Void! {
 // Reads the size and format fields of the info header.
 fn bmp_header(data &Bytes) BmpInfo! {
 	if data.length() < 26 { return error(bad("truncated BMP header")) }
+	if data[0] != b'B' or data[1] != b'M' { return error(bad("not a BMP")) }
 
 	header := data.uint32_le(14)?.to_uint64()
 	var sizes List[UInt] = [12, 40, 52, 56, 108, 124]

@@ -474,7 +474,7 @@ export fn time_parse_timestamp(text &String) Timestamp! {
 	return ok(Timestamp(seconds: unix, nanos: fraction.nanos))
 }
 
-fn normalize_timestamp(value &Timestamp) Timestamp {
+export fn normalize_timestamp(value &Timestamp) Timestamp {
 	if value.nanos >= 0 and value.nanos < NANOS_PER_SECOND {
 		return Timestamp(seconds: value.seconds, nanos: value.nanos)
 	}
