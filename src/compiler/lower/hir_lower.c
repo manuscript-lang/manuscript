@@ -458,11 +458,19 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       if (stub->closer && i == 0) {
         for (size_t bi = 0; bi < hfn->blocks.len && !self_field_moved; bi++) {
           const HirBlockData *bb = &hfn->blocks.ptr[bi];
-          for (uint32_t ai = 0; bb->term.kind == HT_CALL && ai < bb->term.nargs; ai++) {
-            const HirPlaceId pid = bb->term.args[ai].place;
+          for (size_t si = 0; si < bb->stmts.len && !self_field_moved; si++) {
+            const HirStmt s = bb->stmts.ptr[si];
+            if (s.kind != HS_ASSIGN || s.rvalue.a.mode != HIR_MOVE) continue;
+            const HirPlaceId pid = s.rvalue.a.place;
             if (pid < hfn->places.len && hfn->places.ptr[pid].root == 0 && hfn->places.ptr[pid].proj_len > 0) {
               self_field_moved = true;
-              break;
+            }
+          }
+          for (uint32_t ai = 0; bb->term.kind == HT_CALL && ai < bb->term.nargs && !self_field_moved; ai++) {
+            const HirPlaceId pid = bb->term.args[ai].place;
+            if (bb->term.args[ai].mode == HIR_MOVE && pid < hfn->places.len &&
+                hfn->places.ptr[pid].root == 0 && hfn->places.ptr[pid].proj_len > 0) {
+              self_field_moved = true;
             }
           }
         }
