@@ -353,3 +353,41 @@ bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled) {
   default: *handled = false; return true;
   }
 }
+
+static bool ty_contains_ptr_rec(const MirModule *m, MirTy ty, MirTy *seen, uint32_t nseen) {
+  if (ty == MIR_NONE || ty == MIR_VOID) return false;
+  const MirTyData *d = mir_ty_data(m, ty);
+  if (d == NULL) return false;
+  if (d->kind == MK_PTR || d->kind == MK_REF || d->kind == MK_FN || d->kind == MK_IFACE || d->kind == MK_OBJ) return true;
+  if (d->kind == MK_ARRAY) return ty_contains_ptr_rec(m, d->elem, seen, nseen);
+  if (d->kind != MK_TYPE && d->kind != MK_ALTERNATIVE) return false;
+  if (d->kind == MK_ALTERNATIVE && d->is_opt) return ty_contains_ptr_rec(m, d->elem, seen, nseen);
+  for (uint32_t i = 0; i < nseen; i++) if (seen[i] == ty) return false;
+  if (nseen >= 64) return true;
+  seen[nseen++] = ty;
+  if (d->kind == MK_TYPE) {
+    const MirTypeDef *td = &m->type_defs.ptr[d->id];
+    if (td->bytes) return false;
+    if (td->seq_elem1 != 0) return ty_contains_ptr_rec(m, td->seq_elem1 - 1, seen, nseen);
+    if (td->map_key1 != 0) {
+      return ty_contains_ptr_rec(m, td->map_key1 - 1, seen, nseen) ||
+             (td->map_val1 != 0 && ty_contains_ptr_rec(m, td->map_val1 - 1, seen, nseen));
+    }
+    for (uint32_t f = 0; f < td->nfields; f++) {
+      if (ty_contains_ptr_rec(m, td->fields[f].ty, seen, nseen)) return true;
+    }
+    return false;
+  }
+  const MirAltDef *ad = &m->alts.ptr[d->id];
+  for (uint32_t c = 0; c < ad->ncases; c++) {
+    for (uint32_t f = 0; f < ad->cases[c].nfields; f++) {
+      if (ty_contains_ptr_rec(m, ad->cases[c].fields[f].ty, seen, nseen)) return true;
+    }
+  }
+  return false;
+}
+
+bool emit_ty_contains_ptr(const MirModule *m, MirTy ty) {
+  MirTy seen[64];
+  return ty_contains_ptr_rec(m, ty, seen, 0);
+}

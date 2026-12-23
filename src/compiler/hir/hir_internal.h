@@ -123,4 +123,11 @@ static inline bool hir_local_is_captured(const HirFunc *fn, HirLocal loc) {
   return false;
 }
 
+void hir_check_fn_param_escape(MsCheckProgram *prog, const HirFunc *fn, HirLocal loc, MsPos pos, const char *how,
+                               const char *tail, bool *reported);
+void hir_report_imm_borrow_at(MsCheckProgram *prog, const HirFunc *fn, HirLocal imm, MsPos pos, bool fallback_anon);
+void hir_check_move_of_borrowed_op(MsCheckProgram *prog, const HirFunc *fn, const uint8_t *flags, uint8_t borrowed_bit,
+                                   HirOperand op, MsPos pos, bool *reported);
+bool hir_places_overlap(const MsCheckProgram *prog, const HirFunc *fn, HirPlaceId aid, HirPlaceId bid);
+
 #endif

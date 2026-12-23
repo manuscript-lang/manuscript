@@ -337,6 +337,17 @@ static inline bool hir_call_is_place(const MsCheckProgram *program, const MsFact
   return hir_call_place(program, facts, call) == HIR_PLACE_PART;
 }
 
+static inline uint32_t hir_call_param_index(const MsCall *call, HirOperand op, uint32_t fallback) {
+  if (call == NULL) return UINT32_MAX;
+  if (op.ast != 0) {
+    for (uint32_t ci = 0; ci < call->arg_count; ci++) {
+      if (call->args[ci].source == MS_ARG_WRITTEN && call->args[ci].node.node == op.ast) return ci;
+    }
+    return fallback < call->arg_count && call->args[fallback].node.node == 0 ? fallback : UINT32_MAX;
+  }
+  return fallback < call->arg_count ? fallback : UINT32_MAX;
+}
+
 void ms_hir_check(MsCheckProgram *program);
 bool hir_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node, const MsFunc *func, const MsTy *vars,
                         const MsTy *args, uint32_t count, MsPos *at, MsName *who);

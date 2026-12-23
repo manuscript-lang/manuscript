@@ -136,6 +136,7 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled);
+bool emit_ty_contains_ptr(const MirModule *m, MirTy ty);
 
 /* ---- emit_func.c / emit_debug.c ---- */
 uint32_t emit_block_target(const EmitCx *cx, uint32_t block);

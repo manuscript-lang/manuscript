@@ -73,7 +73,7 @@ static void check_line_has(const char *ir, const char *symbol, const char *needl
   failures++;
 }
 
-int main(void) {
+static void test_variadic_c_calls(void) {
   MirModule m;
   mir_module_init(&m);
 
@@ -136,5 +136,77 @@ int main(void) {
   ms_strbuild_free(&why);
   mir_data_free(&data);
   mir_module_free(&m);
+}
+
+static void add_loop_fn(MirModule *m, const char *name, MirTy second_ty) {
+  const MirParam ps[2] = {{MIR_PTR, (uint8_t)MM_VAR}, {second_ty, (uint8_t)MM_BORROW}};
+  MirBuilder b;
+  MirValue pv[2];
+  mir_b_init(&b, m, mir_name(m, ms_span_of_text(name)), ps, 2, MIR_INT);
+  mir_b_params(&b, pv, 2);
+  const MirBlock loop = mir_b_new_block(&b), done = mir_b_new_block(&b);
+  const MirValue iv = mir_b_add_block_param(&b, loop, MIR_INT, MM_BORROW);
+  const MirValue z = mir_b_iconst(&b, 0);
+  mir_b_br(&b, loop, &z, 1);
+  mir_b_switch_to(&b, loop);
+  const MirValue keep = mir_b_icmp(&b, MCC_LT, iv, mir_b_iconst(&b, 4));
+  mir_b_br_if(&b, keep, loop, &iv, 1, done, NULL, 0);
+  mir_b_switch_to(&b, done);
+  mir_b_ret(&b, mir_b_load(&b, pv[0], MIR_INT));
+  MirFunc fn = {0};
+  CHECK(mir_b_into_func(&b, &fn));
+  mir_func_list_push(&m->funcs, fn);
+}
+
+static void test_var_noalias_pointer_params(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const MirTy opt_ptr = mir_ty_opt(&m, MIR_PTR);
+  const MirTy wrap_fields[1] = {MIR_PTR};
+  const MirTy wrap_ptr = add_c_struct(&m, "PtrWrap", wrap_fields, 1, false);
+  add_loop_fn(&m, "loop_plain_int", MIR_INT);
+  add_loop_fn(&m, "loop_opt_ptr", opt_ptr);
+  add_loop_fn(&m, "loop_wrap_ptr", wrap_ptr);
+
+  MirData data;
+  mir_data_build(&m, NULL, &data);
+  MsStrBuild ir = ms_strbuild_new();
+  MsStrBuild why = ms_strbuild_new();
+  const EmitOptions opts = {0};
+  CHECK(emit_module(&m, &data, &opts, &ir, &why));
+  ms_strbuild_append_byte(&ir, '\0');
+  const char *text = (const char *)ms_strbuild_span(&ir).ptr;
+
+  const char *plain_line = strstr(text, "define internal i64 @\"loop_plain_int\"");
+  CHECK(plain_line != NULL);
+  if (plain_line != NULL) {
+    const char *nl = strchr(plain_line, '\n');
+    const char *na = strstr(plain_line, "ptr noalias nonnull");
+    CHECK(na != NULL && (nl == NULL || na < nl));
+  }
+  const char *opt_line = strstr(text, "define internal i64 @\"loop_opt_ptr\"");
+  CHECK(opt_line != NULL);
+  if (opt_line != NULL) {
+    const char *nl = strchr(opt_line, '\n');
+    const char *na = strstr(opt_line, "noalias");
+    CHECK(na == NULL || (nl != NULL && na > nl));
+  }
+  const char *wrap_line = strstr(text, "define internal i64 @\"loop_wrap_ptr\"");
+  CHECK(wrap_line != NULL);
+  if (wrap_line != NULL) {
+    const char *nl = strchr(wrap_line, '\n');
+    const char *na = strstr(wrap_line, "noalias");
+    CHECK(na == NULL || (nl != NULL && na > nl));
+  }
+
+  ms_strbuild_free(&ir);
+  ms_strbuild_free(&why);
+  mir_data_free(&data);
+  mir_module_free(&m);
+}
+
+int main(void) {
+  test_variadic_c_calls();
+  test_var_noalias_pointer_params();
   return failures == 0 ? 0 : 1;
 }

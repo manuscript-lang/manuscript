@@ -706,6 +706,13 @@ bool opt_bytetake(MirModule *m) {
             } else {
               ok = !later && use->res != MIR_NONE && mir_is_scalar(m, f->values.ptr[use->res]) &&
                    use->op != MOP_PtrOf && use->op != MOP_PtrField && use->op != MOP_PtrAdd;
+              if (ok && mir_op_is_call(use->op) && !(use->imm.tag == MI_EXT && m->externs.ptr[use->imm.a].fresh)) {
+                for (uint32_t a = 0; a < use->nargs && ok; a++) {
+                  const MirTy aty = f->values.ptr[use->args[a]];
+                  const MirTyKind ak = mir_ty_data(m, aty)->kind;
+                  if (aty == MIR_PTR || ak == MK_REF || ak == MK_FN || ak == MK_IFACE || !mir_is_plain_memory(m, aty, false)) ok = false;
+                }
+              }
             }
           }
           ok &= !opt_term_uses(&f->blocks.ptr[pb].term, v);
