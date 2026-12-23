@@ -259,5 +259,6 @@ bool promise_ended_without_value(uint8_t state);
 bool promise_run_own(MsPromise id);
 bool promise_run_taken(MsPromise id, MsObj *closure);
 void promise_drop_deferred_async(MsPromise id, MsObj *closure);
+MsGuardStatus promise_drop_closure(MsObj *closure, MsGuardStatus status, MsFaultText *message);
 
 #endif

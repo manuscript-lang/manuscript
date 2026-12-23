@@ -221,7 +221,7 @@ static inline void prm_publish_runner(MsPromiseCell *cell, uint32_t gen, MsTaskH
 
 static void prm_drop_obj(void *argument) { msrt_obj_drop((MsObj *)argument); }
 
-static MsGuardStatus prm_drop_closure(MsObj *closure, MsGuardStatus status, MsFaultText *message) {
+MsGuardStatus promise_drop_closure(MsObj *closure, MsGuardStatus status, MsFaultText *message) {
   if (closure == NULL) return status;
   MsFaultText drop_msg = {0};
   const MsGuardStatus dstatus = ms_guard_call(prm_drop_obj, closure, &drop_msg);
@@ -236,6 +236,14 @@ static MsGuardStatus prm_drop_closure(MsObj *closure, MsGuardStatus status, MsFa
   return status;
 }
 
+static void prm_release_result_cb(void *argument) { promise_release_result((MsPromiseCell *)argument); }
+
+static void prm_release_result_guarded(MsPromiseCell *cell) {
+  MsFaultText drop_msg = {0};
+  (void)ms_guard_call(prm_release_result_cb, cell, &drop_msg);
+  ms_fault_text_free(&drop_msg);
+}
+
 static void prm_work_ended(MsPromise id, MsGuardStatus status, MsFaultText message) {
   const ptrdiff_t found = promise_row_of(id);
   if (found < 0) {
@@ -247,7 +255,7 @@ static void prm_work_ended(MsPromise id, MsGuardStatus status, MsFaultText messa
   const uint32_t gen = promise_id_gen(id);
   MsObj *const closure = cell->closure;
   cell->closure = NULL;
-  status = prm_drop_closure(closure, status, &message);
+  status = promise_drop_closure(closure, status, &message);
   if (status == MS_GUARD_FAULT && !ms_string_is_empty(&cell->started))
     ms_fault_text_add_started(&message, ms_string_span(&cell->started));
   promise_release_started(cell);
@@ -266,13 +274,13 @@ static void prm_work_ended(MsPromise id, MsGuardStatus status, MsFaultText messa
     const bool error = (flags & FLAG_HELD_ERROR) != 0;
     uint16_t extra_clear = FLAG_HELD | FLAG_HELD_ERROR;
     if (error && interrupted) {
-      promise_release_result(cell);
+      prm_release_result_guarded(cell);
       extra_clear |= FLAG_HAS_RESULT;
     }
     prm_set_state(cell, gen, error ? (interrupted ? STATE_CANCELLED : STATE_ERROR) : STATE_OK, 0,
                   (uint16_t)(done_clear | extra_clear));
   } else if (meta_state(m) == STATE_PENDING) {
-    if ((flags & FLAG_HAS_RESULT) != 0) promise_release_result(cell);
+    if ((flags & FLAG_HAS_RESULT) != 0) prm_release_result_guarded(cell);
     uint8_t next_state = STATE_FAILED;
     if (status == MS_GUARD_FAULT) {
       cell->report = message;
@@ -319,7 +327,7 @@ static void prm_work_entry(void *argument) {
   PrmWork work = {.id = id, .closure = closure};
   MsGuardStatus status = ms_guard_call(prm_run_work, &work, &message);
   ms_shield_enter();
-  status = prm_drop_closure(closure, status, &message);
+  status = promise_drop_closure(closure, status, &message);
   prm_finish_report((size_t)row, status, &message);
   prm_work_ended(id, status, message);
   ms_shield_exit();
@@ -480,7 +488,7 @@ static inline MS_ALWAYS_INLINE ptrdiff_t prm_end_guarded_run(MsPromise id, MsGua
   const uint8_t st = meta_state(m);
   const uint16_t flags = meta_flags(m);
   if (status == MS_GUARD_FAULT && (st == STATE_PENDING || st == STATE_OK || st == STATE_ERROR)) {
-    if ((flags & FLAG_HAS_RESULT) != 0) promise_release_result(cell);
+    if ((flags & FLAG_HAS_RESULT) != 0) prm_release_result_guarded(cell);
     prm_finish_report((size_t)row, status, &message);
     cell->report = message;
     prm_set_state(cell, gen, STATE_FAILED, 0, (uint16_t)(FLAG_HELD | FLAG_HELD_ERROR | FLAG_HAS_RESULT));
@@ -510,6 +518,38 @@ static inline MS_ALWAYS_INLINE ptrdiff_t prm_end_guarded_run(MsPromise id, MsGua
   return row;
 }
 
+static bool prm_spawn_deferred(MsPromise id, size_t row, MsPromiseCell *cell, uint32_t gen) {
+  uint64_t cur = cell_meta(cell);
+  for (;;) {
+    if (meta_gen(cur) != gen || meta_state(cur) != STATE_PENDING || (meta_flags(cur) & FLAG_DEFERRED) == 0)
+      return false;
+    const uint64_t next = meta_pack(gen, STATE_PENDING, (uint16_t)((meta_flags(cur) & ~FLAG_DEFERRED) | FLAG_RUNNING));
+    if (atomic_compare_exchange_weak_explicit(&cell->meta, &cur, next, memory_order_acq_rel, memory_order_acquire))
+      break;
+  }
+  cell->creator = ms_task_current();
+  cell->started_at = ms_started_next();
+  prm_link_started(row);
+  void *const argument =
+      (void *)(uintptr_t)id;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
+  const MsTaskHandle task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0);
+  if (task != 0) {
+    prm_publish_runner(cell, gen, task);
+    return false;
+  }
+  MsObj *const closure = cell->closure;
+  cell->closure = NULL;
+  static const char prm_no_stacks_text[] = "cannot start the work: out of stacks";
+  MsFaultText message = {.bytes = ms_alloc(sizeof prm_no_stacks_text - 1), .length = sizeof prm_no_stacks_text - 1};
+  __builtin_memcpy(message.bytes, prm_no_stacks_text, sizeof prm_no_stacks_text - 1);
+  ms_shield_enter();
+  (void)promise_drop_closure(closure, MS_GUARD_FAULT, &message);
+  prm_finish_report(row, MS_GUARD_FAULT, &message);
+  prm_work_ended(id, MS_GUARD_FAULT, message);
+  ms_shield_exit();
+  return true;
+}
+
 static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_t deadline, bool guarded,
                                                 ptrdiff_t *after) {
   (void)guarded;
@@ -517,7 +557,11 @@ static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_
   const uint16_t flags = meta_flags(cell_meta_relaxed(cell));
   if ((flags & FLAG_DEFERRED) == 0) return false;
   const bool was_queued = (flags & FLAG_QUEUED) != 0;
-  if ((was_queued && deadline != NO_TIME) || (was_queued && ms_workers_stress())) return false;
+  const bool has_cancel = atomic_load_explicit(&cell->cancel, memory_order_acquire) != 0;
+  const int64_t lim = atomic_load_explicit(&cell->limit, memory_order_acquire);
+  if (was_queued && (deadline != NO_TIME || has_cancel || lim != NO_TIME || ms_workers_stress())) return false;
+  if (!was_queued && (deadline != NO_TIME || has_cancel || lim != NO_TIME))
+    return prm_spawn_deferred(id, row, cell, promise_id_gen(id));
   if (was_queued && !prm_claim_row(row, id)) return false;
   const uint32_t gen = promise_id_gen(id);
   uint64_t cur = cell_meta(cell);
@@ -531,7 +575,6 @@ static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_
   MsObj *const closure = cell->closure;
   cell->closure = NULL;
   int64_t until = deadline;
-  const int64_t lim = atomic_load_explicit(&cell->limit, memory_order_acquire);
   if (lim < until) until = lim;
   const int64_t inherited = ms_task_defer_deadline();
   const bool tighter = until < inherited;
@@ -540,7 +583,7 @@ static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_
   PrmWork work = {.id = id, .closure = closure};
   MsGuardStatus status = ms_guard_call(prm_run_work, &work, &message);
   ms_shield_enter();
-  status = prm_drop_closure(closure, status, &message);
+  status = promise_drop_closure(closure, status, &message);
   if (tighter) (void)ms_task_set_defer_deadline(inherited);
   *after = prm_end_guarded_run(id, status, message);
   ms_shield_exit();
@@ -587,18 +630,7 @@ bool promise_run_foreign_deferred(MsPromise id, MsPromiseCell *cell, uint64_t m)
   }
   MsObj *const closure = cell->closure;
   cell->closure = NULL;
-  prm_publish_runner(cell, gen, ms_task_current());
-  MsFaultText message = {0};
-  PrmWork work = {.id = id, .closure = closure};
-  MsGuardStatus status = ms_guard_call(prm_run_work, &work, &message);
-  ms_shield_enter();
-  status = prm_drop_closure(closure, status, &message);
-  atomic_store_explicit(&cell->runner_task, 0, memory_order_relaxed);
-  atomic_store_explicit(&cell->runner_iso, MS_NO_ISOLATE, memory_order_relaxed);
-  if (status == MS_GUARD_FAULT && ms_task_capture() != 0) ms_test_keep_fault(ms_task_capture(), &message);
-  prm_send_ended(id, status, message);
-  ms_shield_exit();
-  return true;
+  return !promise_run_taken(id, closure);
 }
 
 /* ---- stolen work & isolate mail ---- */
@@ -612,7 +644,7 @@ static void prm_taken_entry(void *argument) {
   MsFaultText message = {0};
   MsGuardStatus status = ms_guard_call(prm_run_work, work, &message);
   ms_shield_enter();
-  status = prm_drop_closure(work->closure, status, &message);
+  status = promise_drop_closure(work->closure, status, &message);
   ms_free(work);
   if (cell != NULL) {
     atomic_store_explicit(&cell->runner_task, 0, memory_order_relaxed);
@@ -630,7 +662,7 @@ bool promise_run_taken(MsPromise id, MsObj *closure) {
   static const char prm_no_stacks_text[] = "cannot start the work: out of stacks";
   MsFaultText message = {.bytes = ms_alloc(sizeof prm_no_stacks_text - 1), .length = sizeof prm_no_stacks_text - 1};
   __builtin_memcpy(message.bytes, prm_no_stacks_text, sizeof prm_no_stacks_text - 1);
-  (void)prm_drop_closure(closure, MS_GUARD_FAULT, &message);
+  (void)promise_drop_closure(closure, MS_GUARD_FAULT, &message);
   ms_free(work);
   prm_send_ended(id, MS_GUARD_FAULT, message);
   return false;
@@ -643,7 +675,7 @@ static void prm_drop_deferred_entry(void *argument) {
   ms_free(work);
   ms_shield_enter();
   MsFaultText drop_msg = {0};
-  (void)prm_drop_closure(closure, MS_GUARD_CANCELLED, &drop_msg);
+  (void)promise_drop_closure(closure, MS_GUARD_CANCELLED, &drop_msg);
   ms_fault_text_free(&drop_msg);
   prm_work_ended(id, MS_GUARD_CANCELLED, (MsFaultText){0});
   ms_shield_exit();
@@ -655,7 +687,7 @@ void promise_drop_deferred_async(MsPromise id, MsObj *closure) {
   if (ms_task_spawn(prm_drop_deferred_entry, work, MS_SPAWN_DETACHED, 0) != 0) return;
   ms_free(work);
   MsFaultText drop_msg = {0};
-  (void)prm_drop_closure(closure, MS_GUARD_CANCELLED, &drop_msg);
+  (void)promise_drop_closure(closure, MS_GUARD_CANCELLED, &drop_msg);
   ms_fault_text_free(&drop_msg);
   prm_work_ended(id, MS_GUARD_CANCELLED, (MsFaultText){0});
 }
