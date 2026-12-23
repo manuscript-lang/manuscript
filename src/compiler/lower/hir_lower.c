@@ -772,7 +772,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
           if (res_live[droot] != MIR_NONE) mir_b_store(&b, res_live[droot], mir_b_bconst(&b, false));
         } else if (s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0) {
           bool res_borrow = false;
-          if (rv.kind == HRV_USE && rv.a.place < hfn->places.len) {
+          if (rv.kind == HRV_USE && rv.a.mode != HIR_MOVE && rv.a.place < hfn->places.len) {
             const HirPlace sp = hfn->places.ptr[rv.a.place];
             if ((sp.proj_len == 0 && borrowed_local[sp.root] != 0) ||
                 (sp.proj_len > 0 && sp.root < np && stub->params[sp.root + poff].mode != MM_MOVE)) {
