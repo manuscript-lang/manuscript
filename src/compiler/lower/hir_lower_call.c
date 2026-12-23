@@ -546,9 +546,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
         }
         const bool ret_is_borrowed = fd->ret_borrowed;
         const bool is_view = ret_is_borrowed &&
-                             ((!any_hold_temp || dst_temp) || (!mir_needs_drop(hl->cx->module, fd->elem) && !dst_res));
-        if (!is_view && ret_is_borrowed && mir_needs_drop(hl->cx->module, fd->elem)) {
-          res = mir_b_clone(hl->b, res, fd->elem);
+                             ((!any_hold_temp || dst_temp) || (!mir_needs_clone(hl->cx->module, fd->elem) && !dst_res));
+        if (!is_view && ret_is_borrowed && mir_needs_clone(hl->cx->module, fd->elem)) {
+          res = hl_emit_clone(hl, res, fd->elem);
         }
         hl_store_call_result(hl, t, res, dst_ty, !is_view);
         if (is_view && droot != HIR_NO_LOCAL && hl->borrowed_local != NULL) {
@@ -770,9 +770,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     }
     bool is_view = ret_is_borrowed &&
                    ((!recv_moves && ((!recv_temp && !any_hold_temp) || dst_temp)) ||
-                    (!mir_needs_drop(hl->cx->module, cf->ret) && !dst_res));
+                    (!mir_needs_clone(hl->cx->module, cf->ret) && !dst_res));
     bool promoted_hold = false;
-    if (ret_is_borrowed && mir_needs_drop(hl->cx->module, cf->ret) && !lower_ty_is_view(hl->cx->module, cf->ret) &&
+    if (ret_is_borrowed && mir_needs_clone(hl->cx->module, cf->ret) && !lower_ty_is_view(hl->cx->module, cf->ret) &&
         hold_n == 1 && hold_k < total && mir_b_ty(hl->b, args[hold_k]) == cf->ret &&
         call->callee.kind == MS_REF_FUNCTION && call->callee.decl.module < hl->cx->program->modules.len) {
       const MsFunc *cfn = hir_find_func(hl->cx->program, &call->callee);
@@ -796,7 +796,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
             (hl->hfn->locals.ptr[hroot].flags & (HIR_LF_ALIAS | HIR_LF_PARAM)) == 0 &&
             (hl->borrowed_local == NULL || hl->borrowed_local[hroot] == 0)) {
           res = mir_b_move_out(hl->b, res, cf->ret);
-          mir_b_forget(hl->b, args[hold_k]);
+          if (mir_needs_drop(hl->cx->module, cf->ret)) mir_b_forget(hl->b, args[hold_k]);
           if (hl->borrowed_local != NULL) hl->borrowed_local[hroot] = 1;
           hl_clear_res_live(hl, hroot);
           is_view = false;

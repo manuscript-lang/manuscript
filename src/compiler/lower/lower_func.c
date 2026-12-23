@@ -248,7 +248,7 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
   ms_walk_block(&(const MsVisitor){.ctx = &cl, .stmt = note_body_closes}, target->func->body);
   const MsTy result = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), subst->vars, subst->args, subst->count);
   if (cl.found || !hir_result_is_borrowed(cx->program, target->module, target->node) ||
-      !(mir_needs_drop(cx->module, ret) || (result != MS_TY_NONE && ms_check_holds_resource(cx->program, result)))) return false;
+      !(mir_needs_clone(cx->module, ret) || (result != MS_TY_NONE && ms_check_holds_resource(cx->program, result)))) return false;
   for (uint32_t i = 0; i < count; i++) if (params[i].mode == MM_MOVE) return false;
   return returns_places(cx, target->module, target->func, ms_ty_result(&cx->program->types, target->ty), 0,
                         rd->is_opt && mir_ty_opt_boxed(cx->module, rd->elem));

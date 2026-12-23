@@ -372,7 +372,9 @@ MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool 
   if (!same_ok) {
     MirValue err = (ret_owned && !sa_view_err) ? mir_b_alt_take(b, rv, sd->id, 1, 0, ety)
                                                : mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
-    if ((!ret_owned || sa_view_err) && mir_needs_drop(hl->cx->module, ety)) err = mir_b_clone(b, err, ety);
+    if ((!ret_owned || sa_view_err) && mir_needs_clone(hl->cx->module, ety)) {
+      err = hl_emit_clone_dropping(hl, err, ety, &rv, NULL, rv_drops ? 1u : 0u);
+    }
     if (rv_drops) {
       if (sa_view_err) mir_b_drop(b, rv);
       else mir_b_alt_release(b, rv, sd->id, 1, 1u);
@@ -386,8 +388,8 @@ MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool 
     const bool sa_ok_bor = mir_owns(sa->borrowed, 0);
     MirValue v = (ret_owned && !sa_ok_bor) ? mir_b_alt_take(b, rv, sd->id, 0, 0, oty)
                                            : mir_b_alt_get(b, rv, sd->id, 0, 0, oty);
-    if ((!ret_owned || sa_ok_bor) && !mir_owns(da->borrowed, 0) && mir_needs_drop(hl->cx->module, oty)) {
-      v = mir_b_clone(b, v, oty);
+    if ((!ret_owned || sa_ok_bor) && !mir_owns(da->borrowed, 0) && mir_needs_clone(hl->cx->module, oty)) {
+      v = hl_emit_clone_dropping(hl, v, oty, &rv, NULL, rv_drops ? 1u : 0u);
     }
     if (rv_drops) mir_b_alt_release(b, rv, sd->id, 0, 1u);
     ok_res = mir_b_emit(b, MOP_AltNew, &v, 1, mir_imm_case(dd->id, 0), ret_ty);
@@ -399,8 +401,8 @@ MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool 
   const uint32_t err_case = !ret_owned && da->ncases == 3 && mir_owns(da->borrowed, 2) ? 2u : 1u;
   MirValue err = (ret_owned && !sa_view_err) ? mir_b_alt_take(b, rv, sd->id, 1, 0, ety)
                                              : mir_b_alt_get(b, rv, sd->id, 1, 0, ety);
-  if ((!ret_owned || sa_view_err) && !mir_owns(da->borrowed, err_case) && mir_needs_drop(hl->cx->module, ety)) {
-    err = mir_b_clone(b, err, ety);
+  if ((!ret_owned || sa_view_err) && !mir_owns(da->borrowed, err_case) && mir_needs_clone(hl->cx->module, ety)) {
+    err = hl_emit_clone_dropping(hl, err, ety, &rv, NULL, rv_drops ? 1u : 0u);
   }
   if (rv_drops) {
     if (sa_view_err) mir_b_drop(b, rv);

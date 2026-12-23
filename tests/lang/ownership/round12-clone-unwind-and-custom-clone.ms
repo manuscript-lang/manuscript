@@ -61,6 +61,11 @@ test "plain-field custom clone runs across generics, containers, closures, and a
 	m2 := m.clone()
 	expect_equal(m2["a"].n, 31)?
 
+	// Borrowed lookup on Map[Counter, Int] must not clone the key or slot
+	km := {Counter(n: 1): 100}
+	expect_equal(km[Counter(n: 1)], 100)?
+	expect_equal(km.get_or(Counter(n: 1), 0), 100)?
+
 	// Record and Option wrappers containing plain custom-clone type
 	w := CounterWrap(c: Counter(n: 40))
 	w2 := w.clone()

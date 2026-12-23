@@ -218,7 +218,7 @@ uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool 
   if (nparams > LOWER_MAX_ARGS) return (void)lower_fail(cx, "an interface operation takes too many arguments"), MIR_NONE;
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)nparams + 1);
   for (uint32_t i = 0; i < nparams; i++) mp[i] = (MirParam){params[i], (uint8_t)(i > 0 && mir_owns(sig->owned, i - 1) ? MM_MOVE : MM_BORROW)};
-  const bool ret_borrowed = mir_needs_drop(cx->module, ret);
+  const bool ret_borrowed = mir_needs_clone(cx->module, ret);
   MirBuilder b;
   mir_b_init(&b, cx->module, name, mp, nparams, ret);
   b.func.ret_borrowed = ret_borrowed;
@@ -567,7 +567,7 @@ static uint32_t forwarding_closure(Lower *cx, MirTy fn_ty, uint32_t callee) {
   test_closure_begin(cx, &b, MIR_NONE, fn_ty, &slot, values, nparams);
   const MirFunc reserved = cx->module->funcs.ptr[slot], target = cx->module->funcs.ptr[callee];
   const MirValue res = mir_b_call(&b, callee, values + 1, nparams - 1);
-  if (res != MIR_NONE && target.ret_borrowed && !reserved.ret_borrowed && mir_needs_drop(cx->module, reserved.ret)) {
+  if (res != MIR_NONE && target.ret_borrowed && !reserved.ret_borrowed && mir_needs_clone(cx->module, reserved.ret)) {
     lower_b_discard(&b);
     return lower_fail_val(cx, "a function value returns what its function borrows: the result type must say so, or the function must return an owner");
   }
