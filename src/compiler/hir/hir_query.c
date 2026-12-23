@@ -952,3 +952,24 @@ bool hir_place_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc) {
   if (pid == HIR_NO_PLACE || pid >= fn->places.len) return false;
   return fn->places.ptr[pid].root == loc || hir_place_index_uses_local(fn, pid, loc);
 }
+
+static bool hir_place_has_proj(const HirFunc *fn, HirPlaceId pid) {
+  return pid != HIR_NO_PLACE && pid < fn->places.len && fn->places.ptr[pid].proj_len > 0;
+}
+
+bool hir_stmt_may_unwind(const HirFunc *fn, const HirStmt *s) {
+  if (s->kind == HS_DROP) return true;
+  if (s->kind != HS_ASSIGN) return false;
+  switch ((HirRvalueKind)s->rvalue.kind) {
+  case HRV_BINARY: case HRV_UNARY: case HRV_MAKE_TEXT: case HRV_CONVERT:
+  case HRV_MAKE_MAP: case HRV_REF: case HRV_PROBE: case HRV_ITER_INIT: case HRV_ITER_NEXT:
+    return true;
+  default: break;
+  }
+  if (hir_place_has_proj(fn, s->dst) || hir_place_has_proj(fn, s->rvalue.a.place) ||
+      hir_place_has_proj(fn, s->rvalue.b.place)) return true;
+  for (uint32_t i = 0; i < s->rvalue.nargs; i++) {
+    if (hir_place_has_proj(fn, s->rvalue.args[i].place)) return true;
+  }
+  return false;
+}

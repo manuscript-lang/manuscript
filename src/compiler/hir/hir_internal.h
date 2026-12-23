@@ -28,8 +28,10 @@ void hir_emit_partial_drops(const MsCheckProgram *prog, HirFunc *fn, HirPlaceId 
                             HirLocal *flags, uint32_t nplaces, HirParkedCloseList *parked, HirStmtList *out,
                             MsPos pos, MsNode ast, HirOwnStats *stats);
 void hir_promote_dying_result_alias(HirFunc *fn, const HirTerm *t, uint32_t nplaces);
-void hir_emit_call_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand, const uint8_t *st,
-                                const uint32_t *active, uint32_t n_active, HirBlockData *bb);
+void hir_collect_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand, const uint8_t *st,
+                              const uint32_t *active, uint32_t n_active, HirPlaceId exclude_root,
+                              HirLocal **out_drops, uint32_t *out_n);
+bool hir_stmt_may_unwind(const HirFunc *fn, const HirStmt *s);
 HirPlaceId *hir_build_switch_arm_scrutinees(MsArena *arena, const MsCheckProgram *prog, const HirFunc *fn, uint32_t nplaces);
 bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty);
 bool hir_is_c_read_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);

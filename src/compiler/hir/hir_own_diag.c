@@ -819,20 +819,21 @@ static int cmp_u32_desc(const void *a, const void *b) {
   return x < y ? 1 : (x > y ? -1 : 0);
 }
 
-void hir_emit_call_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand, const uint8_t *st,
-                                const uint32_t *active, uint32_t n_active, HirBlockData *bb) {
+void hir_collect_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_t *unwind_cand, const uint8_t *st,
+                              const uint32_t *active, uint32_t n_active, HirPlaceId exclude_root,
+                              HirLocal **out_drops, uint32_t *out_n) {
   uint32_t stack_buf[32];
   uint32_t nd = 0;
   for (uint32_t i = 0; i < n_active; i++) {
     const uint32_t p = active[i];
-    if (st[p] == HSTATE_LIVE && unwind_cand[p]) nd++;
+    if (p != exclude_root && st[p] == HSTATE_LIVE && unwind_cand[p]) nd++;
   }
   if (nd == 0) return;
   uint32_t *pids = nd <= 32 ? stack_buf : ms_alloc(nd * sizeof *pids);
   uint32_t at = 0;
   for (uint32_t i = 0; i < n_active; i++) {
     const uint32_t p = active[i];
-    if (st[p] == HSTATE_LIVE && unwind_cand[p]) pids[at++] = p;
+    if (p != exclude_root && st[p] == HSTATE_LIVE && unwind_cand[p]) pids[at++] = p;
   }
   if (nd <= 32) {
     for (uint32_t i = 1; i < nd; i++) {
@@ -847,8 +848,8 @@ void hir_emit_call_unwind_drops(HirProgram *hir, const HirFunc *fn, const uint8_
   HirLocal *ud = MS_ARENA_NEW_ARRAY(&hir->arena, HirLocal, nd);
   for (uint32_t i = 0; i < nd; i++) ud[i] = fn->places.ptr[pids[i]].root;
   if (pids != stack_buf) ms_free(pids);
-  bb->term.unwind_drops = ud;
-  bb->term.nunwind_drops = nd;
+  *out_drops = ud;
+  *out_n = nd;
 }
 
 bool ms_hir_own_program(const MsCheckProgram *prog, HirProgram *hir, HirOwnStats *stats, HirDiagList *diags) {

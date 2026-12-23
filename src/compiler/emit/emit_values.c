@@ -79,7 +79,12 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       for (uint32_t f = first; f < fields->case_start[case_index + 1]; f++)
         for (uint32_t leaf = 0; leaf < fields->fields[f].nleaves; leaf++) {
           uint32_t slot = fields->fields[f].leaves[leaf];
-          emit_store_leaf(cx, shape->block.ptr[slot], inst->args[f - first], leaf, emit_address(cx, base, offsets[slot]));
+          const MirLeaf lt = (MirLeaf)shape->block.ptr[slot];
+          const uint32_t ls = mir_leaf_size(lt);
+          const bool prev_u = cx->unaligned;
+          if (ls > 1 && (offsets[slot] % ls) != 0) cx->unaligned = true;
+          emit_store_leaf(cx, lt, inst->args[f - first], leaf, emit_address(cx, base, offsets[slot]));
+          cx->unaligned = prev_u;
         }
       return true;
     }
@@ -130,8 +135,15 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled) {
     uint32_t *offsets = mir_block_offsets(cx->arena, shape);
     char base[24];
     emit_pointer(cx, inst->args[0], base, sizeof base);
-    for (uint32_t l = 0; l < field->nleaves; l++)
-      emit_load_leaf(cx, shape->block.ptr[field->leaves[l]], inst->res, l, emit_address(cx, base, offsets[field->leaves[l]]));
+    for (uint32_t l = 0; l < field->nleaves; l++) {
+      const uint32_t slot = field->leaves[l];
+      const MirLeaf lt = (MirLeaf)shape->block.ptr[slot];
+      const uint32_t ls = mir_leaf_size(lt);
+      const bool prev_u = cx->unaligned;
+      if (ls > 1 && (offsets[slot] % ls) != 0) cx->unaligned = true;
+      emit_load_leaf(cx, lt, inst->res, l, emit_address(cx, base, offsets[slot]));
+      cx->unaligned = prev_u;
+    }
     return true;
   }
   case MOP_Conv: {
