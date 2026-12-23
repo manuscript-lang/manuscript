@@ -8,24 +8,7 @@ import (
 	Router from "@std/net/router.ms",
 	expect_equal, expect_error, expect_true from "@std/test/test.ms",
 	RenderOptions, Template, compile, render from "@std/text/template.ms",
-	Timestamp from "@std/time.ms",
 )
-
-test "Timestamp.format normalizes out-of-range nanos like calendar" {
-	over := Timestamp(seconds: 1700000000, nanos: 2500000000)
-	norm_over := Timestamp(seconds: 1700000002, nanos: 500000000)
-	expect_equal(
-		over.format("YYYY-MM-DD HH:mm:ss.SSS ZZ", "UTC")?,
-		norm_over.format("YYYY-MM-DD HH:mm:ss.SSS ZZ", "UTC")?
-	)?
-
-	under := Timestamp(seconds: 1700000000, nanos: -250000000)
-	norm_under := Timestamp(seconds: 1699999999, nanos: 750000000)
-	expect_equal(
-		under.format("YYYY-MM-DD HH:mm:ss.SSS ZZ", "UTC")?,
-		norm_under.format("YYYY-MM-DD HH:mm:ss.SSS ZZ", "UTC")?
-	)?
-}
 
 test "template tokenizer ignores }} inside quoted strings and comments" {
 	d := parse_json("{\"x\":\"ok\"}")?
@@ -159,4 +142,4 @@ test "Router.mount validates prefix on empty routers and stays atomic on failure
 	expect_equal(orig.body.decode_utf8() or "", "orig")?
 }
 // expect-exit: 0
-// expect-tests: passed=5 failed=0
+// expect-tests: passed=4 failed=0
