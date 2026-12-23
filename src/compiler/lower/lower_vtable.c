@@ -1,5 +1,6 @@
 /* compiler/lower/lower_vtable.c: interface vtables/thunks, expression conversions, and static constant collections. */
 #include <stdlib.h>
+#include "base/alloc.h"
 #include "base/float_parse.h"
 #include "compiler/lower/lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
@@ -70,12 +71,17 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   }
   MirBuilder b; mir_b_init(&b, cx->module, name, params, target.nparams, sig->ret);
   b.func.kind = MFK_METHOD; b.func.ret_borrowed = sig->ret_borrowed && target.ret_borrowed; b.func.linkage = ML_INTERNAL;
-  MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE}, wrapped[LOWER_THUNK_PARAMS]; bool moved[LOWER_THUNK_PARAMS] = {0};
+  MirValue stack_args[LOWER_THUNK_PARAMS] = {MIR_NONE}, stack_wrapped[LOWER_THUNK_PARAMS];
+  bool stack_moved[LOWER_THUNK_PARAMS] = {0};
+  const uint32_t ncap = target.nparams;
+  MirValue *args = ncap <= LOWER_THUNK_PARAMS ? stack_args : ms_alloc(ncap * sizeof *args);
+  MirValue *wrapped = ncap <= LOWER_THUNK_PARAMS ? stack_wrapped : ms_alloc(ncap * sizeof *wrapped);
+  bool *moved = ncap <= LOWER_THUNK_PARAMS ? stack_moved : ms_alloc(ncap * sizeof *moved);
+  for (uint32_t i = 0; i < ncap; i++) { args[i] = MIR_NONE; wrapped[i] = MIR_NONE; moved[i] = false; }
   mir_b_params(&b, args, target.nparams);
   const MirValue block = args[0];
   const bool by_addr = changes_recv || target.params[0].ty == MIR_PTR;
   const bool takes_recv = !by_addr && target.params[0].mode == MM_MOVE;
-  for (uint32_t i = 0; i < LOWER_THUNK_PARAMS; i++) wrapped[i] = MIR_NONE;
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) {
     if (params[i].ty != target.params[i].ty) { wrapped[i] = args[i]; moved[i] = target.params[i].mode == MM_MOVE; }
   }
@@ -113,6 +119,9 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   }
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (moved[i]) release_moved_iface(&b, wrapped[i]);
   if (takes_recv) mir_b_free(&b, block);
+  if (args != stack_args) ms_free(args);
+  if (wrapped != stack_wrapped) ms_free(wrapped);
+  if (moved != stack_moved) ms_free(moved);
   mir_b_ret(&b, res);
   return lower_b_finish(&b);
 }
@@ -127,17 +136,22 @@ static uint32_t native_thunk(Lower *cx, MsTy recv, MsName op_name, const MirMeth
   b.func.kind = MFK_METHOD;
   b.func.ret_borrowed = sig->ret_borrowed;
   b.func.linkage = ML_INTERNAL;
-  MirValue args[LOWER_THUNK_PARAMS] = {MIR_NONE};
+  MirValue stack_args[LOWER_THUNK_PARAMS] = {MIR_NONE};
+  bool stack_moved[LOWER_THUNK_PARAMS] = {0};
+  MirValue *args = nparams <= LOWER_THUNK_PARAMS ? stack_args : ms_alloc(nparams * sizeof *args);
+  bool *moved = nparams <= LOWER_THUNK_PARAMS ? stack_moved : ms_alloc(nparams * sizeof *moved);
+  for (uint32_t i = 0; i < nparams; i++) { args[i] = MIR_NONE; moved[i] = false; }
   mir_b_params(&b, args, nparams);
   const MirValue recv_ptr = args[0];
   args[0] = mir_b_load(&b, args[0], data_ty);
-  bool moved[LOWER_THUNK_PARAMS] = {0};
   for (uint32_t i = 1; i < nparams; i++) moved[i] = params[i].ty == iface_ty && mir_owns(sig->owned, i - 1);
   const IfaceMismatch owned = {moved, nparams, MIR_NONE, data_ty};
   for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) require_same_iface(&b, args, i, own, sig->ret, &owned);
   for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) unwrap_iface_self(&b, args, i, data_ty, moved[i]);
   const MsSpan op = ms_names_span(cx->program->names, op_name);
   const MirValue res = lower_hir_vtable_native(cx, &b, recv, op_name, sig, data_ty, args, sig->ret_borrowed ? recv_ptr : MIR_NONE);
+  if (args != stack_args) ms_free(args);
+  if (moved != stack_moved) ms_free(moved);
   if (res == MIR_NONE || cx->failed) {
     lower_b_discard(&b);
     return (void)lower_fail(cx, "the interface operation `%.*s` has no native form for its receiver type", (int)op.len, (const char *)op.ptr), MIR_NONE;

@@ -606,7 +606,9 @@ void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty) {
   const uint32_t closer = src != MS_TY_NONE ? lower_resource_closer(cx, src, ty) : MIR_NONE;
   if (closer != MIR_NONE) {
     const MirValue slot = mir_b_slot_with(b, ty, val, mir_needs_drop(cx->module, ty));
+    (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false), NULL, 0);
     (void)mir_b_call1(b, closer, slot);
+    (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
   } else if (mir_needs_drop(cx->module, ty)) {
     mir_b_drop(b, val);
   }

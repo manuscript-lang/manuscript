@@ -464,6 +464,9 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
   HlUnwindPlan **res_field_plans = MS_ARENA_NEW_ARRAY(&scratch, HlUnwindPlan *, nlocals + 1);
   bool has_res_unwind = false;
   bool has_drop_unwind = false;
+  for (uint32_t i = 0; def_drop_flags != NULL && i < np; i++) {
+    if (def_drop_flags[i] != MIR_NONE) has_drop_unwind = true;
+  }
   for (uint32_t i = 0; i < nlocals; i++) {
     res_closer[i] = MIR_NONE;
     res_live[i] = MIR_NONE;

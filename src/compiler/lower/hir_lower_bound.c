@@ -444,11 +444,13 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
                                       def, args, &drop_flags[i], &uc);
     }
     if (msig->ret == MIR_PTR && stub.ret != MIR_PTR) {
-      MirTy given[17];
+      MirTy stack_g[17];
+      MirTy *given = d->nargs + 1 <= 17 ? stack_g : ms_alloc((d->nargs + 1u) * sizeof *given);
       given[0] = iface_ty;
       for (uint32_t i = 0; i < d->nargs; i++) given[i + 1] = msig->params[i];
       const uint32_t reader = lower_operation_reader(cx, iface_ty, mid, mir_ty_data(cx->module, stub.ret)->is_opt,
                                                      given, d->nargs + 1, stub.ret);
+      if (given != stack_g) ms_free(given);
       res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, reader, args, d->nargs + 1),
                                   cx->module->funcs.ptr[reader].ret_borrowed, &stub);
     } else {
@@ -565,7 +567,8 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MsTy from_ms, MirTy t
   MirValue *pvals = hl_closure_begin(cx, &b, to_ty, &cap, 1, hl->b->func.loc.file, &slot, &stub, stack_p);
   MirValue *args = stub.nparams <= 17 ? stack_a : ms_alloc(stub.nparams * sizeof *args);
   args[0] = mir_b_closure_cap(&b, pvals[0], 0, from_ty);
-  MirValue dropped[16];
+  MirValue stack_dr[16];
+  MirValue *dropped = from->nargs <= 16 ? stack_dr : ms_alloc((from->nargs + 1u) * sizeof *dropped);
   uint32_t ndropped = 0;
   for (uint32_t i = 0; i < from->nargs; i++) {
     const bool gives = mir_owns(to->owned, i), takes = mir_owns(from->owned, i);
@@ -579,10 +582,10 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MsTy from_ms, MirTy t
         if (!gives && ((takes && clones) || (!takes && !plain && mir_ty_opt_boxed(cx->module, to->args[i])))) {
           const MirValue cl = hl_adapt_clone(cx, &b, from, to, pvals, args, dropped, ndropped, i, pvals[i + 1], to->args[i]);
           args[i + 1] = mir_b_opt_some(&b, cl, from->args[i]);
-          if (!takes && !plain && ndropped < 16) dropped[ndropped++] = args[i + 1];
+          if (!takes && !plain) dropped[ndropped++] = args[i + 1];
         } else if (plain || gives) {
           args[i + 1] = mir_b_opt_some(&b, pvals[i + 1], from->args[i]);
-          if (!takes && !plain && ndropped < 16) dropped[ndropped++] = args[i + 1];
+          if (!takes && !plain) dropped[ndropped++] = args[i + 1];
         } else {
           args[i + 1] = mir_b_opt_view(&b, pvals[i + 1], from->args[i]);
         }
@@ -594,7 +597,7 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MsTy from_ms, MirTy t
           } else if (mir_ty_opt_boxed(cx->module, want->elem)) {
             const MirValue cl = hl_adapt_clone(cx, &b, from, to, pvals, args, dropped, ndropped, i, loaded, want->elem);
             args[i + 1] = mir_b_opt_some(&b, cl, from->args[i]);
-            if (ndropped < 16) dropped[ndropped++] = args[i + 1];
+            dropped[ndropped++] = args[i + 1];
           } else {
             args[i + 1] = mir_b_opt_view(&b, loaded, from->args[i]);
           }
@@ -606,16 +609,17 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MsTy from_ms, MirTy t
         if (takes && mir_needs_clone(cx->module, from->args[i])) {
           args[i + 1] = hl_adapt_clone(cx, &b, from, to, pvals, args, dropped, ndropped, i, args[i + 1], from->args[i]);
         }
-        if (gives && mir_needs_drop(cx->module, to->args[i]) && ndropped < 16) dropped[ndropped++] = pvals[i + 1];
+        if (gives && mir_needs_drop(cx->module, to->args[i])) dropped[ndropped++] = pvals[i + 1];
       }
     } else if (gives && !takes) {
-      if (ndropped < 16) dropped[ndropped++] = pvals[i + 1];
+      dropped[ndropped++] = pvals[i + 1];
     } else if (!gives && takes && mir_needs_clone(cx->module, from->args[i])) {
       args[i + 1] = hl_adapt_clone(cx, &b, from, to, pvals, args, dropped, ndropped, i, pvals[i + 1], from->args[i]);
     }
   }
   const MirValue res = mir_b_emit(&b, MOP_Call, args, from->nargs + 1, (MirImm){0}, from->elem);
   for (uint32_t i = 0; i < ndropped; i++) hl_release_moved_param(cx, &b, dropped[i], mir_b_ty(&b, dropped[i]));
+  if (dropped != stack_dr) ms_free(dropped);
   if (args != stack_a) ms_free(args);
   return hl_closure_finish(cx, hl->b, &b, slot, to_ty, res, pvals, stack_p, &held, 1);
 }

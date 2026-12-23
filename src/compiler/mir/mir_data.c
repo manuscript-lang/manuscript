@@ -152,9 +152,14 @@ static void optional_shape(ShapeBuild *build, MirTy ty, MsShape *shape) {
   const MirTy elem = mir_opt_elem(build->module, ty); MirLayouts *layouts = build->layouts;
   shape->kind = MS_SHAPE_OPTIONAL; fill_slot(build, shape, ty); shape->elem = shape_of(build, elem);
   if (mir_opt_has_flag(layouts, ty)) {
-    const MsSpan leaves = mir_leaves(layouts, ty); uint32_t offsets[64] = {0};
-    if (leaves.len > 1 && leaves.len <= 64) { (void)mir_type_layout(layouts, ty, offsets); shape->extra = offsets[1]; shape->elem = embed_shape(build, shape->elem, offsets + 1, leaves.len - 1); }
-    else shape->extra = 8;
+    const MsSpan leaves = mir_leaves(layouts, ty);
+    if (leaves.len > 1) {
+      uint32_t stack_offsets[64] = {0};
+      uint32_t *offsets = leaves.len <= 64 ? stack_offsets : MS_ARENA_NEW_ARRAY(&build->arena, uint32_t, leaves.len);
+      (void)mir_type_layout(layouts, ty, offsets);
+      shape->extra = offsets[1];
+      shape->elem = embed_shape(build, shape->elem, offsets + 1, leaves.len - 1);
+    } else shape->extra = 8;
   } else shape->flags |= MS_SHAPE_NULLABLE | (mir_layouts_opt_boxed(layouts, elem) ? MS_SHAPE_HEAP_PAYLOAD : 0) |
                          (mir_shape(layouts, ty)->niche == MIR_NICHE_STR ? MS_SHAPE_STR_NICHE : 0);
 }

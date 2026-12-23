@@ -204,6 +204,7 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
   bool sdrop[16];
   bool *cap_drop = ncaps <= 16 ? sdrop : ms_alloc((ncaps + 1u) * sizeof *cap_drop);
   HirLocal sres_clear[16];
+  HirLocal *res_clear = ncaps <= 16 ? sres_clear : ms_alloc((ncaps + 1u) * sizeof *res_clear);
   uint32_t nres_clear = 0;
   MirCaptureCloser *closers =
       ncaps > 0 ? MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirCaptureCloser, ncaps) : NULL;
@@ -249,11 +250,11 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
       borrows = true;
     } else if (cap.moves) {
       if (is_res) {
-        if (nres_clear < 16) sres_clear[nres_clear++] = ol;
+        res_clear[nres_clear++] = ol;
         const uint32_t cl = lower_resource_closer(hl->cx, cap_ct, ity);
         if (cl != MIR_NONE) closers[nclosers++] = (MirCaptureCloser){k, cl};
       } else if (hl->res_live != NULL && hl->res_live[ol] != MIR_NONE) {
-        if (nres_clear < 16) sres_clear[nres_clear++] = ol;
+        res_clear[nres_clear++] = ol;
       } else if (escapes && mir_needs_drop(hl->cx->module, ity)) {
         cap_drop[k] = true;
       }
@@ -266,7 +267,7 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
     cvals[k] = cv;
   }
   for (uint32_t r = 0; r < nres_clear; r++) {
-    const HirLocal ol = sres_clear[r];
+    const HirLocal ol = res_clear[r];
     if (hl->res_live != NULL && hl->res_live[ol] != MIR_NONE) {
       mir_b_store(hl->b, hl->res_live[ol], mir_b_bconst(hl->b, false));
     }
@@ -274,6 +275,7 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
       mir_b_store(hl->b, hl->res_field_mask[ol], mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
     }
   }
+  if (res_clear != sres_clear) ms_free(res_clear);
   if (cap_drop != sdrop) ms_free(cap_drop);
   const uint32_t slot = lower_closure_func(hl->cx, fn_ty, caps, ncaps);
   MirFunc stub = hl->cx->module->funcs.ptr[slot];
