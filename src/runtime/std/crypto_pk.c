@@ -352,7 +352,7 @@ static uint8_t rsa_oaep(Key key, const EVP_MD *md, bool encrypt, MsSpan in, uint
   }
   uint8_t *buf = ms_alloc((size_t)max);
   size_t n = (size_t)max;
-  const bool ok = (encrypt ? EVP_PKEY_encrypt : EVP_PKEY_decrypt)(ctx, buf, &n, in.ptr, in.len) == 1;
+  const bool ok = (encrypt ? EVP_PKEY_encrypt : EVP_PKEY_decrypt)(ctx, buf, &n, crypto_non_null(in), in.len) == 1;
   EVP_PKEY_CTX_free(ctx);
   EVP_PKEY_free(key.pkey);
   if (!ok) {

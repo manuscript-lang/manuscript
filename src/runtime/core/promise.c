@@ -476,48 +476,6 @@ MsPromise ms_promise_start_idle(MsObj *closure, const MsString *site) {
   return ms_promise_start_here(closure, site);
 }
 
-static inline MS_ALWAYS_INLINE ptrdiff_t prm_end_guarded_run(MsPromise id, MsGuardStatus status, MsFaultText message) {
-  const ptrdiff_t row = promise_row_of(id);
-  if (row < 0) {
-    ms_fault_text_free(&message);
-    return row;
-  }
-  MsPromiseCell *const cell = promise_at((size_t)row);
-  const uint32_t gen = promise_id_gen(id);
-  const uint64_t m = cell_meta(cell);
-  const uint8_t st = meta_state(m);
-  const uint16_t flags = meta_flags(m);
-  if (status == MS_GUARD_FAULT && (st == STATE_PENDING || st == STATE_OK || st == STATE_ERROR)) {
-    if ((flags & FLAG_HAS_RESULT) != 0) prm_release_result_guarded(cell);
-    prm_finish_report((size_t)row, status, &message);
-    cell->report = message;
-    prm_set_state(cell, gen, STATE_FAILED, 0, (uint16_t)(FLAG_HELD | FLAG_HELD_ERROR | FLAG_HAS_RESULT));
-    promise_release_started(cell);
-    prm_wake_row((size_t)row);
-    return row;
-  }
-  if (st != STATE_PENDING) {
-    promise_release_started(cell);
-    ms_fault_text_free(&message);
-    return row;
-  }
-  ms_fault_text_free(&message);
-  if (status == MS_GUARD_CANCELLED) {
-    prm_set_state(cell, gen, STATE_CANCELLED, 0, 0);
-  } else {
-    if (cell->report.bytes == NULL) {
-      static const char prm_no_result_text[] = "the work ended without a result";
-      cell->report.bytes = ms_alloc(sizeof prm_no_result_text - 1);
-      __builtin_memcpy(cell->report.bytes, prm_no_result_text, sizeof prm_no_result_text - 1);
-      cell->report.length = sizeof prm_no_result_text - 1;
-    }
-    prm_set_state(cell, gen, STATE_FAILED, 0, 0);
-  }
-  promise_release_started(cell);
-  prm_wake_row((size_t)row);
-  return row;
-}
-
 static bool prm_spawn_deferred(MsPromise id, size_t row, MsPromiseCell *cell, uint32_t gen) {
   uint64_t cur = cell_meta(cell);
   for (;;) {
@@ -559,33 +517,28 @@ static inline MS_ALWAYS_INLINE bool prm_run_row(MsPromise id, size_t row, int64_
   const bool was_queued = (flags & FLAG_QUEUED) != 0;
   const bool has_cancel = atomic_load_explicit(&cell->cancel, memory_order_acquire) != 0;
   const int64_t lim = atomic_load_explicit(&cell->limit, memory_order_acquire);
-  if (was_queued && (deadline != NO_TIME || has_cancel || lim != NO_TIME || ms_workers_stress())) return false;
-  if (!was_queued && (deadline != NO_TIME || has_cancel || lim != NO_TIME))
+  const int64_t inherited = ms_task_defer_deadline();
+  const bool has_concurrent =
+      ms_task_count() > 1 || ms_isolate_count() > 1 || ms_queue_length(ms_sched()->isolate) > (was_queued ? 1u : 0u);
+  const bool must_spawn = deadline != NO_TIME || inherited != NO_TIME || has_cancel || lim != NO_TIME || has_concurrent;
+  if (was_queued && ms_workers_stress()) return false;
+  if (must_spawn) {
+    if (was_queued && !prm_claim_row(row, id)) return false;
     return prm_spawn_deferred(id, row, cell, promise_id_gen(id));
+  }
   if (was_queued && !prm_claim_row(row, id)) return false;
   const uint32_t gen = promise_id_gen(id);
-  uint64_t cur = cell_meta(cell);
-  for (;;) {
-    if (meta_gen(cur) != gen || meta_state(cur) != STATE_PENDING || (meta_flags(cur) & FLAG_DEFERRED) == 0)
-      return false;
-    const uint64_t next = meta_pack(gen, STATE_PENDING, (uint16_t)(meta_flags(cur) & ~FLAG_DEFERRED));
-    if (atomic_compare_exchange_weak_explicit(&cell->meta, &cur, next, memory_order_acq_rel, memory_order_acquire))
-      break;
-  }
+  if (!cell_claim_deferred(cell, gen, FLAG_RUNNING, 0)) return false;
   MsObj *const closure = cell->closure;
   cell->closure = NULL;
-  int64_t until = deadline;
-  if (lim < until) until = lim;
-  const int64_t inherited = ms_task_defer_deadline();
-  const bool tighter = until < inherited;
-  if (tighter) (void)ms_task_set_defer_deadline(until);
   MsFaultText message = {0};
   PrmWork work = {.id = id, .closure = closure};
   MsGuardStatus status = ms_guard_call(prm_run_work, &work, &message);
   ms_shield_enter();
   status = promise_drop_closure(closure, status, &message);
-  if (tighter) (void)ms_task_set_defer_deadline(inherited);
-  *after = prm_end_guarded_run(id, status, message);
+  prm_finish_report(row, status, &message);
+  prm_work_ended(id, status, message);
+  *after = promise_row_of(id);
   ms_shield_exit();
   return true;
 }
