@@ -205,9 +205,16 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     td = &cx->module->type_defs.ptr[id];
     td->drop_fn1 = drop != MIR_NONE ? drop + 1 : 0;
     td->clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
-  } else if ((td->bytes || td->seq_elem1 != 0 || td->map_key1 != 0) && ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
+  } else if ((td->bytes || td->seq_elem1 != 0 || td->map_key1 != 0 ||
+              ms_check_decided_by_method(cx->program, ty, MS_PROPERTY_CLONABLE)) &&
+             ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
     const uint32_t clone = lower_named_method(cx, ty, MS_HOOK_CLONE);
-    cx->module->type_defs.ptr[id].clone_fn1 = clone != MIR_NONE ? clone + 1 : 0;
+    if (clone != MIR_NONE) {
+      const MirFunc *cf = &cx->module->funcs.ptr[clone];
+      if (cf->nparams == 1 && cf->params[0].mode != MM_MOVE && cf->ret == result) {
+        cx->module->type_defs.ptr[id].clone_fn1 = clone + 1;
+      }
+    }
   }
   return result;
 }

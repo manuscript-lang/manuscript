@@ -43,7 +43,7 @@ void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause) {
       const uint32_t idx = i - 1;
       if (hl->res_closer[idx] != MIR_NONE || hl->res_live[idx] == MIR_NONE || hl->slots[idx] == MIR_NONE) continue;
       if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
-      hl_emit_guarded_cleanup(hl, idx, false, false);
+      if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, false, false);
     }
   }
   if (hl->close_err_slot != MIR_NONE && mir_needs_drop(hl->cx->module, hl->opt_err_ty)) {
@@ -209,7 +209,7 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
         mir_b_store(hl->b, hl->res_live[ol], mir_b_bconst(hl->b, false));
       }
       if (hl->res_field_mask != NULL && hl->res_field_mask[ol] != MIR_NONE) {
-        mir_b_store(hl->b, hl->res_field_mask[ol], mir_b_iconst(hl->b, 0));
+        mir_b_store(hl->b, hl->res_field_mask[ol], mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
       }
       if (is_res) {
         const uint32_t cl = lower_resource_closer(hl->cx, cap_ct, ity);

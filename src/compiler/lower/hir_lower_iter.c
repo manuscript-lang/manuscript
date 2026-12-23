@@ -619,10 +619,13 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
   if (out_ty != NULL) *out_ty = ty;
   if (want_owned && !is_borrowed && hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE &&
       op.mode == HIR_MOVE) {
-    if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE) {
-      hl_res_field_mask_update(hl, op.place, false);
-    } else if (p.proj_len == 0 || whole_case) {
+    if (p.proj_len == 0 || whole_case) {
       mir_b_store(hl->b, hl->res_live[p.root], mir_b_bconst(hl->b, false));
+      if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE) {
+        mir_b_store(hl->b, hl->res_field_mask[p.root], mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
+      }
+    } else if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE) {
+      hl_res_field_mask_update(hl, op.place, false);
     }
   }
   if (want_owned && !is_borrowed && p.proj_len == 0 && op.mode != HIR_MOVE) {

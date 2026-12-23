@@ -13,6 +13,8 @@ typedef struct HlUnwindPad {
   uint32_t next_bucket;
 } HlUnwindPad;
 
+typedef struct HlUnwindPlan HlUnwindPlan;
+
 typedef struct HirLowerCtx {
   Lower *cx;
   const MsFacts *facts;
@@ -28,6 +30,7 @@ typedef struct HirLowerCtx {
   uint32_t *res_closer;
   MirValue *res_live;
   MirValue *res_field_mask;
+  HlUnwindPlan **res_field_plans;
   bool has_res_unwind;
   bool has_drop_unwind;
   MirBlock *mblocks;
@@ -257,7 +260,7 @@ static inline void hl_clear_res_live(HirLowerCtx *hl, HirLocal loc) {
     mir_b_store(hl->b, hl->res_live[loc], mir_b_bconst(hl->b, false));
   }
   if (loc != HIR_NO_LOCAL && hl->res_field_mask != NULL && hl->res_field_mask[loc] != MIR_NONE) {
-    mir_b_store(hl->b, hl->res_field_mask[loc], mir_b_iconst(hl->b, 0));
+    mir_b_store(hl->b, hl->res_field_mask[loc], mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
   }
 }
 
