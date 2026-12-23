@@ -44,6 +44,7 @@ MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t) {
   const MsSymbolId id = fn_symbol_at(hl->cx, ref->decl);
   const LowerTarget target = lower_symbol_target(hl->cx, id);
   const uint32_t callee = lower_instance(hl->cx, &target, NULL, 0, hl->subst);
+  if (callee == MIR_NONE) return mir_b_ptr_null(hl->b);
   MirModule *m = hl->cx->module;
   const MirFunc cf = m->funcs.ptr[callee];
   const MsSpan cn = ms_names_span(&m->names, cf.name);
@@ -425,6 +426,7 @@ bool hl_emit_cfn_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
                          .c_abi = true,
                          .indirect = true};
   const MirValue res = mir_b_call_rt(hl->b, mir_extern_intern(hl->cx->module, &def), args, n + 1);
+  hl_emit_unwind_check(hl);
   if (t->dst != HIR_NO_PLACE) hl_store_call_result(hl, t, res, dst_ty, true);
   return true;
 }
