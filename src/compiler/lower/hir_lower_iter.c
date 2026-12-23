@@ -387,6 +387,10 @@ MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv) {
     } else {
       MirValue vv = mir_b_load(hl->b, mir_b_ptr_field(hl->b, ep, sid, 2), p.mv);
       const MirTy ety = mir_ty_data(hl->cx->module, p.next_mty)->elem;
+      if (mir_ty_opt_boxed(hl->cx->module, ety)) {
+        if (mir_needs_drop(hl->cx->module, p.mk)) kv = mir_b_clone(hl->b, kv, p.mk);
+        if (mir_needs_drop(hl->cx->module, p.mv)) vv = mir_b_clone(hl->b, vv, p.mv);
+      }
       const MirValue ef[2] = {kv, vv};
       some_v = mir_b_opt_some(hl->b, mir_b_emit(hl->b, MOP_TypeNew, ef, 2, mir_imm_type(mir_ty_data(hl->cx->module, ety)->id), ety), p.next_mty);
     }
@@ -617,7 +621,7 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
       op.mode == HIR_MOVE) {
     if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE) {
       hl_res_field_mask_update(hl, op.place, false);
-    } else {
+    } else if (p.proj_len == 0 || whole_case) {
       mir_b_store(hl->b, hl->res_live[p.root], mir_b_bconst(hl->b, false));
     }
   }
@@ -718,7 +722,9 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
             local_tys[dp.root] = p.next_mty;
             const MirTyData *cd = mir_ty_data(cx->module, p.cur_mty);
             const bool is_iface = cd != NULL && cd->kind == MK_IFACE;
-            const bool br = p.next_mty == MIR_PTR || (p.kind == HIT_MAP_SET && p.mv != MIR_VOID) ||
+            const bool opt_boxed = mir_ty_data(cx->module, p.next_mty)->is_opt &&
+                                   mir_ty_opt_boxed(cx->module, mir_opt_elem(cx->module, p.next_mty));
+            const bool br = p.next_mty == MIR_PTR || (p.kind == HIT_MAP_SET && p.mv != MIR_VOID && !opt_boxed) ||
                             (is_iface && p.next_fn != MIR_NONE && cx->module->ifaces.ptr[cd->id].methods[p.next_fn].ret_borrowed) ||
                             (!is_iface && p.next_fn != MIR_NONE && p.next_fn < cx->module->funcs.len &&
                              (cx->module->funcs.ptr[p.next_fn].ret_borrowed || cx->module->funcs.ptr[p.next_fn].ret_view));
@@ -887,6 +893,7 @@ void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *in
  * or `droot` is a single-def projected temp that dies in the immediate join block before `sp.root` changes. */
 bool hl_can_borrow_prop(const HirLowerCtx *hl, size_t bi, size_t si, HirLocal droot, HirPlace sp, MirTy dty,
                         uint8_t rv_mode) {
+  if (hl->owned_written != NULL && hl->owned_written[droot] != 0) return false;
   const HirFunc *hfn = hl->hfn;
   const HirBlockData *bb = &hfn->blocks.ptr[bi];
   const bool imm_borrow = hl->borrowed_local[sp.root] == 1 && (hfn->locals.ptr[sp.root].flags & HIR_LF_VAR) == 0;

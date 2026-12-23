@@ -89,6 +89,22 @@ void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, con
 void hir_check_var_param_refill(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceId *roots, const uint8_t *proj_moved, uint32_t nlocals, uint32_t nplaces, const uint8_t *st, MsPos pos, HirDiagList *diags);
 bool hir_place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *fn, const uint32_t *first,
                                  const uint32_t *next, uint32_t nlocals, HirPlaceId pid);
+typedef struct HirPlaceIndex {
+  uint32_t *first;      /* [nlocals] head place id or HIR_NO_PLACE */
+  uint32_t *root;       /* [nlocals] canonical proj_len == 0 place id or HIR_NO_PLACE */
+  uint32_t *next;       /* [nplaces] next place id with same root local */
+  uint8_t *proj_moved;  /* [nlocals] 1 if any projected sub-place was moved */
+  uint8_t *needs_drop;  /* [nplaces] cached hir_ty_needs_drop(prog, p.ty) */
+  uint8_t *track_move;  /* [nplaces] 1 if place or its root participates in move/drop state */
+  uint8_t *unwind_cand; /* [nplaces] 1 if eligible for HT_CALL unwind drop */
+  uint32_t nlocals;
+} HirPlaceIndex;
+
+HirPlaceIndex hir_place_index_build(MsArena *arena, const MsCheckProgram *prog, const HirFunc *fn, uint32_t nplaces);
+void hir_own_prepend_flag_inits(HirFunc *fn, const HirLocal *flags, uint32_t nplaces, const HirParkedCloseList *parked);
+bool hir_is_whole_case_move(const MsCheckProgram *prog, const HirFunc *fn, HirPlace p);
+bool hir_place_index_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc);
+bool hir_place_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc);
 
 static inline bool hir_local_is_captured(const HirFunc *fn, HirLocal loc) {
   for (size_t k = 0; k < fn->captures.len; k++) {

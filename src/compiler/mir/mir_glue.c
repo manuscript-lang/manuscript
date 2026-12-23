@@ -179,9 +179,10 @@ static uint32_t drop_alt(const GlCx *cx) {
   for (uint32_t i = 0; i < ncases; i++) {
     bool any = false;
     for (uint32_t f = 0; f < def->cases[i].nfields && !any; f++) {
-      if (def->cases[i].fields[f].borrowed) continue;
       const MirTy fty = def->cases[i].fields[f].ty;
-      any = mir_ty_data(module, fty)->kind == MK_ARRAY || mir_needs_drop(module, fty);
+      const bool iface_box = def->cases[i].fields[f].borrowed && mir_ty_data(module, fty)->kind == MK_IFACE;
+      if (def->cases[i].fields[f].borrowed && !iface_box) continue;
+      any = iface_box || mir_ty_data(module, fty)->kind == MK_ARRAY || mir_needs_drop(module, fty);
     }
     owns[i] = !mir_owns(def->borrowed, i) && any;
     if (boxed && owns[i]) { tails[i] = find_chain_tail(module, alt, i, cx->ty, NULL, NULL); looped = looped || tails[i].some; }

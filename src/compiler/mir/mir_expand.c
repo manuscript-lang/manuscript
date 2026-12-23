@@ -316,7 +316,8 @@ static void release_alt_fields(MirModule *module, MirLayouts *layouts, MirFunc *
   if (!mir_owns(alt_def->borrowed, case_index)) {
     for (uint32_t f = 0; f < def->nfields; f++) {
       const MirTy ty = def->fields[f].ty;
-      const bool drop_f = skip != UINT32_MAX && !(f < 32 && ((skip >> f) & 1) != 0) && !def->fields[f].borrowed;
+      const bool iface_box = def->fields[f].borrowed && mir_ty_data(module, ty)->kind == MK_IFACE;
+      const bool drop_f = skip != UINT32_MAX && !(f < 32 && ((skip >> f) & 1) != 0) && (!def->fields[f].borrowed || iface_box);
       if (drop_f && mir_needs_drop(module, ty)) {
         const MirValue got = mir_block_emit(module, func, out, MOP_AltGet, &value, 1, (MirImm){.tag = MI_ALTFIELD, .a = alt, .b = case_index, .c = f}, ty, loc);
         (void)mir_block_emit(module, func, out, MOP_Drop, &got, 1, mir_imm_none(), MIR_NONE, loc);
@@ -345,7 +346,8 @@ bool mir_expand_owned(MirModule *module) {
           const uint32_t type = inst->imm.a; const MirTypeDef *def = &module->type_defs.ptr[type];
           for (uint32_t f = 0; f < def->nfields; f++) {
             const MirTy ty = def->fields[f].ty; const MirImm imm = {.tag = MI_FIELD, .a = type, .b = f};
-            const bool drop_f = !mir_type_mask_has(module, &inst->imm, f) && !def->fields[f].borrowed;
+            const bool iface_box = def->fields[f].borrowed && mir_ty_data(module, ty)->kind == MK_IFACE;
+            const bool drop_f = !mir_type_mask_has(module, &inst->imm, f) && (!def->fields[f].borrowed || iface_box);
             if (drop_f && mir_needs_drop(module, ty)) {
               const MirValue got = mir_block_emit(module, func, &rebuilt, MOP_TypeGet, &value, 1, imm, ty, loc);
               (void)mir_block_emit(module, func, &rebuilt, MOP_Drop, &got, 1, mir_imm_none(), MIR_NONE, loc);

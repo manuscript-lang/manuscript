@@ -754,10 +754,16 @@ static void str_iter_chk_expr(void *ctx, const MsExpr *e) {
   if (e->kind == MS_E_CALL) {
     const MsCall *call = ms_facts_call(c->facts, e->id);
     if (call == NULL) return;
-    if (call->callee.kind == MS_REF_METHOD && e->u.call.callee != NULL && e->u.call.callee->kind == MS_E_MEMBER) {
-      const MsMethodEntry *me = ms_check_method_at(c->prog, call->callee.decl.module, call->callee.decl.node);
-      if (me != NULL && me->source != NULL && me->source->mutating &&
-          str_iter_expr_is_local(c, e->u.call.callee->u.member.left)) {
+    if ((call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION) &&
+        e->u.call.callee != NULL && e->u.call.callee->kind == MS_E_MEMBER) {
+      const MsMethod *m = NULL;
+      if (call->callee.kind == MS_REF_METHOD) {
+        const MsMethodEntry *me = ms_check_method_at(c->prog, call->callee.decl.module, call->callee.decl.node);
+        if (me != NULL) m = me->source;
+      } else {
+        m = find_iface_method(c->prog, &call->callee);
+      }
+      if (m != NULL && m->mutating && str_iter_expr_is_local(c, e->u.call.callee->u.member.left)) {
         c->unsafe = true;
         return;
       }
@@ -766,6 +772,13 @@ static void str_iter_chk_expr(void *ctx, const MsExpr *e) {
       if ((call->args[i].flags & MS_PARAM_VAR) == 0) continue;
       const MsRef *r = ms_facts_ref(c->facts, call->args[i].node.node);
       if (r != NULL && r->kind == c->kind && r->local == c->local) { c->unsafe = true; return; }
+      for (uint32_t a = 0; call->args[i].source == MS_ARG_WRITTEN && a < e->u.call.args.len; a++) {
+        const MsExpr *ae = e->u.call.args.ptr[a].value;
+        if (ae != NULL && ae->id == call->args[i].node.node && str_iter_expr_is_local(c, ae)) {
+          c->unsafe = true;
+          return;
+        }
+      }
     }
   }
 }
@@ -923,4 +936,19 @@ bool hir_def_is_self_recursive(const MsCheckProgram *prog, const MsDef *def) {
   hir_def_list_free(&work);
   hir_def_list_free(&seen);
   return rec;
+}
+
+bool hir_place_index_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc) {
+  if (pid == HIR_NO_PLACE || pid >= fn->places.len) return false;
+  const HirPlace p = fn->places.ptr[pid];
+  for (uint32_t k = 0; k < p.proj_len; k++) {
+    const HirProj pr = fn->projs.ptr[p.proj_at + k];
+    if (pr.kind == HP_INDEX && pr.idx == loc) return true;
+  }
+  return false;
+}
+
+bool hir_place_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc) {
+  if (pid == HIR_NO_PLACE || pid >= fn->places.len) return false;
+  return fn->places.ptr[pid].root == loc || hir_place_index_uses_local(fn, pid, loc);
 }

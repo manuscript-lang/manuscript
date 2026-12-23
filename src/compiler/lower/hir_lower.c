@@ -500,10 +500,28 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       single_def_ok[i] = 1;
     }
   }
-  HirLowerCtx hl = {.cx = cx, .facts = &cx->program->modules.ptr[hfn->module].facts, .subst = subst,
+  const MsFacts *fn_facts = &cx->program->modules.ptr[hfn->module].facts;
+  for (size_t bi = 0; bi < nblocks; bi++) {
+    const HirBlockData *bb = &hfn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind != HS_ASSIGN || s.rvalue.kind != HRV_REF || s.dst >= hfn->places.len ||
+          hfn->places.ptr[s.dst].proj_len != 0) continue;
+      const HirLocal r = hfn->places.ptr[s.dst].root;
+      if (r >= nlocals || def_cnt[r] != 1 || borrowed_local[r] != 0 || (hfn->locals.ptr[r].flags & HIR_LF_VAR) != 0) continue;
+      const MsRef *ref = ms_facts_ref(fn_facts, s.rvalue.ref_id);
+      if (ref == NULL || ref->kind != MS_REF_CONSTANT) continue;
+      const MsExpr *ce = hl_const_expr(cx, ref);
+      if (ce != NULL && lower_constant_is_view(cx, &cx->program->modules.ptr[ref->decl.module].facts, ce)) {
+        borrowed_local[r] = 1;
+      }
+    }
+  }
+  uint8_t *owned_written = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, nlocals + 1);
+  HirLowerCtx hl = {.cx = cx, .facts = fn_facts, .subst = subst,
                     .hfn = hfn, .b = &b, .slots = slots, .vars = vars, .local_tys = local_tys,
-                    .borrowed_local = borrowed_local, .c_view_local = c_view_local, .res_closer = res_closer, .res_live = res_live,
-                    .res_field_mask = res_field_mask,
+                    .borrowed_local = borrowed_local, .owned_written = owned_written, .c_view_local = c_view_local,
+                    .res_closer = res_closer, .res_live = res_live, .res_field_mask = res_field_mask,
                     .has_res_unwind = has_res_unwind, .has_drop_unwind = has_drop_unwind, .mblocks = mblocks,
                     .receiver_ty = inst != NULL ? inst->target.receiver : MS_TY_NONE, .receiver_mty = recv_mty,
                     .close_err_slot = close_err_slot, .ret_alt_id = ret_alt_id, .err_ty = err_ty,
@@ -696,14 +714,22 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
           const HirLocal droot = hfn->places.ptr[s.dst].root;
           borrowed_local[droot] = 1;
           if (res_live[droot] != MIR_NONE) mir_b_store(&b, res_live[droot], mir_b_bconst(&b, false));
-        } else if (rv.kind == HRV_USE && rv.a.place < hfn->places.len && s.dst < hfn->places.len &&
-                   hfn->places.ptr[s.dst].proj_len == 0) {
-          const HirPlace sp = hfn->places.ptr[rv.a.place];
-          if ((sp.proj_len == 0 && borrowed_local[sp.root] != 0) ||
-              (sp.proj_len > 0 && sp.root < np && stub->params[sp.root + poff].mode != MM_MOVE)) {
-            const MsTy raw = hfn->places.ptr[s.dst].ty;
-            const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count) : MS_TY_NONE;
-            if (ct != MS_TY_NONE && ms_check_holds_resource(cx->program, ct)) borrowed_local[hfn->places.ptr[s.dst].root] = 1;
+        } else if (s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0) {
+          bool res_borrow = false;
+          if (rv.kind == HRV_USE && rv.a.place < hfn->places.len) {
+            const HirPlace sp = hfn->places.ptr[rv.a.place];
+            if ((sp.proj_len == 0 && borrowed_local[sp.root] != 0) ||
+                (sp.proj_len > 0 && sp.root < np && stub->params[sp.root + poff].mode != MM_MOVE)) {
+              const MsTy raw = hfn->places.ptr[s.dst].ty;
+              const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count) : MS_TY_NONE;
+              if (ct != MS_TY_NONE && ms_check_holds_resource(cx->program, ct)) {
+                borrowed_local[hfn->places.ptr[s.dst].root] = 1;
+                res_borrow = true;
+              }
+            }
+          }
+          if (!res_borrow && borrowed_local[hfn->places.ptr[s.dst].root] == 0) {
+            owned_written[hfn->places.ptr[s.dst].root] = 1;
           }
         }
         break;

@@ -394,6 +394,17 @@ static bool encode_const(ConstEval *ev, const MsExpr *e, MirTy ty, ConstRecipe *
   cpush(out, (int64_t)bits); return true;
 }
 
+bool lower_constant_is_view(Lower *cx, const MsFacts *facts, const MsExpr *expr) {
+  if (expr == NULL || (expr->kind != MS_E_LIST && expr->kind != MS_E_MAP)) return false;
+  ConstEval ev = {.cx = cx, .facts = facts, .check_ty = true};
+  const MirTy ty = cnode_ty(&ev, expr);
+  if (!mir_ty_is_list(cx->module, ty, NULL) && !mir_ty_is_map_or_set(cx->module, ty)) return false;
+  ConstRecipe r = {0};
+  const bool ok = encode_const(&ev, expr, ty, &r) && r.words.len != 0 && r.words.ptr[0] != 0;
+  mir_int64list_free(&r.words);
+  return ok;
+}
+
 MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, const MsExpr *expr) {
   if (expr->kind != MS_E_LIST && expr->kind != MS_E_MAP) return MIR_NONE;
   ConstEval ev = {.cx = cx, .facts = facts, .check_ty = true};

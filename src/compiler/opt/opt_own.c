@@ -29,6 +29,11 @@ static bool opt_inst_borrows_inputs(const MirModule *m, const MirFunc *f, const 
     const MirTypeDef *td = &m->type_defs.ptr[inst->imm.a];
     for (uint32_t fi = 0; fi < td->nfields; fi++) if (td->fields[fi].borrowed) return true;
   }
+  if (inst->op == MOP_AltNew && inst->imm.tag == MI_CASE && inst->imm.a < m->alts.len &&
+      inst->imm.b < m->alts.ptr[inst->imm.a].ncases) {
+    const MirCaseDef *c = &m->alts.ptr[inst->imm.a].cases[inst->imm.b];
+    for (uint32_t fi = 0; fi < c->nfields; fi++) if (c->fields[fi].borrowed) return true;
+  }
   return inst->op == MOP_ClosureNew && inst->imm.tag == MI_FUNC && m->funcs.ptr[inst->imm.a].scoped;
 }
 

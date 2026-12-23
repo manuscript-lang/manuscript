@@ -278,8 +278,12 @@ static bool seen_contains(const DropSeen *seen, MirTy type) {
 static bool needs_drop_in(const MirModule *module, MirTy type, DropSeen *seen);
 
 static bool fields_need_drop(const MirModule *module, const MirField *fields, uint32_t count, DropSeen *seen) {
-  for (uint32_t i = 0; i < count; i++)
-    if (!fields[i].borrowed && (module->types.kinds.ptr[mir_ty_unscoped(fields[i].ty)]->kind == MK_ARRAY || needs_drop_in(module, fields[i].ty, seen))) return true;
+  for (uint32_t i = 0; i < count; i++) {
+    const MirTyKind fk = (MirTyKind)module->types.kinds.ptr[mir_ty_unscoped(fields[i].ty)]->kind;
+    if ((fields[i].borrowed && fk == MK_IFACE) ||
+        (!fields[i].borrowed && (fk == MK_ARRAY || needs_drop_in(module, fields[i].ty, seen))))
+      return true;
+  }
   return false;
 }
 

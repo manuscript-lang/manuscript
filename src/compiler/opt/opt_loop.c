@@ -73,11 +73,15 @@ static bool is_iv_step_one(const MirFunc *f, const MirInst *const *def_inst, Mir
 
 static const MirTarget *edge_target(const MirBlockData *from, MirBlock to) {
   const uint32_t nt = mir_term_ntargets(&from->term);
+  const MirTarget *found = NULL;
   for (uint32_t i = 0; i < nt; i++) {
     const MirTarget *t = mir_term_target_const(&from->term, i);
-    if (t->block == to) return t;
+    if (t->block == to) {
+      if (found != NULL) return NULL;
+      found = t;
+    }
   }
-  return NULL;
+  return found;
 }
 
 static bool collect_loop_blocks(MsArena *a, const MirFunc *f, const MirPreds *preds, const MirDomTree *dom,
@@ -160,13 +164,21 @@ static void find_invariant_slots(const MirFunc *f, const bool *in_loop, const Mi
         const MirValue v = in->args[k];
         if (v >= nv || !inv_slot[v]) continue;
         if (inside) {
-          if (in->op != MOP_Load || k != 0) inv_slot[v] = false;
+          if (in->op != MOP_Load || k != 0 || mir_load_is_take(in)) inv_slot[v] = false;
         } else {
           const bool ok_out = (in->op == MOP_Load || in->op == MOP_Store || in->op == MOP_Drop || in->op == MOP_Release) &&
                               k == 0;
           const bool ok_call = in->op == MOP_Call;
           if (!ok_out && !ok_call) inv_slot[v] = false;
         }
+      }
+    }
+    if (opt_term_has_val(&b->term) && b->term.value < nv) inv_slot[b->term.value] = false;
+    const uint32_t nt = mir_term_ntargets(&b->term);
+    for (uint32_t i = 0; i < nt; i++) {
+      const MirTarget *tg = mir_term_target_const(&b->term, i);
+      for (uint32_t k = 0; k < tg->nargs; k++) {
+        if (tg->args[k] < nv) inv_slot[tg->args[k]] = false;
       }
     }
   }
@@ -265,13 +277,13 @@ static bool try_version_loop(MirModule *m, MirFunc *f, MsArena *a, const MirPred
         lval[r] = (LoopVal){LV_INV, gv, MIR_NONE};
         continue;
       }
-      if (in->op == MOP_Load && in->nargs >= 1 && in->args[0] < nv && inv_slot[in->args[0]]) {
+      if (in->op == MOP_Load && !mir_load_is_take(in) && in->nargs >= 1 && in->args[0] < nv && inv_slot[in->args[0]]) {
         const MirValue gv = lb_emit(&lb, MOP_Load, in->args, in->nargs, in->imm, rty);
         lval[r] = (LoopVal){LV_INV, gv, MIR_NONE};
         continue;
       }
-      if ((in->op == MOP_TypeGet || in->op == MOP_AltGet) && in->nargs >= 1 && in->args[0] < nv &&
-          lval[in->args[0]].kind == LV_INV) {
+      if ((in->op == MOP_TypeGet || (in->op == MOP_AltGet && mir_alt_is_tag(in))) && in->nargs >= 1 &&
+          in->args[0] < nv && lval[in->args[0]].kind == LV_INV) {
         const MirValue arg = lval[in->args[0]].lo;
         const MirValue gv = lb_emit(&lb, in->op, &arg, 1, in->imm, rty);
         lval[r] = (LoopVal){LV_INV, gv, MIR_NONE};
