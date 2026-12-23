@@ -345,7 +345,6 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
   place.place = true;
   const uint32_t callee = lower_instance(cx, &place, instance->args, instance->nargs, NULL);
   if (callee == MIR_NONE || stub->nparams > LOWER_MAX_ARGS) return lower_fail(cx, "a reader could not be built");
-  const MirFunc *real = &cx->module->funcs.ptr[callee];
   MirBuilder b;
   mir_b_init(&b, cx->module, stub->name, stub->params, stub->nparams, stub->ret);
   b.func.display = stub->display;
@@ -362,9 +361,10 @@ static bool lower_reader(Lower *cx, const LowerInstance *instance, const MirFunc
   MsTyParam params[LOWER_MAX_PARAMS];
   const uint32_t pcount = target_params(cx, &instance->target, &subst, params);
   const bool keeps = target_keeps_ref(cx, &instance->target, &subst, params, pcount);
+  const MirParam *real_params = cx->module->funcs.ptr[callee].params;
   for (uint32_t i = 0; i < stub->nparams; i++) {
     const uint8_t flags = i < pcount ? params[i].flags : 0;
-    if (real->params[i].ty == MIR_PTR && !param_by_address(false, keeps, flags)) args[i] = mir_b_ptr_of(&b, args[i]);
+    if (real_params[i].ty == MIR_PTR && !param_by_address(false, keeps, flags)) args[i] = mir_b_ptr_of(&b, args[i]);
   }
   const MirValue addr = mir_b_call(&b, callee, args, stub->nparams);
   mir_b_ret(&b, lower_place_read(cx, &b, addr, stub->ret, lower_target_place(cx, &instance->target) == HIR_PLACE_NULLABLE,

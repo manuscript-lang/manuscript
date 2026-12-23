@@ -1,5 +1,6 @@
 /* compiler/check/resolve.c: prelude/type resolution, declaration type variables, signatures, and finiteness checks. */
 #include "abi/prelude.h"
+#include "base/alloc.h"
 #include "base/cstr.h"
 #include "compiler/check/check_internal.h"
 #include "compiler/check/methods.h"
@@ -152,15 +153,20 @@ static void append_sketch(MsStrBuild *out, MsSpan name, size_t arity) {
 }
 
 static void report_unsatisfied(MsCheckProgram *program, uint32_t module, MsPos pos, MsTy applied) {
-  const MsTyRow *row = ms_ty_row(&program->types, applied);
-  const MsDef *def = row->def == 0 ? NULL : ms_defs_get(&program->defs, row->def);
-  const MsTy *args = ms_ty_args(&program->types, applied);
-  for (size_t i = 0; def != NULL && i < def->variables.len && i < row->arg_count; i++) {
+  const MsTyRow row = *ms_ty_row(&program->types, applied);
+  const MsDef *def = row.def == 0 ? NULL : ms_defs_get(&program->defs, row.def);
+  if (def == NULL || row.arg_count == 0) return;
+  const size_t n = def->variables.len < row.arg_count ? def->variables.len : row.arg_count;
+  MsTy sargs[16];
+  MsTy *args = row.arg_count <= 16 ? sargs : ms_alloc(row.arg_count * sizeof *args);
+  __builtin_memcpy(args, ms_ty_args(&program->types, applied), row.arg_count * sizeof *args);
+  for (size_t i = 0; i < n; i++) {
     MsString why = ms_string_empty(); MsCode code = MS_CHECK_TYPE;
     if (args[i] != MS_TY_NONE && !ms_ty_is_invalid(&program->types, args[i]) &&
-        !ms_check_bounds_hold_with(program, def->variables.ptr[i], args[i], def->variables.ptr, args, def->variables.len, "use a type that implements it", &why, &code))
+        !ms_check_bounds_hold_with(program, def->variables.ptr[i], args[i], def->variables.ptr, args, n, "use a type that implements it", &why, &code))
       ms_check_report(program, module, pos, code, why);
   }
+  if (args != sargs) ms_free(args);
 }
 
 static void report_alias_bounds(MsCheckProgram *program, uint32_t module, MsPos pos, MsSymbolId sym, const MsTy *args, size_t arg_count) {
