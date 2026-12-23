@@ -5,11 +5,11 @@ import (
 	WriteStream from "@std/io/io.ms",
 
 	within from "@std/internal/runtime/errors.ms",
-	Branch, Expr, Node, Operator, invalid_filter_error, missing_value_error,
-	partial_depth_error, template_compile,
-	unknown_partial_error from "@std/internal/template/parse.ms",
-	apply_filter, compare_values, descend, equal, to_text,
-	truthy from "@std/internal/template/value.ms",
+	Branch, Expr, Node, Operator,
+	template_compile from "@std/internal/template/parse.ms",
+	apply_filter, compare_values, descend, equal, invalid_filter_error,
+	missing_value_error, partial_depth_error, to_text, truthy,
+	unknown_partial_error from "@std/internal/template/value.ms",
 )
 
 /*

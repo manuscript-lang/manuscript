@@ -5,8 +5,35 @@ import (
 	BigInt, big_int_of_int, parse_big_int from "@std/math/math.ms",
 
 	digits_end, number_scan from "@std/internal/json/lex.ms",
-	invalid_filter_error from "@std/internal/template/parse.ms",
 )
+
+export fn missing_value_error(path &String) Error {
+	return Error(
+		f"template: no value for {path}", kind: "ENOENT",
+		details: {"path": path.clone()}
+	)
+}
+
+export fn invalid_filter_error(name, reason &String) Error {
+	return Error(
+		f"template: filter {name}: {reason}", kind: "EINVAL",
+		details: {"filter": name.clone()}
+	)
+}
+
+export fn partial_depth_error(name String, limit UInt) Error {
+	return Error(
+		f"template: partial {name} is nested more than {limit} deep; a partial may include itself",
+		kind: "EOVERFLOW",
+		details: {"partial": name},
+	)
+}
+
+export fn unknown_partial_error(name String) Error {
+	return Error(
+		f"template: unknown partial {name}", kind: "ENOENT", details: {"partial": name}
+	)
+}
 
 // Exact JSON-number comparison without Float rounding: validated coefficient bytes and
 // a small decimal-order offset. Only exponent-bearing comparisons need arbitrary signed

@@ -187,6 +187,7 @@ void msrt_map_update(MsMap *m, const MsTypeDesc *kd, const MsTypeDesc *vd, const
   } else {
     entry = ms_table_entry(m, &layout, probe.entry);
     ms_slot_drop(vd, initial);
+    if (ms_unwinding()) return;
   }
   step(env, entry + layout.value_offset);
 }

@@ -187,36 +187,37 @@ static size_t on_header(char *buf, size_t size, size_t count, void *user) {
   size_t taken = whole;
   if (!t->head_done) {
     t->head_bytes += whole;
-    const MsSpan line = trim_blanks(ms_span_of((const uint8_t *)buf, whole));
-    if (line.len >= 5 && __builtin_memcmp(line.ptr, "HTTP/", 5) == 0) {
-      t->head_raw.len = 0;
-      t->head_bytes = 0;
-      t->head_1xx = false;
-      size_t sp = 0, digits = 0;
-      uint16_t code = 0;
-      while (sp < line.len && line.ptr[sp] != ' ') sp++;
-      while (sp + 1 + digits < line.len && line.ptr[sp + 1 + digits] >= '0' && line.ptr[sp + 1 + digits] <= '9')
-        code = (uint16_t)(code * 10 + (line.ptr[sp + 1 + digits++] - '0'));
-      const size_t after = sp + 1 + digits;
-      if (digits != 3 || (after < line.len && line.ptr[after] != ' ')) {
-        t->abort_text = "http: server sent an invalid status line; aborted";
-        taken = 0;
-      } else {
-        t->head_1xx = code < 200;
-        append_head_record(&t->head_raw, line);
-      }
-    } else if (t->max_head_bytes != 0 && t->head_bytes > t->max_head_bytes) {
+    if (t->max_head_bytes != 0 && t->head_bytes > t->max_head_bytes) {
       t->abort_text = "http: server response headers exceeded the limit; aborted";
       taken = 0;
-    } else if (line.len == 0) {
-      if (t->head_1xx)
+    } else {
+      const MsSpan line = trim_blanks(ms_span_of((const uint8_t *)buf, whole));
+      if (line.len >= 5 && __builtin_memcmp(line.ptr, "HTTP/", 5) == 0) {
         t->head_raw.len = 0;
-      else {
-        t->head_done = true;
-        wake(t);
-      }
-    } else
-      append_head_record(&t->head_raw, line);
+        t->head_1xx = false;
+        size_t sp = 0, digits = 0;
+        uint16_t code = 0;
+        while (sp < line.len && line.ptr[sp] != ' ') sp++;
+        while (sp + 1 + digits < line.len && line.ptr[sp + 1 + digits] >= '0' && line.ptr[sp + 1 + digits] <= '9')
+          code = (uint16_t)(code * 10 + (line.ptr[sp + 1 + digits++] - '0'));
+        const size_t after = sp + 1 + digits;
+        if (digits != 3 || (after < line.len && line.ptr[after] != ' ')) {
+          t->abort_text = "http: server sent an invalid status line; aborted";
+          taken = 0;
+        } else {
+          t->head_1xx = code < 200;
+          append_head_record(&t->head_raw, line);
+        }
+      } else if (line.len == 0) {
+        if (t->head_1xx)
+          t->head_raw.len = 0;
+        else {
+          t->head_done = true;
+          wake(t);
+        }
+      } else
+        append_head_record(&t->head_raw, line);
+    }
   }
   uv_mutex_unlock(&t->lock);
   return taken;

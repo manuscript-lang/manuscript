@@ -30,6 +30,7 @@ MS_LIST_DEFINE(InflightList, inflight_list, Inflight)
 typedef struct Worker {
   uv_process_t process;
   bool exited;
+  bool closed;
   int64_t status;
   bool signaled;
 } Worker;
@@ -53,12 +54,17 @@ typedef struct Supervisor {
 
 /* ---- the worker process ---- */
 
+static void worker_closed(uv_handle_t *handle) {
+  Worker *worker = (Worker *)handle;
+  worker->closed = true;
+}
+
 static void worker_exited(uv_process_t *process, int64_t status, int signal_number) {
   Worker *worker = (Worker *)process;
   worker->exited = true;
   worker->status = status;
   worker->signaled = signal_number != 0;
-  uv_close((uv_handle_t *)process, NULL);
+  uv_close((uv_handle_t *)process, worker_closed);
 }
 
 /* `name=value` as a C string the caller frees. */
@@ -89,13 +95,20 @@ static char **worker_environment(void) {
   return env;
 }
 
+static bool reap_worker(Supervisor *s, bool force_kill);
+
 static bool start_worker(Supervisor *s) {
   char exe[4096];
   size_t size = sizeof exe;
   if (uv_exepath(exe, &size) != 0) return false;
   uv_file to_child[2], from_child[2];
+  uv_fs_t request;
   if (uv_pipe(to_child, 0, 0) != 0) return false;
-  if (uv_pipe(from_child, 0, 0) != 0) return false;
+  if (uv_pipe(from_child, 0, 0) != 0) {
+    (void)uv_fs_close(NULL, &request, to_child[0], NULL);
+    (void)uv_fs_close(NULL, &request, to_child[1], NULL);
+    return false;
+  }
   char *args[] = {exe, (char *)"lsp", NULL};
   char **env = worker_environment();
   uv_stdio_container_t stdio[3];
@@ -111,10 +124,13 @@ static bool start_worker(Supervisor *s) {
   const int started = uv_spawn(uv_default_loop(), &worker->process, &options);
   for (size_t i = 0; env != NULL && env[i] != NULL; i++) ms_free(env[i]);
   ms_free(env);
-  uv_fs_t request;
   (void)uv_fs_close(NULL, &request, to_child[0], NULL);
   (void)uv_fs_close(NULL, &request, from_child[1], NULL);
   if (started != 0) {
+    if (worker->process.loop != NULL) {
+      uv_close((uv_handle_t *)&worker->process, worker_closed);
+      while (!worker->closed) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
+    }
     ms_free(worker);
     (void)uv_fs_close(NULL, &request, to_child[1], NULL);
     (void)uv_fs_close(NULL, &request, from_child[0], NULL);
@@ -125,9 +141,18 @@ static bool start_worker(Supervisor *s) {
   s->from_worker = fdopen(from_child[0], "rb");
   s->generation++;
   if (s->log) (void)fprintf(stderr, "ms-lsp: worker %d started\n", worker->process.pid);
-  if (s->to_worker == NULL || s->from_worker == NULL) return false;
+  if (s->to_worker == NULL || s->from_worker == NULL) {
+    if (s->to_worker == NULL) (void)uv_fs_close(NULL, &request, to_child[1], NULL);
+    if (s->from_worker == NULL) (void)uv_fs_close(NULL, &request, from_child[0], NULL);
+    (void)reap_worker(s, true);
+    return false;
+  }
   s->worker_reader = lsp_input_attach_handle(s->events, s->from_worker, s->generation, false);
-  return s->worker_reader != NULL;
+  if (s->worker_reader == NULL) {
+    (void)reap_worker(s, true);
+    return false;
+  }
+  return true;
 }
 
 typedef struct ReapTimer {
@@ -163,7 +188,7 @@ static bool reap_worker(Supervisor *s, bool force_kill) {
     uv_close((uv_handle_t *)&timer, reap_timer_closed);
     while (!rt.closed) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
   }
-  (void)uv_run(uv_default_loop(), UV_RUN_NOWAIT);
+  while (!worker->closed) (void)uv_run(uv_default_loop(), UV_RUN_ONCE);
   const bool clean = worker->status == 0 && !worker->signaled;
   ms_free(worker);
   s->worker = NULL;
