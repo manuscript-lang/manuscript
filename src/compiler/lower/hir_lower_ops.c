@@ -35,7 +35,7 @@ static const HirBinOp *find_hir_binop(MsBinaryOp op) {
   return NULL;
 }
 
-static const MsExpr *hl_const_expr(Lower *cx, const MsRef *ref) {
+const MsExpr *hl_const_expr(Lower *cx, const MsRef *ref) {
   if (ref == NULL || ref->kind != MS_REF_CONSTANT) return NULL;
   const MsSymbolId id = fn_symbol_at(cx, ref->decl);
   const MsDecl *decl = id == 0 ? NULL : cx->program->symbols.ptr[id].decl;

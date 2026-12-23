@@ -502,12 +502,18 @@ static bool look_record_within(const MsCheckProgram *program, MsTy ty, MsTyList 
   const MsTyRow *row = ms_ty_row(&program->types, ty);
   if ((row->kind != MS_TY_TYPE && row->kind != MS_TY_ALTERNATIVE) || row->def == 0) return false;
   const MsDef *def = ms_defs_get(&program->defs, row->def);
+  const MsDecl *decl = program->symbols.ptr[def->symbol].decl;
   if (row->kind == MS_TY_ALTERNATIVE) {
-    for (size_t k = 0; k < def->cases.len; k++)
-      for (size_t f = 0; f < def->cases.ptr[k].fields.len; f++) if (look_record_within(program, def->cases.ptr[k].fields.ptr[f].ty, seen)) return true;
+    for (size_t k = 0; k < def->cases.len; k++) {
+      const bool has_c = decl != NULL && decl->kind == MS_D_ENUM && k < decl->u.enumeration.cases.len;
+      for (size_t f = 0; f < def->cases.ptr[k].fields.len; f++) {
+        const MsTypeRef *w =
+            (has_c && f < decl->u.enumeration.cases.ptr[k]->fields.len) ? decl->u.enumeration.cases.ptr[k]->fields.ptr[f]->ty : NULL;
+        if ((w != NULL && w->is_ref) || look_record_within(program, def->cases.ptr[k].fields.ptr[f].ty, seen)) return true;
+      }
+    }
     return false;
   }
-  const MsDecl *decl = program->symbols.ptr[def->symbol].decl;
   for (uint32_t i = 0; decl != NULL && decl->kind == MS_D_TYPE && i < decl->u.type.fields.len; i++) {
     const MsTypeRef *w = decl->u.type.fields.ptr[i]->ty;
     if ((w != NULL && w->is_ref) || (i < def->fields.len && look_record_within(program, def->fields.ptr[i].ty, seen))) return true;

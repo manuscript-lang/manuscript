@@ -294,9 +294,18 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       const MirField *fields = is_case ? hl->cx->module->alts.ptr[d->id].cases[call->callee.index].fields
                                        : hl->cx->module->type_defs.ptr[d->id].fields;
       for (uint32_t i = 0; i < total; i++) {
-        args[i] = (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED)
-                      ? hl_emit_default_arg(hl, t, call, i, fields[i].ty, args, NULL, NULL)
-                      : hl_eval_op(hl, hl_call_arg_op(t, call, i), fields[i].ty, !fields[i].borrowed);
+        if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
+          args[i] = hl_emit_default_arg(hl, t, call, i, fields[i].ty, args, NULL, NULL);
+        } else {
+          MirValue v = hl_eval_op(hl, hl_call_arg_op(t, call, i), fields[i].ty, !fields[i].borrowed);
+          if (fields[i].borrowed && mir_ty_data(hl->cx->module, fields[i].ty)->kind == MK_IFACE) {
+            const MirInstList *il = &hl->b->func.blocks.ptr[hl->b->cur].insts;
+            const MirInst *last = il->len > 0 && il->ptr[il->len - 1].res == v ? &il->ptr[il->len - 1] : NULL;
+            const bool fresh = last != NULL && last->op == MOP_IfaceNew && !mir_iface_is_is(last);
+            if (!fresh) v = mir_b_emit1(hl->b, MOP_IfaceNew, v, mir_imm_none(), fields[i].ty);
+          }
+          args[i] = v;
+        }
       }
       made = mir_b_emit(hl->b, is_case ? MOP_AltNew : MOP_TypeNew, args, total,
                         is_case ? mir_imm_case(d->id, call->callee.index) : mir_imm_type(d->id), dst_ty);

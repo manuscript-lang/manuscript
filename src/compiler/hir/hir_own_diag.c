@@ -890,3 +890,83 @@ bool hir_place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *fn, 
   }
   return true;
 }
+
+bool hir_is_whole_case_move(const MsCheckProgram *prog, const HirFunc *fn, HirPlace p) {
+  if (p.proj_len < 2 || (p.proj_len % 2u) != 0) return false;
+  MsTy cur_ty = fn->locals.ptr[p.root].ty;
+  for (uint32_t k = 0; k < p.proj_len; k += 2) {
+    const HirProj cp = fn->projs.ptr[p.proj_at + k], fp = fn->projs.ptr[p.proj_at + k + 1];
+    if (cp.kind != HP_CASE || fp.kind != HP_FIELD) return false;
+    if (ms_ty_is(&prog->types, cur_ty, MS_BUILTIN_Nullable)) cur_ty = ms_ty_unwrap_nullable(&prog->types, cur_ty);
+    else if (ms_ty_is(&prog->types, cur_ty, MS_BUILTIN_Result))
+      cur_ty = cp.idx == 0 ? ms_ty_unwrap_result(&prog->types, cur_ty) : MS_TY_NONE;
+    else {
+      const MsDef *def = ms_check_def_of(prog, cur_ty);
+      if (def != NULL && cp.idx < def->cases.len && def->cases.ptr[cp.idx].fields.len == 1)
+        cur_ty = def->cases.ptr[cp.idx].fields.ptr[0].ty;
+      else return false;
+    }
+  }
+  return true;
+}
+
+HirPlaceIndex hir_place_index_build(MsArena *arena, const MsCheckProgram *prog, const HirFunc *fn, uint32_t nplaces) {
+  const uint32_t nlocals = (uint32_t)fn->locals.len;
+  HirPlaceIndex pix = {
+      .first = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, nlocals + 1),
+      .root = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, nlocals + 1),
+      .next = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, nplaces + 1),
+      .proj_moved = MS_ARENA_NEW_ARRAY(arena, uint8_t, nlocals + 1),
+      .needs_drop = MS_ARENA_NEW_ARRAY(arena, uint8_t, nplaces + 1),
+      .track_move = MS_ARENA_NEW_ARRAY(arena, uint8_t, nplaces + 1),
+      .unwind_cand = MS_ARENA_NEW_ARRAY(arena, uint8_t, nplaces + 1),
+      .nlocals = nlocals,
+  };
+  for (uint32_t l = 0; l < nlocals; l++) pix.first[l] = pix.root[l] = HIR_NO_PLACE;
+  for (uint32_t p = nplaces; p > 0; p--) {
+    const uint32_t pid = p - 1;
+    const HirPlace pl = fn->places.ptr[pid];
+    if (pl.root < nlocals) {
+      pix.next[pid] = pix.first[pl.root];
+      pix.first[pl.root] = pid;
+      if (pl.proj_len == 0) pix.root[pl.root] = pid;
+    } else {
+      pix.next[pid] = HIR_NO_PLACE;
+    }
+    const bool nd = hir_ty_needs_drop(prog, pl.ty);
+    pix.needs_drop[pid] = nd ? 1u : 0u;
+    if (nd && pl.proj_len == 0 && pl.root < nlocals &&
+        (fn->locals.ptr[pl.root].flags & (HIR_LF_ALIAS | HIR_LF_FLAG | HIR_LF_INT)) == 0 &&
+        !ms_check_holds_resource((MsCheckProgram *)(uintptr_t)prog, pl.ty)) {
+      pix.unwind_cand[pid] = 1u;
+    }
+  }
+  for (uint32_t pid = 0; pid < nplaces; pid++) {
+    const HirLocal root = fn->places.ptr[pid].root;
+    const HirPlaceId rp = root < nlocals ? pix.root[root] : HIR_NO_PLACE;
+    if (pix.needs_drop[pid] || (rp < nplaces && pix.needs_drop[rp]) ||
+        (root < nlocals && fn->locals.ptr[root].ty == MS_TY_NONE && (fn->locals.ptr[root].flags & HIR_LF_VAR) != 0)) {
+      pix.track_move[pid] = 1u;
+    }
+  }
+  return pix;
+}
+
+void hir_own_prepend_flag_inits(HirFunc *fn, const HirLocal *flags, uint32_t nplaces,
+                                const HirParkedCloseList *parked) {
+  HirStmtList init_flags = {0};
+  for (uint32_t p = 0; p < nplaces; p++) {
+    if (flags[p] != HIR_NO_LOCAL) {
+      const bool param_live = fn->places.ptr[p].root < fn->nparams;
+      hir_stmt_list_push(&init_flags, (HirStmt){.kind = HS_SET_FLAG, .flag_val = param_live, .local = flags[p]});
+    }
+  }
+  for (size_t pk = 0; pk < parked->len; pk++)
+    hir_stmt_list_push(&init_flags, (HirStmt){.kind = HS_SET_FLAG, .flag_val = false, .local = parked->ptr[pk].flag});
+  if (init_flags.len > 0) {
+    HirBlockData *entry = &fn->blocks.ptr[0];
+    for (size_t i = 0; i < entry->stmts.len; i++) hir_stmt_list_push(&init_flags, entry->stmts.ptr[i]);
+    hir_stmt_list_free(&entry->stmts);
+    entry->stmts = init_flags;
+  }
+}

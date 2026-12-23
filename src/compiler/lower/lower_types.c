@@ -218,12 +218,20 @@ static MirTy lower_alt(Lower *cx, MsTy ty) {
   const MirTy result = mir_ty_alt(cx->module, id);
   lower_ty_map_put(&cx->types, ty, result);
   lower_source_list_push(&cx->sources, (LowerSource){result, ty});
+  const MsDecl *decl = def->symbol != 0 ? cx->program->symbols.ptr[def->symbol].decl : NULL;
   MirCaseDef *cases = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirCaseDef, def->cases.len + 1);
   for (size_t i = 0; i < def->cases.len; i++) {
     const MsTyCase *src = &def->cases.ptr[i];
     cases[i].name = mir_name(cx->module, ms_names_span(cx->program->names, src->name));
     cases[i].fields = lower_fields(cx, ty, def, src->fields.ptr, src->fields.len);
     cases[i].nfields = (uint32_t)src->fields.len;
+    if (decl != NULL && decl->kind == MS_D_ENUM && i < decl->u.enumeration.cases.len &&
+        decl->u.enumeration.cases.ptr[i]->fields.len == src->fields.len) {
+      for (size_t f = 0; f < src->fields.len; f++) {
+        const MsTypeRef *w = decl->u.enumeration.cases.ptr[i]->fields.ptr[f]->ty;
+        cases[i].fields[f].borrowed = w != NULL && w->is_ref && mir_ty_data(cx->module, cases[i].fields[f].ty)->kind != MK_REF;
+      }
+    }
   }
   MirAltDef *alt = &cx->module->alts.ptr[id];
   alt->opaque = ms_check_def_opaque(cx->program, def);

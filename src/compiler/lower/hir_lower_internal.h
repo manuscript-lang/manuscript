@@ -23,6 +23,7 @@ typedef struct HirLowerCtx {
   MirVar *vars;
   MirTy *local_tys;
   uint8_t *borrowed_local;
+  uint8_t *owned_written;
   uint8_t *c_view_local;
   uint32_t *res_closer;
   MirValue *res_live;
@@ -218,6 +219,7 @@ bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MirTy to_ty, bool owned);
 void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *opt_params, uint8_t *mir_reachable);
 void hl_emit_default_drops(HirLowerCtx *hl, const MirValue *def_drop_flags);
+const MsExpr *hl_const_expr(Lower *cx, const MsRef *ref);
 MirTy hl_c_union_field_ty(Lower *cx, MirTy uty, uint32_t idx);
 MirValue hl_run_synthetic_native(Lower *cx, const MsFacts *facts, const LowerSubst *subst, MirBuilder *b,
                                  const MsExpr *mem, const MsRef *ref, MsTy callee_ty, MirTy recv_slot,

@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "`k` was already moved; clone it before moving, borrow it instead, or stop using it after the move",
+        "position": {
+          "file": "index-move-and-enum-borrow-escape.ms",
+          "line": 11,
+          "column": 5,
+          "offset": 234
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter",
+        "position": {
+          "file": "index-move-and-enum-borrow-escape.ms",
+          "line": 25,
+          "column": 5,
+          "offset": 399
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/index-move-and-enum-borrow-escape.ms:11:5: type: `k` was already moved; clone it before moving, borrow it instead, or stop using it after the move\n    |\n 11 |     return m[k]\n    |     ^\n<DIR>/index-move-and-enum-borrow-escape.ms:25:5: type: returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter\n    |\n 25 |     return BorrowedText.View(ref: TextRef(text: local))\n    |     ^\n2 errors; fix them and re-run\n"
+    }
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "opt-hir-lower-round7-regressions.ms::opt_loop does not hoist payload AltGet out of conditional on boxed Optional",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "opt-hir-lower-round7-regressions.ms::opt_loop rejects multi-edge latches so bounds checks still fire",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "opt-hir-lower-round7-regressions.ms::hir_own kill seeding preserves HP_INDEX keys and closure captures across blocks",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "opt-hir-lower-round7-regressions.ms::streaming map entries falls back when mutated via var index arg",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "opt-hir-lower-round7-regressions.ms::iterating map with boxed Optional MapEntry does not leak",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "opt-hir-lower-round7-regressions.ms::enum borrowed interface field does not clone non-Clonable concrete resource",
+          "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "opt-hir-lower-round7-regressions.ms::conditional const.view arms do not leak",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 7,
+        "selected": 7,
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "7 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}
