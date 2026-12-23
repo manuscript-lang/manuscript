@@ -100,11 +100,18 @@ static void hl_c_struct_xfer(HirLowerCtx *hl, MirValue ptr, MirValue ms_slot, Mi
   (void)mir_c_layout(&l, ty, co);
   (void)mir_type_layout(&l, ty, mo);
   for (size_t i = 0; i < leaves.len; i++) {
-    const MirTy lty = hl_c_leaf_ty((MirLeaf)leaves.ptr[i]);
+    const MirLeaf lf = (MirLeaf)leaves.ptr[i];
+    const MirTy lty = hl_c_leaf_ty(lf);
+    const uint32_t ls = mir_leaf_size(lf);
+    const uint32_t unal = (ls > 1 && (mo[i] % ls) != 0) ? 1u : 0u;
     const MirValue ca = hl_c_ptr_add(hl->b, ptr, co[i]);
     const MirValue ma = hl_c_ptr_add(hl->b, ms_slot, mo[i]);
-    if (is_load) mir_b_store(hl->b, ma, hl_c_load_val(hl, ca, lty));
-    else (void)mir_b_emit2(hl->b, MOP_Store, ca, mir_b_load(hl->b, ma, lty), (MirImm){.b = 1}, MIR_NONE);
+    if (is_load) {
+      (void)mir_b_emit2(hl->b, MOP_Store, ma, hl_c_load_val(hl, ca, lty), (MirImm){.b = unal}, MIR_NONE);
+    } else {
+      const MirValue v = mir_b_emit1(hl->b, MOP_Load, ma, (MirImm){.tag = MI_TY, .a = lty, .b = unal}, lty);
+      (void)mir_b_emit2(hl->b, MOP_Store, ca, v, (MirImm){.b = 1}, MIR_NONE);
+    }
   }
   ms_free(co);
   ms_free(mo);

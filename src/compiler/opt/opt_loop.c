@@ -155,6 +155,15 @@ static void find_invariant_slots(const MirFunc *f, const bool *in_loop, const Mi
       inv_slot[v] = true;
     }
   }
+  bool loop_writes = false;
+  for (uint32_t bi = 0; bi < f->blocks.len && !loop_writes; bi++) {
+    if (!in_loop[bi]) continue;
+    const MirBlockData *b = &f->blocks.ptr[bi];
+    for (uint32_t ii = 0; ii < b->insts.len; ii++) {
+      const MirOp op = b->insts.ptr[ii].op;
+      if (op == MOP_Store || op == MOP_Call) { loop_writes = true; break; }
+    }
+  }
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     const MirBlockData *b = &f->blocks.ptr[bi];
     const bool inside = in_loop[bi];
@@ -168,7 +177,7 @@ static void find_invariant_slots(const MirFunc *f, const bool *in_loop, const Mi
         } else {
           const bool ok_out = (in->op == MOP_Load || in->op == MOP_Store || in->op == MOP_Drop || in->op == MOP_Release) &&
                               k == 0;
-          const bool ok_call = in->op == MOP_Call;
+          const bool ok_call = !loop_writes && in->op == MOP_Call;
           if (!ok_out && !ok_call) inv_slot[v] = false;
         }
       }

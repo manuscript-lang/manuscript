@@ -100,14 +100,14 @@ void hl_emit_unwind_exit(HirLowerCtx *hl) {
     }
     target = hl->unwind_bb;
   }
-  if (hl->cur_call != NULL && hl->cur_call->nunwind_drops > 0) {
+  if (hl->cur_unwind_drops != NULL && hl->cur_nunwind_drops > 0) {
     const uint32_t np = hl->hfn->nparams;
-    const uint32_t cap = hl->cur_call->nunwind_drops;
+    const uint32_t cap = hl->cur_nunwind_drops;
     HirLocal stack_buf[64];
     HirLocal *drops = cap <= 64 ? stack_buf : ms_alloc(cap * sizeof *drops);
     uint32_t nd = 0;
     for (uint32_t k = 0; k < cap; k++) {
-      const HirLocal idx = hl->cur_call->unwind_drops[k];
+      const HirLocal idx = hl->cur_unwind_drops[k];
       if (idx >= hl->hfn->locals.len || hl->slots[idx] != MIR_NONE || hl->vars[idx] == MIR_NONE) continue;
       if (hl->local_tys[idx] == MIR_PTR || !mir_needs_drop(hl->cx->module, hl->local_tys[idx])) continue;
       if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
@@ -140,7 +140,7 @@ void hl_emit_fault_site(HirLowerCtx *hl, MirValue checked) {
   mir_b_switch_to(hl->b, ok_bb);
 }
 
-void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v) {
+void hl_emit_unwind_check_dropping_list(HirLowerCtx *hl, const MirValue *vals, const bool *drop, uint32_t count) {
   /* A stdlib `drop` hook runs during unwind without pausing `msrt_unwinding`, so checking the flag
    * after a call inside `drop` would abort cleanup mid-way (e.g. leaking Table.index or a spinlock). */
   if (hl->is_drop && !hl->stub->closer) return;
@@ -149,12 +149,20 @@ void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v) {
   }
   const MirValue unw = mir_b_call_rt(hl->b, hl->cx->unwinding, NULL, 0);
   const MirBlock ok_bb = lower_branch_fail(hl->b, unw, true, true);
-  if (v != MIR_NONE && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, v))) mir_b_drop(hl->b, v);
+  for (uint32_t i = 0; i < count; i++) {
+    if ((drop == NULL || drop[i]) && vals[i] != MIR_NONE && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, vals[i]))) {
+      mir_b_drop(hl->b, vals[i]);
+    }
+  }
   hl_emit_unwind_exit(hl);
   mir_b_switch_to(hl->b, ok_bb);
 }
 
-void hl_emit_unwind_check(HirLowerCtx *hl) { hl_emit_unwind_check_dropping(hl, MIR_NONE); }
+void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v) {
+  hl_emit_unwind_check_dropping_list(hl, &v, NULL, v != MIR_NONE ? 1u : 0u);
+}
+
+void hl_emit_unwind_check(HirLowerCtx *hl) { hl_emit_unwind_check_dropping_list(hl, NULL, NULL, 0); }
 
 MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
   HirProgram *hir = ms_hir_attach(hl->cx->program);

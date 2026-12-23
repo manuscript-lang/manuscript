@@ -347,6 +347,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     }
     if (total == 1 && ms_span_is_text(nm, "clone") && dst_ty == rty) {
       const MirValue res = mir_needs_drop(hl->cx->module, rty) ? mir_b_clone(hl->b, recv, rty) : recv;
+      if (mir_needs_drop(hl->cx->module, rty)) hl_emit_unwind_check(hl);
       hl_store_call_result(hl, t, res, dst_ty, true);
         return true;
     }
@@ -354,8 +355,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       const MirIfaceDef *iface = &hl->cx->module->ifaces.ptr[rd->id];
       const uint32_t idx = hl_operation_index(hl->cx, hl->facts, hl->subst, t, call->callee.index);
       const MirTy ret_ty = iface->methods[idx].ret;
-      MirValue conv_drops[16];
-      uint32_t nconv_drops = 0;
+      MirValue ibslots[16], iwb[16], conv_drops[16];
+      MirTy ibtys[16];
+      uint32_t inbox = 0, nconv_drops = 0;
       args[0] = recv;
       for (uint32_t i = 1; i < total; i++) {
         if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
@@ -369,7 +371,10 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
         }
         const HirOperand op = hl_call_arg_op(t, call, i);
         if ((call->args[i].flags & MS_PARAM_VAR) != 0) {
-          args[i] = hl_var_arg_addr(hl, op.place);
+          MirValue bs = MIR_NONE, wb = MIR_NONE;
+          MirTy bt = MIR_VOID;
+          args[i] = hl_var_arg_pass(hl, op, &bs, &bt, &wb);
+          if (bs != MIR_NONE && inbox < 16) { ibslots[inbox] = bs; ibtys[inbox] = bt; iwb[inbox++] = wb; }
         } else {
           const bool owned = (call->args[i].flags & MS_PARAM_MOVE) != 0;
           const MirTy want = i - 1 < iface->methods[idx].nparams ? iface->methods[idx].params[i - 1] : MIR_NONE;
@@ -395,6 +400,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
         res = mir_b_emit(hl->b, MOP_Call, args, total, (MirImm){.tag = MI_METHOD, .a = rd->id, .b = idx}, ret_ty);
       }
       for (uint32_t i = 0; i < nconv_drops; i++) mir_b_drop(hl->b, conv_drops[i]);
+      hl_var_arg_cleanup(hl, ibslots, ibtys, iwb, inbox);
       hl_emit_unwind_check(hl);
       if (ret_ty != MIR_VOID && dst_ty != MIR_VOID) {
         if (dst_is_ref && mir_b_ty(hl->b, res) == MIR_PTR) {
@@ -458,7 +464,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       const MirValue fn_val = hl_deref_val(hl, hl_eval_op(hl, t->value, MIR_NONE, false), NULL);
       const MirTyData *fd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, fn_val));
       MirValue fstack[17], *fargs = total + 1 <= 17 ? fstack : ms_alloc((total + 1) * sizeof *fargs);
-      MirValue bslots[16], conv_drops[16];
+      MirValue bslots[16], bwb[16], conv_drops[16];
       MirTy btys[16];
       uint32_t nbox = 0, nconv_drops = 0;
       fargs[0] = fn_val;
@@ -469,10 +475,10 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
         }
         const HirOperand op = hl_call_arg_op(t, call, i);
         if (mir_param_is_var(fd->owned, i)) {
-          MirValue bs = MIR_NONE;
+          MirValue bs = MIR_NONE, wb = MIR_NONE;
           MirTy bt = MIR_VOID;
-          fargs[i + 1] = hl_var_arg_pass(hl, op, &bs, &bt);
-          if (bs != MIR_NONE && nbox < 16) { bslots[nbox] = bs; btys[nbox++] = bt; }
+          fargs[i + 1] = hl_var_arg_pass(hl, op, &bs, &bt, &wb);
+          if (bs != MIR_NONE && nbox < 16) { bslots[nbox] = bs; btys[nbox] = bt; bwb[nbox++] = wb; }
         } else {
           const bool owned = mir_owns(fd->owned, i);
           const MirValue raw = hl_load_operand(hl, op, owned, NULL);
@@ -489,7 +495,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       }
       const MirValue res = mir_b_emit(hl->b, MOP_Call, fargs, total + 1, (MirImm){0}, fd->elem);
       for (uint32_t i = 0; i < nconv_drops; i++) mir_b_drop(hl->b, conv_drops[i]);
-      hl_var_arg_cleanup(hl, bslots, btys, nbox);
+      hl_var_arg_cleanup(hl, bslots, btys, bwb, nbox);
       hl_emit_unwind_check(hl);
       if (fd->elem != MIR_VOID) hl_store_call_result(hl, t, res, dst_ty, true);
       if (fargs != fstack) ms_free(fargs);
@@ -613,7 +619,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
   if (cf->nparams != total) {
     return false;
   }
-  MirValue dbslots[16], conv_drops[16];
+  MirValue dbslots[16], dwb[16], conv_drops[16];
   MirTy dbtys[16];
   uint32_t dnbox = 0, nconv_drops = 0;
   for (uint32_t i = 0; i < total; i++) {
@@ -624,7 +630,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       if (dv == MIR_NONE) return false;
       cf = &hl->cx->module->funcs.ptr[callee];
       if (err_rty != MIR_NONE) {
-        dv = hl_emit_fallible_default_unwrap(hl, t, cf, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dnbox);
+        dv = hl_emit_fallible_default_unwrap(hl, t, cf, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dwb, dnbox,
+                                             conv_drops, nconv_drops);
       }
       if (cf->params[i].mode != MM_MOVE && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, dv)) && nconv_drops < 16) {
         conv_drops[nconv_drops++] = dv;
@@ -636,11 +643,11 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     const bool is_var =
         cf->params[i].ty == MIR_PTR && ((call->args[i].flags & MS_PARAM_VAR) != 0 || (i == 0 && mutating_recv));
     if (is_var) {
-      MirValue bs = MIR_NONE;
+      MirValue bs = MIR_NONE, wb = MIR_NONE;
       MirTy bt = MIR_VOID;
-      const MirValue va = hl_var_arg_pass(hl, op, &bs, &bt);
+      const MirValue va = hl_var_arg_pass(hl, op, &bs, &bt, &wb);
       if (va == MIR_NONE) { return false; }
-      if (bs != MIR_NONE && dnbox < 16) { dbslots[dnbox] = bs; dbtys[dnbox++] = bt; }
+      if (bs != MIR_NONE && dnbox < 16) { dbslots[dnbox] = bs; dbtys[dnbox] = bt; dwb[dnbox++] = wb; }
       args[i] = va;
       continue;
     }
@@ -668,12 +675,16 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
                             : NULL;
   if (cd != NULL && cd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[cd->id].clone_fn1 == callee + 1 &&
       hl->b->func.name != cf->name) {
-    hl_store_place(hl, t->dst, mir_b_clone(hl->b, args[0], dst_ty));
+    const MirValue cv = mir_b_clone(hl->b, args[0], dst_ty);
+    for (uint32_t i = 0; i < nconv_drops; i++) mir_b_drop(hl->b, conv_drops[i]);
+    hl_var_arg_cleanup(hl, dbslots, dbtys, dwb, dnbox);
+    hl_emit_unwind_check(hl);
+    hl_store_place(hl, t->dst, cv);
     return true;
   }
   MirValue res = mir_b_call(hl->b, callee, args, total);
   for (uint32_t i = 0; i < nconv_drops; i++) mir_b_drop(hl->b, conv_drops[i]);
-  hl_var_arg_cleanup(hl, dbslots, dbtys, dnbox);
+  hl_var_arg_cleanup(hl, dbslots, dbtys, dwb, dnbox);
   hl_emit_unwind_check(hl);
   if (dst_ty != MIR_VOID) {
     const bool recv_moves = hl_call_recv_moves(hl, t);

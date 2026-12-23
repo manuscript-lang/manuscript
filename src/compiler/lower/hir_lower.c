@@ -116,6 +116,7 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
       d = mir_ty_data(hl->cx->module, cur);
     }
     if (d->is_opt && cur_case == UINT32_MAX && pr.kind != HP_CASE) {
+      if (addr == MIR_NONE) addr = mir_b_slot_with(hl->b, cur, mir_b_use_var(hl->b, hl->vars[p.root]), false);
       if (!ptr_is_opt_elem) {
         addr = mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(mir_b_opt_alt(hl->b, cur), MIR_OPT_SOME, 0), MIR_PTR);
       }
@@ -579,6 +580,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     for (size_t si = 0; si < bb->stmts.len && ok; si++) {
       const HirStmt s = bb->stmts.ptr[si];
       mir_b_set_loc(&b, (MirLoc){.file = b.func.loc.file, .line = s.pos.line, .col = s.pos.column});
+      hl.cur_unwind_drops = s.unwind_drops;
+      hl.cur_nunwind_drops = s.nunwind_drops;
       switch ((HirStmtKind)s.kind) {
       case HS_STORAGE_LIVE:
       case HS_NOP:
@@ -724,7 +727,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         }
         if (rv.kind == HRV_MAKE_MAP && rv.flag) {
           hl_emit_map_insert(&hl, s.dst, &rv, dty);
-          continue;
+          break;
         }
         const MirValue val = hl_emit_rvalue(&hl, &rv, dty, s.ast);
         if (val == MIR_NONE) { ok = false; break; }
@@ -769,10 +772,14 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         break;
       }
       }
+      hl.cur_unwind_drops = NULL;
+      hl.cur_nunwind_drops = 0;
     }
     if (!ok) break;
     const HirTerm t = bb->term;
     mir_b_set_loc(&b, (MirLoc){.file = b.func.loc.file, .line = t.pos.line, .col = t.pos.column});
+    hl.cur_unwind_drops = t.unwind_drops;
+    hl.cur_nunwind_drops = t.nunwind_drops;
     switch ((HirTermKind)t.kind) {
     case HT_GOTO:
       mir_b_jmp(&b, mblocks[t.target]);
@@ -871,9 +878,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       break;
     case HT_CALL: {
       bool diverged = false;
-      hl.cur_call = &t;
       const bool call_ok = hl_emit_call(&hl, &t, &diverged);
-      hl.cur_call = NULL;
       if (!call_ok) { ok = false; break; }
       if (!diverged) {
         mir_b_jmp(&b, mblocks[t.target]);
@@ -895,6 +900,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       ok = false;
       break;
     }
+    hl.cur_unwind_drops = NULL;
+    hl.cur_nunwind_drops = 0;
     hl_seal_succs(&b, nblocks, &t, mblocks, pred_rem);
   }
   for (uint32_t ri = 1; ri < nrpo; ri++) mir_b_seal_block(&b, mblocks[rpo[ri]]);

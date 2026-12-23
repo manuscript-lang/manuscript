@@ -37,7 +37,8 @@ typedef struct HirLowerCtx {
   uint32_t ret_alt_id;
   MirTy err_ty;
   MirTy opt_err_ty;
-  const HirTerm *cur_call;
+  const HirLocal *cur_unwind_drops;
+  uint32_t cur_nunwind_drops;
   const MirFunc *stub;
   uint32_t poff;
   bool is_drop;
@@ -165,12 +166,13 @@ void hl_emit_simd_store(HirLowerCtx *hl, MirValue seq, MirValue index, MirValue 
 MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t);
 bool hl_emit_cfn_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty);
 bool hl_try_inline_extern(HirLowerCtx *hl, MsSpan nm, const MirValue *vals, uint32_t n, MirTy ret_ty, MirValue *out);
-MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty);
-void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys, uint32_t n);
+MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, MirTy *box_ty, MirValue *wb_addr);
+void hl_var_arg_cleanup(HirLowerCtx *hl, const MirValue *slots, const MirTy *tys, const MirValue *wb_addrs, uint32_t n);
 bool hl_is_int_wrapper(const MirModule *m, MirTy ty);
 bool hl_is_plain_enum_ty(const MirModule *m, MirTy ty);
 bool hl_is_all_opt_record(const MirModule *m, MirTy ty);
 void hl_emit_opt_pair(HirLowerCtx *hl, MirValue v, MirValue *vals, uint8_t *modes, MirTy *tys, uint32_t *cnt);
+void hl_emit_unwind_check_dropping_list(HirLowerCtx *hl, const MirValue *vals, const bool *drop, uint32_t count);
 void hl_emit_unwind_check_dropping(HirLowerCtx *hl, MirValue v);
 bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stub, uint32_t func_slot,
                         const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty, bool is_closure);
@@ -210,7 +212,8 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
                              MirTy dst_ty, const MirValue *prev_args, MirValue *err_out, MirTy *err_ty_out);
 MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MirFunc *cf, uint32_t param_idx,
                                          MirTy dst_ty, MirValue err_res, MirTy err_rty, const MirValue *args,
-                                         const MirValue *dbslots, const MirTy *dbtys, uint32_t dnbox);
+                                         const MirValue *dbslots, const MirTy *dbtys, const MirValue *dwb, uint32_t dnbox,
+                                         const MirValue *conv_drops, uint32_t nconv_drops);
 MirValue hl_emit_c_union_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty);
 uint32_t hl_member_op_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const MsExpr *mem,
                             uint32_t fallback);

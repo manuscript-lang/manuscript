@@ -50,8 +50,8 @@ OptBorrows opt_borrows_of(MsArena *arena, const MirModule *m, const MirFunc *f) 
           else br.list[fill[inst->args[1]]++] = inst->args[0];
           continue;
         }
-        if (inst->res == MIR_NONE && mir_call_ext(inst) && m->externs.ptr[inst->imm.a].role == MR_VIEW_RESULT &&
-            inst->nargs >= 2) {
+        if ((inst->res == MIR_NONE || mir_value_ty(f, inst->res) == MIR_VOID) &&
+            opt_ext_role(m, inst) == MR_VIEW_RESULT && inst->nargs >= 2) {
           const MirValue out_slot = inst->args[inst->nargs - 1];
           for (uint32_t k = 0; k + 1 < inst->nargs; k++) {
             if (pass == 0) br.start[inst->args[k] + 1]++;
@@ -114,8 +114,9 @@ static bool *cpe_view_tainted(MsArena *arena, const MirModule *m, const MirFunc 
       const MirBlockData *blk = &f->blocks.ptr[b];
       for (uint32_t i = 0; i < blk->insts.len; i++) {
         const MirInst *inst = &blk->insts.ptr[i];
-        if (inst->op == MOP_Store && inst->nargs >= 2 && tainted[inst->args[1]] && !tainted[inst->args[0]]) {
-          tainted[inst->args[0]] = changed = true;
+        if (inst->op == MOP_Store && inst->nargs >= 2) {
+          if (tainted[inst->args[1]] && !tainted[inst->args[0]]) tainted[inst->args[0]] = changed = true;
+          if (tainted[inst->args[0]] && !tainted[inst->args[1]]) tainted[inst->args[1]] = changed = true;
         }
         if (inst->res != MIR_NONE && !tainted[inst->res] && inst->op != MOP_Clone && !mir_op_is_call((MirOp)inst->op)) {
           for (uint32_t k = 0; k < inst->nargs; k++) if (tainted[inst->args[k]]) { tainted[inst->res] = changed = true; break; }

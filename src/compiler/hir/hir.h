@@ -129,6 +129,8 @@ typedef struct HirStmt {
   HirPlaceId dst;
   HirLocal local;      /* for STORAGE_LIVE/DEAD, or drop flag_local */
   HirRvalue rvalue;
+  HirLocal *unwind_drops; /* live non-resource locals to drop if this stmt faults/unwinds */
+  uint32_t nunwind_drops;
 } HirStmt;
 MS_LIST_DEFINE(HirStmtList, hir_stmt_list, HirStmt)
 
