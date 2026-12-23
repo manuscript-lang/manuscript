@@ -84,6 +84,22 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
   if (!by_addr) args[0] = mir_b_load_or_take(&b, args[0], data_ty, takes_recv);
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (wrapped[i] != MIR_NONE) unwrap_iface_self(&b, args, i, target.params[i].ty, moved[i]);
   MirValue res = mir_b_call(&b, method, args, target.nparams);
+  const bool need_adapt =
+      res != MIR_NONE &&
+      ((target.ret != sig->ret &&
+        (target.ret == MIR_PTR ||
+         (lower_result_def(cx->module, target.ret, NULL) && lower_result_def(cx->module, sig->ret, NULL)))) ||
+       (target.ret == sig->ret &&
+        (target.ret_borrowed || (target.ret_view && lower_is_iface_or_opt(cx->module, sig->ret))) &&
+        !b.func.ret_borrowed && mir_needs_drop(cx->module, sig->ret)));
+  if (need_adapt) {
+    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+    const MirBlock ok = lower_branch_fail(&b, mir_b_call_rt(&b, cx->unwinding, NULL, 0), true, true);
+    for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (moved[i]) release_moved_iface(&b, wrapped[i]);
+    if (takes_recv) mir_b_free(&b, block);
+    lower_ret_undef(&b, b.func.ret_borrowed);
+    mir_b_switch_to(&b, ok);
+  }
   if (res != MIR_NONE && target.ret != sig->ret) {
     if (target.ret == MIR_PTR && sig->ret != MIR_PTR) {
       res = mir_b_load(&b, res, sig->ret);

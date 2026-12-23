@@ -291,9 +291,16 @@ static bool try_version_loop(MirModule *m, MirFunc *f, MsArena *a, const MirPred
       }
       if (in->op == MOP_Conv && in->nargs >= 1 && in->args[0] < nv && is_i64_ty(rty) &&
           is_i64_ty(mir_value_ty(f, in->args[0]))) {
+        const MirTy sty = mir_value_ty(f, in->args[0]);
         const LoopVal s = lval[in->args[0]];
         if (s.kind == LV_INV) lval[r] = (LoopVal){LV_INV, lb_conv(&lb, s.lo, rty), MIR_NONE};
-        else if (s.kind == LV_AFF) lval[r] = (LoopVal){LV_AFF, lb_conv(&lb, s.lo, rty), lb_conv(&lb, s.last, rty)};
+        else if (s.kind == LV_AFF) {
+          if (sty == MIR_UINT64 && rty == MIR_INT)
+            guard = lb_and(&lb, guard, lb_cmp(&lb, MCC_ULE, s.last, lb_const(&lb, INT64_MAX, MIR_UINT64), MIR_UINT64));
+          else if (sty == MIR_INT && rty == MIR_UINT64)
+            guard = lb_and(&lb, guard, lb_cmp(&lb, MCC_GE, s.lo, lb_const(&lb, 0, MIR_INT), MIR_INT));
+          lval[r] = (LoopVal){LV_AFF, lb_conv(&lb, s.lo, rty), lb_conv(&lb, s.last, rty)};
+        }
         continue;
       }
       if (in->nargs < 2 || in->args[0] >= nv || in->args[1] >= nv) continue;

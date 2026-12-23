@@ -270,7 +270,13 @@ static uint32_t build_slot_thunk(Lower *cx, const char *kind, uint32_t method, M
   const MirValue slot = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, returns_result ? mret : MIR_VOID);
   const MirValue closed = mir_b_call1(&b, method, mir_b_load_or_take(&b, slot, ty, mir_needs_drop(cx->module, ty)));
   if (returns_result) { mir_b_ret(&b, closed); return lower_b_finish(&b); }
-  if (closed != MIR_NONE && mir_needs_drop(cx->module, mret)) mir_b_drop(&b, closed);
+  if (closed != MIR_NONE && mir_needs_drop(cx->module, mret)) {
+    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+    const MirBlock ok = lower_branch_fail(&b, mir_b_call_rt(&b, cx->unwinding, NULL, 0), true, true);
+    mir_b_ret(&b, mir_b_unit(&b));
+    mir_b_switch_to(&b, ok);
+    mir_b_drop(&b, closed);
+  }
   mir_b_ret(&b, mir_b_unit(&b));
   return lower_b_finish(&b);
 }
