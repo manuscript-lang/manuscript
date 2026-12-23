@@ -581,6 +581,84 @@ static void test_known_alt_drops_specializes_and_guards(void) {
   mir_module_free(&m);
 }
 
+/* opt_lastuse_func must neither drop a leaf-inlined constructor on its unwind branch nor hoist a drop
+ * across a mixed-ownership merge block (where one predecessor already dropped the value). */
+static void test_lastuse_leafinline_unwind_and_mixed_merge(void) {
+  MirModule m;
+  mir_module_init(&m);
+  const uint32_t tid = mir_add_type(&m, mir_name(&m, ms_span_of_text("BoxStr")));
+  MirField *tf = MS_ARENA_NEW_ARRAY(&m.arena, MirField, 1);
+  tf[0] = (MirField){.name = mir_name(&m, ms_span_of_text("s")), .ty = MIR_STR};
+  m.type_defs.ptr[tid].fields = tf;
+  m.type_defs.ptr[tid].nfields = 1;
+  const MirTy box_ty = mir_ty_type(&m, tid);
+  const uint32_t unw_ext =
+      mir_extern_get(&m, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+  const MirTy rep_p[1] = {MIR_STR};
+  const uint32_t make_str = mir_extern_get(&m, ms_span_of_text("msrt_string_clone"), rep_p, 1, MIR_STR, true, MR_NONE);
+  const MirTy upd_p[2] = {MIR_PTR, box_ty};
+  const uint32_t upd_ext = mir_extern_get(&m, ms_span_of_text("use_slot_and_box"), upd_p, 2, MIR_VOID, false, MR_NONE);
+  const MirTy use_p[1] = {MIR_STR};
+  const uint32_t use_ext = mir_extern_get(&m, ms_span_of_text("use_str"), use_p, 1, MIR_VOID, false, MR_NONE);
+
+  /* Case 1: MOP_TypeNew before msrt_unwinding() whose unwind branch merges with a post-drop unwind block
+   * that loads a slot passed alongside the BoxStr to a call (putting the slot in BoxStr's lu_family). */
+  MirBuilder b;
+  const MirParam ps[1] = {{MIR_STR, MM_BORROW}};
+  MirValue pv[1];
+  mir_b_init(&b, &m, mir_name(&m, ms_span_of_text("lu_leafinline_unw")), ps, 1, MIR_VOID);
+  mir_b_params(&b, pv, 1);
+  const MirValue slot = mir_b_slot(&b, MIR_STR);
+  mir_b_store(&b, slot, pv[0]);
+  const MirValue s = mir_b_call_rt(&b, make_str, &pv[0], 1);
+  const MirValue box = mir_b_emit(&b, MOP_TypeNew, &s, 1, mir_imm_type(tid), box_ty);
+  const MirValue u0 = mir_b_call_rt(&b, unw_ext, NULL, 0);
+  const MirBlock b_unw0 = mir_b_new_block(&b), b_ok0 = mir_b_new_block(&b);
+  const MirBlock b_unw1 = mir_b_new_block(&b), b_ok1 = mir_b_new_block(&b);
+  const MirBlock b_shared = mir_b_new_block(&b);
+  mir_b_cond(&b, u0, b_unw0, b_ok0);
+
+  mir_b_switch_to(&b, b_unw0);
+  mir_b_jmp(&b, b_shared);
+
+  mir_b_switch_to(&b, b_ok0);
+  const MirValue uargs[2] = {slot, box};
+  (void)mir_b_call_rt(&b, upd_ext, uargs, 2);
+  const MirValue u1 = mir_b_call_rt(&b, unw_ext, NULL, 0);
+  mir_b_cond(&b, u1, b_unw1, b_ok1);
+
+  mir_b_switch_to(&b, b_unw1);
+  mir_b_drop(&b, box);
+  mir_b_jmp(&b, b_shared);
+
+  mir_b_switch_to(&b, b_shared);
+  const MirValue lv = mir_b_load(&b, slot, MIR_STR);
+  (void)mir_b_call_rt(&b, use_ext, &lv, 1);
+  mir_b_ret(&b, MIR_NONE);
+
+  mir_b_switch_to(&b, b_ok1);
+  mir_b_drop(&b, box);
+  mir_b_ret(&b, MIR_NONE);
+
+  uint32_t id = MIR_NONE;
+  CHECK(mir_b_finish(&b, &id));
+  CHECK(verifies(&m));
+
+  (void)opt_lastuse_func(&m, &m.funcs.ptr[id]);
+  CHECK(verifies(&m));
+  const MirFunc *fn = &m.funcs.ptr[id];
+  /* Neither b_unw0 nor b_shared may contain a drop of `box` (would drop unowned value or double-free). */
+  for (uint32_t ii = 0; ii < fn->blocks.ptr[b_unw0].insts.len; ii++) {
+    const MirInst *in = &fn->blocks.ptr[b_unw0].insts.ptr[ii];
+    CHECK(!(in->op == MOP_Drop && in->args[0] == box));
+  }
+  for (uint32_t ii = 0; ii < fn->blocks.ptr[b_shared].insts.len; ii++) {
+    const MirInst *in = &fn->blocks.ptr[b_shared].insts.ptr[ii];
+    CHECK(!(in->op == MOP_Drop && in->args[0] == box));
+  }
+  mir_module_free(&m);
+}
+
 int main(void) {
   test_strfuse_skips_conditional_drop();
   test_strfuse_skips_live_view_alias();
@@ -592,5 +670,6 @@ int main(void) {
   test_take_type_fields_guards();
   test_sm_put_takes_guards();
   test_known_alt_drops_specializes_and_guards();
+  test_lastuse_leafinline_unwind_and_mixed_merge();
   return failures == 0 ? 0 : 1;
 }

@@ -834,6 +834,19 @@ static bool lu_candidate(LuCtx *x, MirValue v, uint32_t db, uint32_t di) {
       if ((run.st[l] & (LU_OWNED_IN | LU_OWNED_OUT)) != bits) { run.st[l] = (uint8_t)((run.st[l] & ~(LU_OWNED_IN | LU_OWNED_OUT)) | bits); again = true; }
     }
   }
+  for (uint32_t l = 0; l < nb; l++) {
+    if (l == run.dl || !(run.st[l] & LU_OWNED_IN)) continue;
+    const uint32_t bi = run.r.order[l];
+    const LuList *preds = &x->blk[bi].preds;
+    for (uint32_t k = 0; k < preds->n; k++) {
+      const uint32_t pb = (uint32_t)preds->v[k], pl = lu_local(x, pb);
+      if (pl == MIR_NONE || !(run.st[pl] & LU_OWNED_OUT)) { ms_arena_free(&ca); return false; }
+      const MirTerm *pt = &x->f->blocks.ptr[pb].term;
+      for (uint32_t s = 0; s < mir_term_ntargets(pt); s++) {
+        if (mir_term_target_const(pt, s)->block == bi && lu_edge_consumes(x->f, pb, s, v)) { ms_arena_free(&ca); return false; }
+      }
+    }
+  }
   /* plan & commit */
   uint32_t total_succ = 0, nplace = 0, nedges = 0;
   for (uint32_t l = 0; l < nb; l++) total_succ += mir_term_ntargets(&x->f->blocks.ptr[run.r.order[l]].term);
@@ -923,8 +936,6 @@ static bool lu_adjust_unwind_cand(const LuCtx *x, MirValue v, uint32_t *db, uint
     }
     return true;
   }
-  const MirInst *def = &b->insts.ptr[*di];
-  if (!lu_inst_may_unwind(x->m, x->f, def)) return true;
   bool saw_unw = false, matches_term = false, used_in_blk = false;
   for (uint32_t k = *di + 1; k < b->insts.len; k++) {
     const MirInst *in = &b->insts.ptr[k];
