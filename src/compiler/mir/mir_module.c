@@ -648,37 +648,38 @@ static bool fault_join(const MirBlockData *block, uint32_t *param) {
   return false;
 }
 
-typedef struct BlockUnwind { bool reset, pending, faulted, on_site, tested; } BlockUnwind;
+static MirBlock unwind_target(const MirFunc *func, const bool *is_true, const MirTarget *target) {
+  uint32_t param = 0; const MirBlockData *join = &func->blocks.ptr[target->block];
+  return fault_join(join, &param) && param < target->nargs && is_true[target->args[param]] ? mir_term_target_const(&join->term, 0)->block : target->block;
+}
 
 bool *mir_unwind_entries(MsArena *arena, const MirModule *module, const bool *parks, const MirFunc *func) {
   const size_t n = func->blocks.len;
-  bool *entry = MS_ARENA_NEW_ARRAY(arena, bool, n + 1), *is_true = MS_ARENA_NEW_ARRAY(arena, bool, func->values.len + 1);
-  BlockUnwind *sum = MS_ARENA_NEW_ARRAY(arena, BlockUnwind, n + 1);
+  bool *entry = MS_ARENA_NEW_ARRAY(arena, bool, n + 1), *is_true = MS_ARENA_NEW_ARRAY(arena, bool, func->values.len + 1), *reset = MS_ARENA_NEW_ARRAY(arena, bool, n + 1);
+  MirBlock *work = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirBlock, n + 1); uint32_t head = 0, tail = 0;
+  for (size_t b = 0; b < n; b++) {
+    for (size_t i = 0; i < func->blocks.ptr[b].insts.len; i++) {
+      const MirInst *in = &func->blocks.ptr[b].insts.ptr[i];
+      if (mir_const_bool(in) && in->res != MIR_NONE) is_true[in->res] = in->imm.a != 0;
+    }
+  }
   for (size_t b = 0; b < n; b++) {
     const MirBlockData *block = &func->blocks.ptr[b];
-    MirUnwindState state = {.site = MIR_NONE}; MirValue test = MIR_NONE; bool reset = false;
-    for (size_t i = 0; i < block->insts.len; i++) {
-      const MirInst *in = &block->insts.ptr[i];
-      if (mir_const_bool(in) && in->res != MIR_NONE) is_true[in->res] = in->imm.a != 0;
-      if (mir_unwind_step(module, func, parks, in, &state)) { test = in->res; reset = true; }
-    }
+    MirUnwindState state = {.site = MIR_NONE}; MirValue test = MIR_NONE;
+    for (size_t i = 0; i < block->insts.len; i++) if (mir_unwind_step(module, func, parks, &block->insts.ptr[i], &state)) { test = block->insts.ptr[i].res; reset[b] = true; }
     const MirTerm *term = &block->term; const bool branches = term->kind == MT_CONDBR;
-    sum[b] = (BlockUnwind){reset, state.pending, state.faulted, branches && state.site != MIR_NONE && term->value == state.site, test != MIR_NONE && term->value == test};
+    const bool on_site = branches && state.site != MIR_NONE && term->value == state.site, tested = test != MIR_NONE && term->value == test;
+    for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
+      if (!((branches && tested && k == 0) || state.pending || (state.faulted && !(branches && k == 1 && on_site)))) continue;
+      const MirBlock to = unwind_target(func, is_true, mir_term_target_const(term, k));
+      if (!entry[to]) { entry[to] = true; work[tail++] = to; }
+    }
   }
-  for (bool changed = true; changed;) {
-    changed = false;
-    for (size_t b = 0; b < n; b++) {
-      const MirTerm *term = &func->blocks.ptr[b].term; const BlockUnwind u = sum[b];
-      const bool branches = term->kind == MT_CONDBR, pending = u.pending || (!u.reset && entry[b]);
-      for (uint32_t k = 0; k < mir_term_ntargets(term); k++) {
-        const bool set = (branches && u.tested && k == 0) || pending || (u.faulted && !(branches && k == 1 && u.on_site));
-        if (!set) continue;
-        const MirTarget *target = mir_term_target_const(term, k); uint32_t param = 0;
-        const MirBlockData *join = &func->blocks.ptr[target->block];
-        const bool posted = fault_join(join, &param) && param < target->nargs && is_true[target->args[param]];
-        const MirBlock to = posted ? mir_term_target_const(&join->term, 0)->block : target->block;
-        if (!entry[to]) entry[to] = changed = true;
-      }
+  while (head < tail) {
+    const MirBlock b = work[head++]; if (reset[b]) continue;
+    for (uint32_t k = 0; k < mir_term_ntargets(&func->blocks.ptr[b].term); k++) {
+      const MirBlock to = unwind_target(func, is_true, mir_term_target_const(&func->blocks.ptr[b].term, k));
+      if (!entry[to]) { entry[to] = true; work[tail++] = to; }
     }
   }
   return entry;
