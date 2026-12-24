@@ -585,7 +585,62 @@ MsName hl_default_callee_display(Lower *cx, const MsCall *call, MsName fallback)
   return fallback;
 }
 
-bool hl_type_has_closer(Lower *cx, MirTy ty) {
+MsTy hl_fn_param_ms(const Lower *cx, MsTy fn_ms, uint32_t idx) {
+  if (fn_ms == MS_TY_NONE || ms_ty_kind(&cx->program->types, fn_ms) != MS_TY_FUNCTION) return MS_TY_NONE;
+  return idx < ms_ty_param_count(&cx->program->types, fn_ms) ? ms_ty_params(&cx->program->types, fn_ms)[idx].ty : MS_TY_NONE;
+}
+
+MsTy hl_call_arg_ms(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t, const MsCall *call,
+                    uint32_t fi) {
+  if (call == NULL) return MS_TY_NONE;
+  const bool is_mem = call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION;
+  if (is_mem && fi == 0 && facts != NULL && t != NULL && t->nargs > 0 && t->args[0].ast != 0) {
+    MsTy raw = ms_facts_type(facts, t->args[0].ast);
+    for (size_t ci = 0; ci < facts->conversions.len; ci++) {
+      const MsConversion *c = &facts->conversions.ptr[ci];
+      if (c->node == t->args[0].ast && (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF)) raw = c->to;
+    }
+    return raw != MS_TY_NONE ? ms_ty_unref(&cx->program->types, lower_apply_subst(cx, subst, raw)) : MS_TY_NONE;
+  }
+  if (call->callee.kind == MS_REF_CASE && facts != NULL && t != NULL) {
+    const MsTy raw_dst = ms_facts_type(facts, t->ast);
+    const MsTy dst_ms = raw_dst != MS_TY_NONE ? lower_apply_subst(cx, subst, raw_dst) : MS_TY_NONE;
+    const MsDef *def = dst_ms != MS_TY_NONE ? ms_check_def_of(cx->program, dst_ms) : NULL;
+    if (def != NULL && call->callee.index < def->cases.len && fi < def->cases.ptr[call->callee.index].fields.len) {
+      return ms_check_part_type(cx->program, dst_ms, def, def->cases.ptr[call->callee.index].fields.ptr[fi].ty);
+    }
+  }
+  if (call->callee_ty != MS_TY_NONE) {
+    const MsTy callee_ms = lower_apply_subst(cx, subst, call->callee_ty);
+    const uint32_t pidx = is_mem ? fi - 1u : fi;
+    const MsTy pms = hl_fn_param_ms(cx, callee_ms, pidx);
+    if (pms != MS_TY_NONE) return pms;
+  }
+  if (fi < call->arg_count && call->args[fi].source == MS_ARG_WRITTEN && facts != NULL) {
+    const MsNode node = call->args[fi].node.node;
+    MsTy raw = node != 0 ? ms_facts_type(facts, node) : MS_TY_NONE;
+    for (size_t ci = 0; node != 0 && ci < facts->conversions.len; ci++) {
+      if (facts->conversions.ptr[ci].node == node) raw = facts->conversions.ptr[ci].to;
+    }
+    if (raw != MS_TY_NONE) return lower_apply_subst(cx, subst, raw);
+  }
+  return MS_TY_NONE;
+}
+
+static bool hl_is_lifted_opt(Lower *cx, MirTy ty, MsTy src_ms, MirTy *elem_out) {
+  const MirTyData *d = mir_ty_data(cx->module, ty);
+  if (d == NULL || !d->is_opt) return false;
+  if (src_ms != MS_TY_NONE && lower_type(cx, NULL, src_ms) == d->elem) {
+    *elem_out = d->elem;
+    return true;
+  }
+  return false;
+}
+
+bool hl_type_has_closer(Lower *cx, MirTy ty, MsTy src_ms) {
+  MirTy elem = MIR_NONE;
+  if (hl_is_lifted_opt(cx, ty, src_ms, &elem)) return hl_type_has_closer(cx, elem, src_ms);
+  if (src_ms != MS_TY_NONE) return lower_resource_closer(cx, src_ms, ty) != MIR_NONE;
   const MsTy src = lower_source_type(cx, ty);
   if (src != MS_TY_NONE && lower_resource_closer(cx, src, ty) != MIR_NONE) return true;
   const MirTyData *d = mir_ty_data(cx->module, ty);
@@ -596,12 +651,28 @@ bool hl_type_has_closer(Lower *cx, MirTy ty) {
   return false;
 }
 
-bool hl_type_needs_release(Lower *cx, MirTy ty) {
-  return mir_needs_drop(cx->module, ty) || hl_type_has_closer(cx, ty);
+bool hl_type_needs_release(Lower *cx, MirTy ty, MsTy src_ms) {
+  return mir_needs_drop(cx->module, ty) || hl_type_has_closer(cx, ty, src_ms);
 }
 
-void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty) {
-  const MsTy src = lower_source_type(cx, ty);
+void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty, MsTy src_ms) {
+  MirTy elem = MIR_NONE;
+  if (hl_is_lifted_opt(cx, ty, src_ms, &elem)) {
+    if (hl_type_has_closer(cx, elem, src_ms)) {
+      const MirBlock some_bb = mir_b_new_block(b), done_bb = mir_b_new_block(b);
+      mir_b_br_if(b, mir_b_opt_is_some(b, val), some_bb, NULL, 0, done_bb, NULL, 0);
+      mir_b_seal_block(b, some_bb);
+      mir_b_switch_to(b, some_bb);
+      hl_release_moved_param(cx, b, mir_b_opt_unbox(b, val, elem), elem, src_ms);
+      mir_b_jmp(b, done_bb);
+      mir_b_seal_block(b, done_bb);
+      mir_b_switch_to(b, done_bb);
+      return;
+    }
+    if (mir_needs_drop(cx->module, ty)) mir_b_drop(b, val);
+    return;
+  }
+  const MsTy src = src_ms != MS_TY_NONE ? src_ms : lower_source_type(cx, ty);
   const uint32_t closer = src != MS_TY_NONE ? lower_resource_closer(cx, src, ty) : MIR_NONE;
   if (closer != MIR_NONE) {
     const MirValue slot = mir_b_slot_with(b, ty, val, mir_needs_drop(cx->module, ty));
@@ -611,24 +682,26 @@ void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty) {
     return;
   }
   const MirTyData *d = mir_ty_data(cx->module, ty);
-  if (d != NULL && d->is_opt) {
-    const MirTy elem = d->elem;
-    const MsTy esrc = lower_source_type(cx, elem);
-    if (esrc != MS_TY_NONE && lower_resource_closer(cx, esrc, elem) != MIR_NONE) {
-      const MirBlock some_bb = mir_b_new_block(b);
-      const MirBlock done_bb = mir_b_new_block(b);
+  if (src_ms == MS_TY_NONE && d != NULL && d->is_opt) {
+    const MsTy esrc = lower_source_type(cx, d->elem);
+    if (esrc != MS_TY_NONE && lower_resource_closer(cx, esrc, d->elem) != MIR_NONE) {
+      const MirBlock some_bb = mir_b_new_block(b), done_bb = mir_b_new_block(b);
       mir_b_br_if(b, mir_b_opt_is_some(b, val), some_bb, NULL, 0, done_bb, NULL, 0);
       mir_b_seal_block(b, some_bb);
       mir_b_switch_to(b, some_bb);
-      const MirValue inner = mir_b_opt_unbox(b, val, elem);
-      hl_release_moved_param(cx, b, inner, elem);
+      hl_release_moved_param(cx, b, mir_b_opt_unbox(b, val, d->elem), d->elem, esrc);
       mir_b_jmp(b, done_bb);
       mir_b_seal_block(b, done_bb);
       mir_b_switch_to(b, done_bb);
       return;
     }
   }
-  if (mir_needs_drop(cx->module, ty)) {
-    mir_b_drop(b, val);
-  }
+  if (mir_needs_drop(cx->module, ty)) mir_b_drop(b, val);
+}
+
+MirValue hl_ensure_fresh_iface_box(HirLowerCtx *hl, MirValue v, MirTy ty) {
+  const MirInstList *il = &hl->b->func.blocks.ptr[hl->b->cur].insts;
+  const MirInst *last = il->len > 0 && il->ptr[il->len - 1].res == v ? &il->ptr[il->len - 1] : NULL;
+  const bool fresh = last != NULL && last->op == MOP_IfaceNew && !mir_iface_is_is(last);
+  return fresh ? v : mir_b_emit1(hl->b, MOP_IfaceNew, v, mir_imm_none(), ty);
 }

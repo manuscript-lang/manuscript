@@ -643,8 +643,10 @@ static void fz_check_move_op(MsCheckProgram *prog, const HirFunc *fn, const HirO
                              HirLocal skip_holder, MsPos pos, bool *reported) {
   if (op.mode != HIR_MOVE || op.place >= fn->places.len) return;
   const HirPlace p = fn->places.ptr[op.place];
-  if (p.proj_len == 0 && !hir_is_copy_ty(prog, p.ty)) {
-    fz_report_one(prog, fn, st, lv, cur, carriers, ncarriers, p.root, skip_holder, HIR_NO_LOCAL, HIR_NO_PLACE, FZ_MOVE, pos, reported);
+  if (!hir_is_copy_ty(prog, p.ty)) {
+    const uint8_t mode = (uint8_t)(FZ_MOVE | (p.proj_len > 0 ? FZ_FIELD_OK : 0));
+    fz_report_one(prog, fn, st, lv, cur, carriers, ncarriers, p.root, skip_holder, HIR_NO_LOCAL,
+                  p.proj_len > 0 ? op.place : HIR_NO_PLACE, mode, pos, reported);
   }
 }
 
@@ -768,7 +770,8 @@ void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, con
             if (ch->captures.ptr[ci].moves && ol < nl && !hir_is_copy_ty(prog, fn->locals.ptr[ol].ty))
               fz_report_one(prog, fn, st, lv, cur, carriers, ncarriers, ol, dr, HIR_NO_LOCAL, HIR_NO_PLACE, FZ_MOVE, s.pos, reported);
           }
-        } else if (s.rvalue.kind != HRV_USE || dp.proj_len > 0 || (fn->locals.ptr[dr].flags & HIR_LF_VAR) != 0) {
+        } else if (s.rvalue.kind != HRV_USE || dp.proj_len > 0 ||
+                   (fn->locals.ptr[dr].flags & HIR_LF_ALIAS) == 0) {
           fz_check_move_op(prog, fn, st, lv, cur, carriers, ncarriers, s.rvalue.a, dr, s.pos, reported);
           fz_check_move_op(prog, fn, st, lv, cur, carriers, ncarriers, s.rvalue.b, dr, s.pos, reported);
           for (uint32_t k = 0; k < s.rvalue.nargs; k++)

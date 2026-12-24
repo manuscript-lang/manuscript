@@ -39,6 +39,8 @@ static bool supported(MsCheckProgram *p, MsTy ty, MsTyList *seen) {
     return true;
   }
   if (def == NULL || ms_ty_kind(&p->types, ty) != MS_TY_TYPE || def->fields.len >= MAX_PARTS) return false;
+  const MsDecl *decl = def->symbol != 0 ? p->symbols.ptr[def->symbol].decl : NULL;
+  if (decl != NULL && decl->kind == MS_D_TYPE && decl->u.type.is_union) return false;
   for (size_t i = 0; i < def->fields.len; i++) if (!supported(p, ms_check_part_type(p, ty, def, def->fields.ptr[i].ty), seen)) return false;
   return true;
 }
@@ -240,6 +242,19 @@ static void emit_array(Lower *cx, MirBuilder *b, MirValue holder, MsTy elem) {
   const uint32_t close = part_close(cx, elem);
   const MirTy arr_ty = mir_b_ty(b, holder);
   const MirTyData *ad = mir_ty_data(cx->module, arr_ty);
+  if (ad->kind == MK_TYPE) {
+    const uint32_t tid = ad->id;
+    const uint32_t n = cx->module->type_defs.ptr[tid].nfields;
+    for (uint32_t i = n; i > 0; i--) {
+      const uint32_t fi = i - 1;
+      const MirTy fty = cx->module->type_defs.ptr[tid].fields[fi].ty;
+      const MirValue item = mir_b_type_get(b, holder, tid, fi, fty);
+      if (close != MIR_NONE) close_part_shielded(b, close, item);
+      else if (mir_needs_drop(cx->module, fty)) mir_b_drop(b, item);
+    }
+    mir_b_ret(b, mir_b_unit(b));
+    return;
+  }
   const MirTy elem_ty = ad->elem;
   const int64_t count = (int64_t)ad->id;
   const int64_t stride = (int64_t)lower_type_mem(cx->module, elem_ty).size;

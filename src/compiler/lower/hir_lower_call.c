@@ -250,7 +250,11 @@ bool hl_emit_call(HirLowerCtx *hl, const HirTerm *t, bool *diverged) {
           if (ms_span_equal(ms_names_span(&hl->cx->module->names, td.fields[j].name), want)) { fi = j; break; }
         }
       }
-      fv[fi] = hl_eval_op(hl, t->args[i], td.fields[fi].ty, !td.fields[fi].borrowed);
+      MirValue v = hl_eval_op(hl, t->args[i], td.fields[fi].ty, !td.fields[fi].borrowed);
+      if (td.fields[fi].borrowed && mir_ty_data(hl->cx->module, td.fields[fi].ty)->kind == MK_IFACE) {
+        v = hl_ensure_fresh_iface_box(hl, v, td.fields[fi].ty);
+      }
+      fv[fi] = v;
     }
     const MirValue built = mir_b_emit(hl->b, MOP_TypeNew, fv, td.nfields, mir_imm_type(d->id), self_ty);
     hl_store_place(hl, t->dst, built);
@@ -320,10 +324,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
         } else {
           MirValue v = hl_eval_op(hl, hl_call_arg_op(t, call, i), fields[i].ty, !fbor);
           if (fields[i].borrowed && mir_ty_data(hl->cx->module, fields[i].ty)->kind == MK_IFACE) {
-            const MirInstList *il = &hl->b->func.blocks.ptr[hl->b->cur].insts;
-            const MirInst *last = il->len > 0 && il->ptr[il->len - 1].res == v ? &il->ptr[il->len - 1] : NULL;
-            const bool fresh = last != NULL && last->op == MOP_IfaceNew && !mir_iface_is_is(last);
-            if (!fresh) v = mir_b_emit1(hl->b, MOP_IfaceNew, v, mir_imm_none(), fields[i].ty);
+            v = hl_ensure_fresh_iface_box(hl, v, fields[i].ty);
           }
           args[i] = v;
         }
@@ -749,8 +750,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       if (dv == MIR_NONE) { direct_ok = false; break; }
       cf = &hl->cx->module->funcs.ptr[callee];
       if (err_rty != MIR_NONE) {
-        dv = hl_emit_fallible_default_unwrap(hl, t, cf, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dwb, dnbox,
-                                             conv_drops, nconv_drops);
+        dv = hl_emit_fallible_default_unwrap(hl, t, call, cf, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dwb,
+                                             dnbox, conv_drops, nconv_drops);
       }
       if (cf->params[i].mode != MM_MOVE && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, dv)) && nconv_drops < dcap) {
         conv_drops[nconv_drops++] = (HlConvDrop){dv, false};
