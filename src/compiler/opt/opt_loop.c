@@ -303,7 +303,7 @@ static bool try_version_loop(MirModule *m, MirFunc *f, MsArena *a, const MirPred
         const MirTy sty = mir_value_ty(f, in->args[0]);
         const LoopVal s = lval[in->args[0]];
         if (s.kind == LV_INV) lval[r] = (LoopVal){LV_INV, lb_conv(&lb, s.lo, rty), MIR_NONE};
-        else if (s.kind == LV_AFF) {
+        else if (s.kind == LV_AFF && bi != hdr) {
           if (sty == MIR_UINT64 && rty == MIR_INT)
             guard = lb_and(&lb, guard, lb_cmp(&lb, MCC_ULE, s.last, lb_const(&lb, INT64_MAX, MIR_UINT64), MIR_UINT64));
           else if (sty == MIR_INT && rty == MIR_UINT64)
@@ -326,6 +326,8 @@ static bool try_version_loop(MirModule *m, MirFunc *f, MsArena *a, const MirPred
         }
         continue;
       }
+      /* The induction bound iv <= hi - 1 only holds after hdr's branch `iv < hi` succeeds. */
+      if (bi == hdr) continue;
       if (key == MOP_UAddChk && rty == MIR_UINT64) {
         LoopVal a0 = lval[in->args[0]], a1 = lval[in->args[1]];
         if (a0.kind == LV_INV && a1.kind == LV_AFF) { LoopVal tmp = a0; a0 = a1; a1 = tmp; }

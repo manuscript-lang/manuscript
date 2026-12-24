@@ -95,6 +95,8 @@ static uint32_t lower_field_default(Lower *cx, uint32_t module, const MsExpr *ex
 
 /* An array of anything C cannot lay out (a String, a record) is inline storage the front end allocates, not a C value. */
 static bool lower_array_owned(const MirModule *module, MirTy elem) {
+  const MirTyData *d = elem != MIR_NONE ? mir_ty_data(module, elem) : NULL;
+  if (elem == MIR_PTR || (d != NULL && d->is_opt && d->elem == MIR_PTR)) return false;
   return !mir_is_scalar(module, elem) && !mir_is_c_struct(module, elem);
 }
 

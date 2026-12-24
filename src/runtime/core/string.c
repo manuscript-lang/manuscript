@@ -30,12 +30,6 @@ static size_t string_total(size_t a, size_t b) {
   return total;
 }
 
-static bool string_total_post(size_t a, size_t b, size_t *out) {
-  if (ms_size_add(a, b, out) && *out <= MSRT_STRING_LIMIT) return true;
-  msrt_string_limit_post();
-  return false;
-}
-
 static inline MsString with_spare(MsString s, size_t spare) {
   const uint64_t rec = spare > SPARE_MAX ? SPARE_MAX : spare;
   s.tagged = (s.tagged & ~(SPARE_MAX << SPARE_SHIFT)) | (rec << SPARE_SHIFT);
@@ -99,8 +93,7 @@ void msrt_string_free(const MsString *s) {
 
 MsString msrt_string_join(const MsSpan *parts, size_t count) {
   size_t total = 0;
-  for (size_t i = 0; i < count; i++)
-    if (!string_total_post(total, parts[i].len, &total)) return ms_string_empty();
+  for (size_t i = 0; i < count; i++) total = string_total(total, parts[i].len);
   MsString res = ms_string_empty();
   const bool small = total <= MS_STRING_INLINE_MAX;
   uint8_t *cursor = small ? res.inline_bytes : msrt_string_block(total, &res);
@@ -162,12 +155,7 @@ void msrt_string_append(const MsString *a, const MsString *b, MsString *out) {
   } else if (added.len == 0) {
     *out = first;
   } else {
-    size_t total = 0;
-    if (!string_total_post(length, added.len, &total)) {
-      msrt_string_free(&first);
-      *out = ms_string_empty();
-      return;
-    }
+    const size_t total = string_total(length, added.len);
     uint8_t *block = first.owned;
     size_t spare = recorded_spare(&first);
     if (spare >= added.len)

@@ -371,14 +371,29 @@ void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
 
 enum { MAX_DECLARED_PARAMS = 32, MAX_FUNCTION_TYPE_PARAMS = 16 };
 
+static bool c_ptr_or_fn(const MsTyTable *t, MsTy ty) {
+  if (ms_ty_is(t, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(t, ty) == 1) ty = ms_ty_args(t, ty)[0];
+  return ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(t, ty, MS_BUILTIN_CFn);
+}
+
 static bool plain_element(const MsCheckProgram *program, MsTy elem) {
   const MsBuiltin b = ms_ty_builtin(&program->types, elem);
   return ms_ty_array(&program->types, elem, NULL, NULL) || ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool;
 }
 
+static bool inline_array_element(const MsCheckProgram *program, MsTy elem) {
+  const MsTyTable *t = &program->types;
+  const MsBuiltin b = ms_ty_builtin(t, elem);
+  if (ms_builtin_is_int(b) || ms_builtin_is_float(b) || b == MS_BUILTIN_Bool || c_ptr_or_fn(t, elem)) return true;
+  MsTy inner = MS_TY_NONE;
+  if (ms_ty_array(t, elem, NULL, &inner)) return inline_array_element(program, inner);
+  const MsDef *def = ms_check_def_of(program, elem);
+  return def != NULL && def->symbol < program->symbols.len && ms_check_decl_is_c_struct(program->symbols.ptr[def->symbol].decl);
+}
+
 bool ms_check_owned_array(const MsCheckProgram *program, MsTy ty) {
   MsTy elem = MS_TY_NONE;
-  return ms_ty_array(&program->types, ty, NULL, &elem) && !plain_element(program, elem) && ms_ty_kind(&program->types, elem) != MS_TY_VARIABLE;
+  return ms_ty_array(&program->types, ty, NULL, &elem) && !inline_array_element(program, elem) && ms_ty_kind(&program->types, elem) != MS_TY_VARIABLE;
 }
 
 MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *result) {

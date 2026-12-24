@@ -87,6 +87,7 @@ static inline MirBlock *opt_def_blocks(MsArena *a, const MirFunc *f) { MirBlock 
 typedef struct OptBorrows { uint32_t *start; MirValue *list; } OptBorrows;
 OptBorrows opt_borrows_of(MsArena *arena, const MirModule *m, const MirFunc *f);
 void opt_borrow_hold(const OptBorrows *br, MirValue v, uint32_t nvalues, bool *held, MirValue *stack);
+bool opt_held_escapes_param(const MirModule *m, const MirFunc *f, const bool *held, MirValue ignore);
 
 typedef struct OptIncoming { uint32_t *base, *off; MirValue *args; } OptIncoming;
 OptIncoming opt_incoming_args(MsArena *arena, const MirFunc *f);

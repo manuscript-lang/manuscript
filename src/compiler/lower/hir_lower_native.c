@@ -172,6 +172,7 @@ static bool hl_try_emit_float_native(HirLowerCtx *hl, const HirTerm *t, MsSpan n
     static const MirParam p[3] = {{MIR_FLOAT, (uint8_t)MM_BORROW}, {MIR_INT, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
     const MirValue a[3] = {recv, hl_eval_op(hl, t->args[1], MIR_NONE, false), slot};
     (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, FMT[i].rt, p, 3, MIR_VOID, false), a, 3);
+    hl_emit_unwind_check(hl);
     return *out = mir_b_take(hl->b, slot, MIR_STR), true;
   }
   return false;
@@ -323,7 +324,9 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       tys[t->nargs] = MIR_PTR;
       const uint32_t ext = mir_extern_get(hl->cx->module, rt_span2, tys, t->nargs + 1, MIR_UINT8, false,
                                           takes_dying ? MR_TAKES_DYING : fn_native_role(rt_span2));
-      res = hl_status_opt(hl, mir_b_call_rt(hl->b, ext, vals, t->nargs + 1), slot, rd->elem, ret_ty);
+      const MirValue st = mir_b_call_rt(hl->b, ext, vals, t->nargs + 1);
+      hl_emit_unwind_check(hl);
+      res = hl_status_opt(hl, st, slot, rd->elem, ret_ty);
     } else {
       const bool declared_view = hir_declared_view_result(hl->cx->program, &call->callee);
       const bool is_bytes_ret = rd != NULL && rd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[rd->id].bytes;
@@ -348,6 +351,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
                              takes_dying ? MR_TAKES_DYING : fn_native_role(rt_span2));
       }
       res = mir_b_call_rt(hl->b, ext, vals, t->nargs);
+      hl_emit_unwind_check(hl);
       const bool recv_temp = t->nargs > 0 && hl_local_is_temp(hl, hl_root_local(hl, t->args[0].place));
       const bool keep_view = views && !recv_temp && (t->nargs == 0 || t->args[0].mode != HIR_MOVE);
       if (views && !keep_view && mir_needs_clone(hl->cx->module, ret_ty)) res = hl_emit_clone(hl, res, ret_ty);

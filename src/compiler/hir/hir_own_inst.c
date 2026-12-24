@@ -790,3 +790,75 @@ void hir_unwind_drops_append(HirProgram *hir, HirLocal extra, HirLocal **drops, 
   *drops = nd;
   (*n)++;
 }
+
+HirPlaceId hir_find_case_parent(const HirFunc *fn, const HirPlaceIndex *pix, HirPlaceId mp) {
+  const HirPlace p = fn->places.ptr[mp];
+  uint32_t case_at = UINT32_MAX;
+  for (uint32_t k = p.proj_len; k > 0; k--) {
+    if (fn->projs.ptr[p.proj_at + k - 1u].kind == HP_CASE) { case_at = k - 1u; break; }
+  }
+  if (case_at == UINT32_MAX || p.root >= pix->nlocals) return HIR_NO_PLACE;
+  for (uint32_t i = pix->first[p.root]; i != HIR_NO_PLACE; i = pix->next[i]) {
+    if (fn->places.ptr[i].proj_len == case_at && hir_place_is_strict_ancestor(fn, i, mp)) return i;
+  }
+  return HIR_NO_PLACE;
+}
+
+static bool op_uses_place(const HirFunc *fn, HirOperand op, HirPlaceId target, HirLocal loc) {
+  return op.place != HIR_NO_PLACE &&
+         (hir_place_overlaps(fn, op.place, target) || hir_place_index_uses_local(fn, op.place, loc));
+}
+
+bool hir_place_used_from(const HirProgram *hir, const HirFunc *fn, const HirPlaceIndex *pix, HirBlock bi,
+                         uint32_t from_si, HirPlaceId target, const uint64_t *live_out_bi, const uint32_t *pslot,
+                         uint32_t nplaces, bool include_writes) {
+  const HirLocal loc = fn->places.ptr[target].root;
+  if (live_out_bi != NULL && loc < pix->nlocals) {
+    for (uint32_t p = pix->first[loc]; p != HIR_NO_PLACE; p = pix->next[p]) {
+      const uint32_t k = pslot[p];
+      if (k != UINT32_MAX && hir_place_overlaps(fn, target, p) && ((live_out_bi[k >> 6] >> (k & 63u)) & 1u) != 0)
+        return true;
+    }
+  }
+  const HirBlockData *bb = &fn->blocks.ptr[bi];
+  for (uint32_t si = from_si; si < (uint32_t)bb->stmts.len; si++) {
+    const HirStmt s = bb->stmts.ptr[si];
+    if (s.kind == HS_ASSIGN) {
+      if (s.rvalue.kind == HRV_MAKE_CLOSURE && hir != NULL && s.rvalue.ref_id < hir->funcs.len) {
+        const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
+        for (size_t k = 0; k < child->captures.len; k++) if (child->captures.ptr[k].outer_local == loc) return true;
+      } else {
+        if (op_uses_place(fn, s.rvalue.a, target, loc) || op_uses_place(fn, s.rvalue.b, target, loc)) return true;
+        for (uint32_t i = 0; i < s.rvalue.nargs; i++) if (op_uses_place(fn, s.rvalue.args[i], target, loc)) return true;
+      }
+      if (hir_place_index_uses_local(fn, s.dst, loc)) return true;
+      if (s.dst < nplaces && (s.dst == target || hir_place_is_strict_ancestor(fn, s.dst, target))) return include_writes;
+    } else if (s.kind == HS_STORAGE_DEAD && s.local == loc) {
+      return false;
+    }
+  }
+  const HirTerm *t = &bb->term;
+  if ((t->kind == HT_BRANCH || t->kind == HT_SWITCH || t->kind == HT_RETURN || t->kind == HT_CALL) &&
+      op_uses_place(fn, t->value, target, loc)) return true;
+  if (t->kind == HT_CALL && hir_place_index_uses_local(fn, t->dst, loc)) return true;
+  for (uint32_t i = 0; i < t->nargs; i++) if (op_uses_place(fn, t->args[i], target, loc)) return true;
+  if (!include_writes) return false;
+  HirBlock cur = bi;
+  uint32_t start = from_si;
+  for (size_t hops = 0; hops < fn->blocks.len && cur < fn->blocks.len; hops++) {
+    const HirBlockData *cb = &fn->blocks.ptr[cur];
+    for (uint32_t si = start; si < (uint32_t)cb->stmts.len; si++) {
+      const HirStmt s = cb->stmts.ptr[si];
+      if (s.kind == HS_ASSIGN && s.dst < nplaces && hir_place_overlaps(fn, s.dst, target)) return true;
+      if (s.kind == HS_STORAGE_DEAD && s.local == loc) return false;
+    }
+    if ((cb->term.kind == HT_CALL || cb->term.kind == HT_GOTO) && cb->term.target != cur &&
+        cb->term.target < fn->blocks.len) {
+      cur = cb->term.target;
+      start = 0;
+    } else {
+      break;
+    }
+  }
+  return false;
+}
