@@ -104,11 +104,14 @@ static bool write_all(MsTerminal *t, MsSpan data, bool park) {
   }
   return true;
 }
+#define TERM_CLAIMING ((MsTerminal *)(uintptr_t)1)
 static void term_close(MsTerminal *t, bool park) {
   if (atomic_exchange(&t->closed, true)) return;
   if ((t->parts & P_WAKE) != 0) (void)uv_async_send(&t->wake);
   (void)write_all(t, ms_strbuild_span(&t->restore), park);
   if ((t->parts & P_RAW) != 0) (void)uv_tty_set_mode(&t->input, UV_TTY_MODE_NORMAL);
+  if ((t->parts & P_IN) != 0) (void)ms_sys_fd_set_nonblocking(0, t->in_nb);
+  if ((t->parts & P_OUT) != 0) (void)ms_sys_fd_set_nonblocking(1, t->out_nb);
   MsTerminal *self = t;
   (void)atomic_compare_exchange_strong(&active_term, &self, NULL);
 }
@@ -126,15 +129,13 @@ static void term_release(MsTerminal *t) {
     (void)uv_run(&t->loop, UV_RUN_NOWAIT);
     (void)uv_loop_close(&t->loop);
   }
-  (void)ms_sys_fd_set_nonblocking(0, t->in_nb);
-  (void)ms_sys_fd_set_nonblocking(1, t->out_nb);
   ms_strbuild_free(&t->restore);
   uv_mutex_destroy(&t->read_lock);
   ms_free(t);
 }
 static void restore_at_exit(void) {
   MsTerminal *t = atomic_load(&active_term);
-  if (t != NULL) term_close(t, false);
+  if (t != NULL && t != TERM_CLAIMING) term_close(t, false);
 }
 static void on_wake(uv_async_t *h) { uv_stop(h->loop); }
 static void on_resize(uv_signal_t *h, int sig) {
@@ -160,7 +161,8 @@ uint8_t msstd_terminal_raw_mode(const MsString *restore, void **out, MsErr *err)
   *out = NULL;
   ms_err_set(err, ms_string_empty());
   if (!is_tty(0) || !is_tty(1)) return MS_STATUS_NOT_TERMINAL;
-  if (atomic_load(&active_term) != NULL) return MS_STATUS_BUSY;
+  MsTerminal *exp = NULL;
+  if (!atomic_compare_exchange_strong(&active_term, &exp, TERM_CLAIMING)) return MS_STATUS_BUSY;
   MsTerminal *t = ms_alloc_zeroed(sizeof *t);
   atomic_init(&t->refs, 1);
   atomic_init(&t->handles, 1);
@@ -170,6 +172,8 @@ uint8_t msstd_terminal_raw_mode(const MsString *restore, void **out, MsErr *err)
   if (uv_mutex_init(&t->read_lock) < 0) {
     ms_strbuild_free(&t->restore);
     ms_free(t);
+    MsTerminal *claim = TERM_CLAIMING;
+    (void)atomic_compare_exchange_strong(&active_term, &claim, NULL);
     ms_err_set(err, ms_string_from_span(ms_span_of_text("cannot enter raw mode")));
     return MS_STATUS_FAILED;
   }
@@ -199,16 +203,13 @@ uint8_t msstd_terminal_raw_mode(const MsString *restore, void **out, MsErr *err)
   if (rc >= 0) rc = uv_tty_set_mode(&t->input, UV_TTY_MODE_RAW);
   if (rc < 0) {
     term_release(t);
+    MsTerminal *claim = TERM_CLAIMING;
+    (void)atomic_compare_exchange_strong(&active_term, &claim, NULL);
     ms_err_set(err, ms_string_from_span(ms_span_of_text("cannot enter raw mode")));
     return MS_STATUS_FAILED;
   }
   t->parts |= P_RAW;
-  MsTerminal *exp = NULL;
-  if (!atomic_compare_exchange_strong(&active_term, &exp, t)) {
-    term_close(t, true);
-    term_release(t);
-    return MS_STATUS_BUSY;
-  }
+  atomic_store(&active_term, t);
   if (!atomic_flag_test_and_set(&exit_reg)) msrt_process_on_exit(restore_at_exit);
   *out = t;
   return MS_STATUS_OK;

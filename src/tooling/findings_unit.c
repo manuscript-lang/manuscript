@@ -436,6 +436,38 @@ static void test_lint_terse_soundness(void) {
   ms_arena_free(&arena);
 }
 
+static void test_lint_msl167_soundness(void) {
+  MsArena arena = ms_arena_new();
+  /* MSL167: List[Int] sorted().last() still offers .max(). */
+  const char *src_int = "fn f(xs List[Int]) Int? {\n\treturn xs.sorted().last()\n}\n";
+  MsStrBuild fixed_int = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "findings_unit_167_int.ms", src_int, "MSL167", &fixed_int));
+  CHECK(has_substr(ms_strbuild_span(&fixed_int), "xs.max()"));
+  CHECK(checks_cleanly(&arena, "findings_unit_167_int_fixed.ms", ms_strbuild_span(&fixed_int)));
+  ms_strbuild_free(&fixed_int);
+
+  /* MSL167: List[Float] sorted().last() must not rewrite to .max() (-0.0 vs +0.0 tie-break). */
+  const char *src_flt = "fn f(xs List[Float]) Float? {\n\treturn xs.sorted().last()\n}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_167_flt.ms", src_flt, "MSL167"));
+
+  /* MSL167: custom Comparable sorted().last() must not rewrite to .max() (last-wins vs first-wins). */
+  const char *src_cmp = "type Item {\n\tkey Int\n\ttag String\n}\n\n"
+                        "fn Item.compare(other &Item) Int {\n\treturn self.key.compare(other.key)\n}\n\n"
+                        "fn f(xs List[Item]) Bool {\n\tx := xs.sorted().last()\n\treturn x != null\n}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_167_cmp.ms", src_cmp, "MSL167"));
+
+  /* MSL167: List[&Item] has no .min()/.max() method, so sorted().first()/last() must not fire. */
+  const char *src_ref = "type Item {\n\tkey Int\n}\n\n"
+                        "fn Item.compare(other &Item) Int {\n\treturn self.key.compare(other.key)\n}\n\n"
+                        "fn f(xs List[&Item]) Bool {\n"
+                        "\ta := xs.sorted().first()\n"
+                        "\tb := xs.sorted().last()\n"
+                        "\treturn a != null and b != null\n"
+                        "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_167_ref.ms", src_ref, "MSL167"));
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -448,5 +480,6 @@ int main(void) {
   test_decl_header_quoted_defaults();
   test_json_string_invalid_utf8();
   test_lint_terse_soundness();
+  test_lint_msl167_soundness();
   return failures == 0 ? 0 : 1;
 }

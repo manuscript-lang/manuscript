@@ -260,7 +260,8 @@ fn drain_h1_body(var ex &ServeEx, conn Ptr[ServeConn]) Bool {
 	if ex.dec.mode == H1_BODY_NONE { return true }
 
 	if h1_body_is_done(ex.dec) {
-		if ex.decoded_pos != 0 { ex.decoded.clear() }
+		ex.decoded.clear()
+		ex.decoded_pos = 0
 		return true
 	}
 
@@ -469,6 +470,7 @@ fn resolve_h1_target(
 
 fn reset_exchange(var ex &ServeEx) Void {
 	ex.ws_shared = 0
+	ex.decoded.clear()
 	ex.decoded_pos = 0
 	ex.status = 0
 	ex.is_h2 = false

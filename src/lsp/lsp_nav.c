@@ -514,7 +514,7 @@ void lsp_nav_definition(const LspDocList *docs, const LspDoc *doc, LspPosition p
 
 /* Whether uses of `selected` can sit in files outside the document's own graph: not a local, not a private function. */
 static bool crosses_files(const LspAnalysis *analysis, const MsOccurrence *selected) {
-  if (selected->id.kind == MS_ID_BINDING || selected->id.kind == MS_ID_TYPE_PARAMETER || selected->id.kind == MS_ID_PARAMETER) {
+  if (selected->id.kind == MS_ID_BINDING || selected->id.kind == MS_ID_TYPE_PARAMETER) {
     return false;
   }
   const MsCheckProgram *program = &analysis->checked.program;
