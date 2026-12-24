@@ -68,6 +68,7 @@ fi
 [ "$expected" = "$actual" ] || fail "checksum mismatch: expected $expected, got $actual"
 
 tar -xzf "$work/$name.tar.gz" -C "$work"
+installed="$("$work/$name/bin/ms" --version)" || fail "the downloaded compiler could not run --version"
 dir="$prefix/bin"
 mkdir -p "$dir" "$prefix/lib"
 rm -rf "$prefix/lib/ms.new"
@@ -78,7 +79,7 @@ rm -rf "$prefix/lib/ms"
 mv "$prefix/lib/ms.new" "$prefix/lib/ms"
 mv "$dir/ms.new" "$dir/ms"
 
-echo "Installed $("$dir/ms" --version) to $dir/ms"
+echo "Installed $installed to $dir/ms"
 case ":$PATH:" in
 *":$dir:"*) ;;
 *) echo "Add $dir to your PATH, for example: export PATH=\"$dir:\$PATH\"" ;;

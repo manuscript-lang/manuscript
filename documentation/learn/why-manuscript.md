@@ -96,4 +96,4 @@ Manuscript source -> HIR -> MIR -> Cranelift (Debug) | LLVM (Release)
 
 **What is still rough:** builds currently recompile the whole program (no incremental backend cache yet), a handful of text-heavy benchmarks (`grep`, `report`, `treegrep`) still sit at 1.2–1.35× Rust, and non-core standard-library APIs may still change.
 
-Beta `2026.11.0`, [core language frozen](../core-language/stability.md). Linux, macOS, and Windows (amd64 & arm64). MIT. See the [vision](https://github.com/manuscript-lang/manuscript/blob/main/VISION.md) for long-term direction.
+Manuscript is in beta. The [core language is frozen](../core-language/stability.md). Linux, macOS, and Windows (amd64 & arm64). MIT. See the [vision](https://github.com/manuscript-lang/manuscript/blob/main/VISION.md) for long-term direction.
