@@ -25,33 +25,36 @@ static void boxing_in_name_order(MirBoxing *boxing, bool options) {
 static void mir_boxing_init(MirBoxing *boxing, const MirModule *module) {
   *boxing = (MirBoxing){.module = module, .arena = ms_arena_new()};
   boxing->alts = MS_ARENA_NEW_ARRAY(&boxing->arena, uint8_t, module->alts.len + 1);
+  boxing->visit = MS_ARENA_NEW_ARRAY(&boxing->arena, uint32_t, module->types.kinds.len + 1);
   if (module->alts.len != 0) { boxing_in_name_order(boxing, false); boxing_in_name_order(boxing, true); }
 }
 static void mir_boxing_free(MirBoxing *boxing) { ms_arena_free(&boxing->arena); *boxing = (MirBoxing){0}; }
 
-static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, MirTyList *seen);
+static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, uint32_t gen);
 
-static bool reaches_through(MirBoxing *boxing, MirTy child, MirTy target, MirTyList *seen) {
+static bool reaches_through(MirBoxing *boxing, MirTy child, MirTy target, uint32_t gen) {
   if (child == target) return true;
-  for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == child) return false;
-  mir_tylist_push(seen, child);
   const MirTyData *data = mir_ty_data(boxing->module, child);
-  return !(data->kind == MK_ALTERNATIVE && mir_boxing_alt(boxing, data->id)) && reaches_by_value(boxing, child, target, seen);
+  if (data->kind != MK_TYPE && data->kind != MK_ALTERNATIVE) return false;
+  if (boxing->visit[child] == gen) return false;
+  if (data->kind == MK_ALTERNATIVE && mir_boxing_alt(boxing, data->id)) return false;
+  boxing->visit[child] = gen;
+  return reaches_by_value(boxing, child, target, gen);
 }
 
-static bool reaches_in_fields(MirBoxing *boxing, const MirField *fields, uint32_t count, MirTy target, MirTyList *seen) {
-  for (uint32_t i = 0; i < count; i++) if (reaches_through(boxing, fields[i].ty, target, seen)) return true;
+static bool reaches_in_fields(MirBoxing *boxing, const MirField *fields, uint32_t count, MirTy target, uint32_t gen) {
+  for (uint32_t i = 0; i < count; i++) if (reaches_through(boxing, fields[i].ty, target, gen)) return true;
   return false;
 }
 
-static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, MirTyList *seen) {
+static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, uint32_t gen) {
   if (boxing->depth >= MIR_LAYOUT_MAX_DEPTH) { boxing->failed = true; return false; }
   boxing->depth++;
   const MirModule *module = boxing->module; const MirTyData *data = mir_ty_data(module, from); bool found = false;
-  if (data->kind == MK_TYPE) found = reaches_in_fields(boxing, module->type_defs.ptr[data->id].fields, module->type_defs.ptr[data->id].nfields, target, seen);
+  if (data->kind == MK_TYPE) found = reaches_in_fields(boxing, module->type_defs.ptr[data->id].fields, module->type_defs.ptr[data->id].nfields, target, gen);
   else if (data->kind == MK_ALTERNATIVE) {
     const MirAltDef *def = &module->alts.ptr[data->id];
-    for (uint32_t i = 0; i < def->ncases && !found; i++) found = reaches_in_fields(boxing, def->cases[i].fields, def->cases[i].nfields, target, seen);
+    for (uint32_t i = 0; i < def->ncases && !found; i++) found = reaches_in_fields(boxing, def->cases[i].fields, def->cases[i].nfields, target, gen);
   }
   boxing->depth--;
   return found;
@@ -62,14 +65,51 @@ static bool mir_boxing_alt(MirBoxing *boxing, uint32_t alt) {
   if (boxing->alts[alt] != 0) return boxing->alts[alt] == 2;
   boxing->alts[alt] = 1;
   const MirTyData key = mir_ty_alt_key(boxing->module, alt); MirTy type = 0; bool boxed = false;
-  if (mir_ty_find(boxing->module, &key, &type)) { MirTyList seen = {0}; boxed = reaches_by_value(boxing, type, type, &seen); mir_tylist_free(&seen); }
+  if (mir_ty_find(boxing->module, &key, &type)) boxed = reaches_by_value(boxing, type, type, ++boxing->gen);
   boxing->alts[alt] = boxed ? 2 : 1;
   return boxed;
 }
 
+/* Monotone pre-check: if `target` is unreachable from `start` with zero alts boxed, it can never be boxed. */
+static bool can_reach_unboxed(const MirModule *module, MirTy start, MirTy target) {
+  const MirTyData *sd = mir_ty_data(module, start);
+  if (sd->kind != MK_TYPE && sd->kind != MK_ALTERNATIVE) return start == target;
+  MirTy stack_buf[64], seen_buf[64];
+  MirTyList stack = {0}, seen = {0};
+  uint32_t sp = 0, sn = 0;
+  stack_buf[sp++] = start; seen_buf[sn++] = start;
+  bool found = false;
+  while ((sp > 0 || stack.len > 0) && !found) {
+    const MirTy cur = stack.len > 0 ? stack.ptr[--stack.len] : stack_buf[--sp];
+    const MirTyData *d = mir_ty_data(module, cur);
+    const uint32_t ncases = d->kind == MK_TYPE ? 1u : module->alts.ptr[d->id].ncases;
+    for (uint32_t c = 0; c < ncases && !found; c++) {
+      const MirField *fields = d->kind == MK_TYPE ? module->type_defs.ptr[d->id].fields : module->alts.ptr[d->id].cases[c].fields;
+      const uint32_t nfields = d->kind == MK_TYPE ? module->type_defs.ptr[d->id].nfields : module->alts.ptr[d->id].cases[c].nfields;
+      for (uint32_t i = 0; i < nfields; i++) {
+        const MirTy child = fields[i].ty;
+        if (child == target) { found = true; break; }
+        const MirTyData *cd = mir_ty_data(module, child);
+        if (cd->kind != MK_TYPE && cd->kind != MK_ALTERNATIVE) continue;
+        bool dup = false;
+        for (uint32_t j = 0; j < sn && !dup; j++) dup = seen_buf[j] == child;
+        for (size_t j = 0; j < seen.len && !dup; j++) dup = seen.ptr[j] == child;
+        if (dup) continue;
+        if (sn < 64) seen_buf[sn++] = child; else mir_tylist_push(&seen, child);
+        if (sp < 64) stack_buf[sp++] = child; else mir_tylist_push(&stack, child);
+      }
+    }
+  }
+  mir_tylist_free(&stack); mir_tylist_free(&seen);
+  return found;
+}
+
 bool mir_ty_opt_boxed(const MirModule *module, MirTy inner) {
+  const MirTyData *id = mir_ty_data(module, inner);
+  if (id->kind != MK_TYPE && id->kind != MK_ALTERNATIVE) return false;
   MirTy opt = 0;
   if (!mir_ty_opt_find(module, inner, &opt)) return false;
+  if (!can_reach_unboxed(module, inner, opt)) return false;
   MirBoxing boxing; mir_boxing_init(&boxing, module);
   const bool boxed = mir_boxing_alt(&boxing, mir_ty_data(module, opt)->id);
   mir_boxing_free(&boxing); return boxed;

@@ -42,12 +42,15 @@ const char *emit_value_register_type(EmitCx *cx, MirValue value) {
 
 void emit_name(const EmitCx *cx, MsStrBuild *out, MirValue value, uint32_t leaf) {
   (void)cx;
-  ms_strbuild_printf(out, leaf == 0 ? "%%v%u" : "%%v%u.%u", value, leaf);
+  ms_strbuild_append_text(out, "%v");
+  ms_strbuild_append_u64(out, value);
+  if (leaf != 0) { ms_strbuild_append_byte(out, '.'); ms_strbuild_append_u64(out, leaf); }
 }
 
 void emit_scalar_name(EmitCx *cx, MsStrBuild *out, MirValue value) {
   if (emit_value_leaves(cx, value).len != 1) ms_fatal(MS_FATAL_INVARIANT, "emit_scalar_name on a value with no single register");
-  ms_strbuild_printf(out, "%%v%u", value);
+  ms_strbuild_append_text(out, "%v");
+  ms_strbuild_append_u64(out, value);
 }
 
 void emit_append_escaped(MsStrBuild *out, MsSpan text) {
@@ -76,7 +79,9 @@ void emit_function_symbol(const EmitCx *cx, uint32_t id) {
 }
 
 void emit_label(MsStrBuild *out, uint32_t block, uint32_t part) {
-  ms_strbuild_printf(out, part == 0 ? "b%u" : "b%u.%u", block, part);
+  ms_strbuild_append_byte(out, 'b');
+  ms_strbuild_append_u64(out, block);
+  if (part != 0) { ms_strbuild_append_byte(out, '.'); ms_strbuild_append_u64(out, part); }
 }
 
 void emit_text_name(char *out, size_t cap, const char *prefix, uint32_t n, const char *suffix, uint32_t second) {
