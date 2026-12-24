@@ -56,7 +56,10 @@ static bool sf_set_const(SfFold *fold, MirInst *inst, bool is_bool, int64_t bits
 }
 
 static bool sf_alias_to(SfFold *fold, const MirInst *inst, MirValue target) {
-  if (inst->res != MIR_NONE) opt_subst_set(fold->subst, inst->res, target);
+  if (inst->res != MIR_NONE) {
+    if (fold->subst->to == NULL) *fold->subst = opt_subst_new(fold->env->arena, fold->env->cap);
+    opt_subst_set(fold->subst, inst->res, target);
+  }
   fold->changed = true;
   return false;
 }
@@ -233,7 +236,7 @@ static bool sm_fold(MirModule *m, MirFunc *f) {
   for (uint32_t bi = 0; bi < f->blocks.len; bi++)
     for (uint32_t ii = 0; ii < f->blocks.ptr[bi].insts.len; ii++)
       if (f->blocks.ptr[bi].insts.ptr[ii].res != MIR_NONE) sf_note_def(&env, &f->blocks.ptr[bi].insts.ptr[ii]);
-  OptSubst subst = opt_subst_new(&arena, (uint32_t)f->values.len);
+  OptSubst subst = {0};
   SfFold fold = {&env, &subst, false};
   for (uint32_t bi = 0; bi < f->blocks.len; bi++) {
     MirBlockData *blk = &f->blocks.ptr[bi];
@@ -253,9 +256,12 @@ static bool sm_fold(MirModule *m, MirFunc *f) {
       }
       if (!copied) {
         OptInstVec extra = {0};
+        const bool was_changed = fold.changed;
         const bool keep = pf_hit != MIR_NONE ? sf_alias_to(&fold, &inst, pf_hit) : sf_rule(&fold, &extra, &inst);
-        if (keep && extra.n == 0) { blk->insts.ptr[ii] = inst; if (inst.res != MIR_NONE) sf_note_def(&env, &inst); }
-        else {
+        if (keep && extra.n == 0) {
+          blk->insts.ptr[ii] = inst;
+          if (inst.res != MIR_NONE && (fold.changed != was_changed || subst.count > 0)) sf_note_def(&env, &inst);
+        } else {
           copied = true;
           for (uint32_t j = 0; j < ii; j++) opt_inst_vec_push(&arena, &out, &blk->insts.ptr[j]);
           for (uint32_t j = 0; j < extra.n; j++) opt_inst_vec_push(&arena, &out, &extra.v[j]);
@@ -278,6 +284,7 @@ static bool sm_fold(MirModule *m, MirFunc *f) {
 /* ---- block parameters, block merging, and branch threading ---- */
 
 static bool sm_phis(MirModule *m, MirFunc *f) {
+  if (f->blocks.len <= 1) return false;
   mir_func_compact_blocks(f);
   size_t np = 0;
   for (uint32_t bi = 1; bi < f->blocks.len; bi++) np += f->blocks.ptr[bi].params.len;
@@ -315,6 +322,7 @@ static OptIdList *sb_pred_blocks(MsArena *arena, const MirFunc *f) {
 }
 
 static bool sb_merge_blocks(MirFunc *f) {
+  if (f->blocks.len <= 1) return false;
   MsArena arena = ms_arena_new();
   uint32_t *edges = MS_ARENA_NEW_ARRAY(&arena, uint32_t, f->blocks.len);
   for (uint32_t bi = 0; bi < f->blocks.len; bi++)

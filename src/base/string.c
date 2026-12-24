@@ -92,18 +92,60 @@ char *ms_cstr_from_span(MsSpan text) {
 /* ---- Merged from src/base/strbuild.c ---- */
 /* Owns text building (see strbuild.h). */
 
-void ms_strbuild_append(MsStrBuild *builder, MsSpan text) {
-  if (text.len != 0) __builtin_memcpy(ms_list_extend(&builder->bytes, 1, text.len), text.ptr, text.len);
+static inline void sb_push_bytes(MsStrBuild *b, const void *src, size_t n) {
+  if (n == 0) return;
+  if (b->bytes.len + n <= b->bytes.cap) {
+    __builtin_memcpy(b->bytes.ptr + b->bytes.len, src, n);
+    b->bytes.len += n;
+  } else {
+    __builtin_memcpy(ms_list_extend(&b->bytes, 1, n), src, n);
+  }
 }
 
-void ms_strbuild_append_byte(MsStrBuild *builder, uint8_t byte) { ms_list_push(&builder->bytes, 1, &byte); }
+static inline void sb_push_byte(MsStrBuild *b, uint8_t c) {
+  if (b->bytes.len < b->bytes.cap)
+    b->bytes.ptr[b->bytes.len++] = c;
+  else
+    ms_list_push(&b->bytes, 1, &c);
+}
+
+static void append_u64_dec(MsStrBuild *builder, uint64_t value) {
+  static const char DIGITS[201] =
+      "0001020304050607080910111213141516171819202122232425262728293031323334353637383940414243444546474849"
+      "5051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+  uint8_t buf[24];
+  size_t pos = sizeof buf;
+  while (value >= 100) {
+    const size_t q = (size_t)(value % 100) * 2;
+    value /= 100;
+    buf[--pos] = (uint8_t)DIGITS[q + 1];
+    buf[--pos] = (uint8_t)DIGITS[q];
+  }
+  if (value >= 10) {
+    const size_t q = (size_t)value * 2;
+    buf[--pos] = (uint8_t)DIGITS[q + 1];
+    buf[--pos] = (uint8_t)DIGITS[q];
+  } else {
+    buf[--pos] = (uint8_t)('0' + value);
+  }
+  sb_push_bytes(builder, buf + pos, sizeof buf - pos);
+}
+
+void ms_strbuild_append(MsStrBuild *builder, MsSpan text) { sb_push_bytes(builder, text.ptr, text.len); }
+
+void ms_strbuild_append_byte(MsStrBuild *builder, uint8_t byte) { sb_push_byte(builder, byte); }
 
 void ms_strbuild_append_string(MsStrBuild *builder, const MsString *string) {
-  ms_strbuild_append(builder, ms_string_span(string));
+  const MsSpan s = ms_string_span(string);
+  sb_push_bytes(builder, s.ptr, s.len);
 }
 
 void ms_strbuild_append_u64_radix(MsStrBuild *builder, uint64_t value, unsigned radix) {
   if (radix < 2 || radix > 16) ms_fatal(MS_FATAL_INVARIANT, "radix out of range");
+  if (radix == 10) {
+    append_u64_dec(builder, value);
+    return;
+  }
   uint8_t digits[64];
   size_t count = 0;
   do {
@@ -118,24 +160,21 @@ void ms_strbuild_append_indent(MsStrBuild *builder, size_t depth) {
   if (depth != 0) __builtin_memset(ms_list_extend(&builder->bytes, 1, depth * 2), ' ', depth * 2);
 }
 
-void ms_strbuild_append_u64(MsStrBuild *builder, uint64_t value) {
-  uint8_t digits[24];
-  size_t count = 0;
-  (void)ms_fmt_u64(value, digits, sizeof digits, &count);
-  ms_strbuild_append(builder, ms_span_of(digits, count));
-}
+void ms_strbuild_append_u64(MsStrBuild *builder, uint64_t value) { append_u64_dec(builder, value); }
 
 void ms_strbuild_append_i64(MsStrBuild *builder, int64_t value) {
-  uint8_t digits[24];
-  size_t count = 0;
-  (void)ms_fmt_i64(value, digits, sizeof digits, &count);
-  ms_strbuild_append(builder, ms_span_of(digits, count));
+  if (value < 0) {
+    sb_push_byte(builder, '-');
+    append_u64_dec(builder, (uint64_t)(-(value + 1)) + 1u);
+  } else {
+    append_u64_dec(builder, (uint64_t)value);
+  }
 }
 
 void ms_strbuild_append_utf8(MsStrBuild *builder, uint32_t scalar) {
   uint8_t bytes[4];
   const size_t count = ms_utf8_encode(scalar, bytes);
-  ms_strbuild_append(builder, ms_span_of(bytes, count));
+  sb_push_bytes(builder, bytes, count);
 }
 
 MsString ms_strbuild_finish(MsStrBuild *builder) {
@@ -162,21 +201,11 @@ static void append_padded(MsStrBuild *builder, bool neg, const uint8_t *digits, 
   const size_t total = len + (neg ? 1u : 0u);
   const size_t pad = width > total ? width - total : 0u;
   if (!zero)
-    for (size_t i = 0; i < pad; i++) ms_strbuild_append_byte(builder, ' ');
-  if (neg) ms_strbuild_append_byte(builder, '-');
+    for (size_t i = 0; i < pad; i++) sb_push_byte(builder, ' ');
+  if (neg) sb_push_byte(builder, '-');
   if (zero)
-    for (size_t i = 0; i < pad; i++) ms_strbuild_append_byte(builder, '0');
-  ms_strbuild_append(builder, ms_span_of(digits, len));
-}
-
-static void append_u64_dec(MsStrBuild *builder, uint64_t value) {
-  uint8_t digits[24];
-  size_t pos = sizeof digits;
-  do {
-    digits[--pos] = (uint8_t)('0' + (value % 10));
-    value /= 10;
-  } while (value != 0);
-  ms_strbuild_append(builder, ms_span_of(digits + pos, sizeof digits - pos));
+    for (size_t i = 0; i < pad; i++) sb_push_byte(builder, '0');
+  sb_push_bytes(builder, digits, len);
 }
 
 static void append_u64_fmt(MsStrBuild *builder, uint64_t value, unsigned base, bool upper, bool neg, size_t width,
@@ -288,19 +317,21 @@ void ms_strbuild_vprintf(MsStrBuild *builder, const char *format, va_list args) 
     if (*format != '%') {
       const char *run = format;
       while (*format != '\0' && *format != '%') format++;
-      ms_strbuild_append(builder, ms_span_of((const uint8_t *)run, (size_t)(format - run)));
+      sb_push_bytes(builder, run, (size_t)(format - run));
       continue;
     }
     format++;
     switch (*format) {
       case '%':
-        ms_strbuild_append_byte(builder, '%');
+        sb_push_byte(builder, '%');
         format++;
         continue;
-      case 's':
-        ms_strbuild_append_text(builder, va_arg(copy, const char *));
+      case 's': {
+        const char *s = va_arg(copy, const char *);
+        sb_push_bytes(builder, s, __builtin_strlen(s));
         format++;
         continue;
+      }
       case 'u':
         append_u64_dec(builder, (uint64_t)va_arg(copy, unsigned));
         format++;
@@ -308,7 +339,7 @@ void ms_strbuild_vprintf(MsStrBuild *builder, const char *format, va_list args) 
       case 'd': {
         const int64_t v = (int64_t)va_arg(copy, int);
         if (v < 0) {
-          ms_strbuild_append_byte(builder, '-');
+          sb_push_byte(builder, '-');
           append_u64_dec(builder, (uint64_t)(-(v + 1)) + 1u);
         } else {
           append_u64_dec(builder, (uint64_t)v);
@@ -317,7 +348,7 @@ void ms_strbuild_vprintf(MsStrBuild *builder, const char *format, va_list args) 
         continue;
       }
       case 'c':
-        ms_strbuild_append_byte(builder, (uint8_t)va_arg(copy, int));
+        sb_push_byte(builder, (uint8_t)va_arg(copy, int));
         format++;
         continue;
       default: break;
