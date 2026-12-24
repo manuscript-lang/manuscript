@@ -59,30 +59,9 @@ fn var Deque[T].push_front(value T) Void {
 	self.size += 1
 }
 
-fn var Deque[T].pop_front_slot() DequeSlot[T]? {
-	if self.size == 0 { return null }
-
-	slot := self.slots.replace(self.start, null)
-	self.start += 1
-	if self.start == self.slots.length() {
-		self.start = 0
-	}
-	self.size -= 1
-	return slot
-}
-
-fn var Deque[T].pop_back_slot() DequeSlot[T]? {
-	if self.size == 0 { return null }
-
-	index := slot_of(self, self.size - 1)
-	slot := self.slots.replace(index, null)
-	self.size -= 1
-	return slot
-}
-
 // Removes and returns the first value, or `null` when empty.
 fn var Deque[T].pop_front() T? {
-	slot := self.pop_front_slot()
+	slot := pop_front_slot(self)
 	if slot == null { return null }
 
 	return slot.value
@@ -90,7 +69,7 @@ fn var Deque[T].pop_front() T? {
 
 // Removes and returns the last value, or `null` when empty.
 fn var Deque[T].pop_back() T? {
-	slot := self.pop_back_slot()
+	slot := pop_back_slot(self)
 	if slot == null { return null }
 
 	return slot.value
@@ -143,7 +122,7 @@ fn var Deque[T].rotate(by Int) Void {
 	}
 
 	while steps > 0 {
-		slot := self.pop_front_slot()
+		slot := pop_front_slot(self)
 		if slot != null {
 			self.push_back(slot.value)
 		}
@@ -151,7 +130,7 @@ fn var Deque[T].rotate(by Int) Void {
 	}
 
 	while steps < 0 {
-		slot := self.pop_back_slot()
+		slot := pop_back_slot(self)
 		if slot != null {
 			self.push_front(slot.value)
 		}
@@ -229,4 +208,25 @@ fn slot_of[T](deque &Deque[T], offset UInt) UInt {
 	if at >= capacity { return at - capacity }
 
 	return at
+}
+
+fn pop_front_slot[T](var deque &Deque[T]) DequeSlot[T]? {
+	if deque.size == 0 { return null }
+
+	slot := deque.slots.replace(deque.start, null)
+	deque.start += 1
+	if deque.start == deque.slots.length() {
+		deque.start = 0
+	}
+	deque.size -= 1
+	return slot
+}
+
+fn pop_back_slot[T](var deque &Deque[T]) DequeSlot[T]? {
+	if deque.size == 0 { return null }
+
+	index := slot_of(deque, deque.size - 1)
+	slot := deque.slots.replace(index, null)
+	deque.size -= 1
+	return slot
 }
