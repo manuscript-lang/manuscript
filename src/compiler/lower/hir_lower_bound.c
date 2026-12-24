@@ -2,18 +2,6 @@
 #include "base/alloc.h"
 #include "compiler/lower/hir_lower_internal.h"
 
-/* Clone a borrowed return value when the forwarding closure returns by value. */
-static MirValue hl_clone_borrowed_ret(Lower *cx, MirBuilder *b, MirValue res, bool callee_borrowed,
-                                      const MirFunc *stub) {
-  if (res != MIR_NONE && callee_borrowed && !stub->ret_borrowed && mir_needs_clone(cx->module, stub->ret)) {
-    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
-    const LowerPick pk = lower_pick_begin(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), stub->ret, MM_MOVE);
-    lower_pick_else(b, &pk, res);
-    return lower_pick_end(b, &pk, mir_b_clone(b, res, stub->ret));
-  }
-  return res;
-}
-
 static void hl_drop_unlifted_args(Lower *cx, MirBuilder *b, const MirValue *args, const MirValue *drop_flags,
                                   uint32_t count, MsTy fn_ms) {
   for (uint32_t i = 0; i < count; i++) {
@@ -300,7 +288,7 @@ MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, 
                                   prev, MS_TY_NONE, p != NULL ? p->def : NULL, args, &drop_flags[i], &uc);
     }
     cf = &cx->module->funcs.ptr[callee];
-    res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, callee, args, d->nargs), cf->ret_borrowed, &stub);
+    res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, callee, args, d->nargs), cf->ret_borrowed, cf->ret_view, &stub);
     hl_drop_unlifted_args(cx, &b, args, drop_flags, d->nargs, fn_ms);
     hl_release_unconsumed_params(cx, &b, &stub, pvals, d->nargs, cf, NULL, 0, fn_ms);
     if (args != stack_a) ms_free(args);
@@ -519,13 +507,14 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
       const uint32_t reader = lower_operation_reader(cx, iface_ty, mid, mir_ty_data(cx->module, stub.ret)->is_opt,
                                                      given, d->nargs + 1, stub.ret);
       if (given != stack_g) ms_free(given);
-      res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, reader, args, d->nargs + 1),
-                                  cx->module->funcs.ptr[reader].ret_borrowed, &stub);
+      const MirFunc *rf = &cx->module->funcs.ptr[reader];
+      res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, reader, args, d->nargs + 1), rf->ret_borrowed, rf->ret_view,
+                                  &stub);
     } else {
       res = hl_clone_borrowed_ret(cx, &b,
                                   mir_b_emit(&b, MOP_Call, args, d->nargs + 1,
                                              (MirImm){.tag = MI_METHOD, .a = rd->id, .b = mid}, stub.ret),
-                                  msig->ret_borrowed, &stub);
+                                  msig->ret_borrowed, msig->ret_view, &stub);
     }
     hl_drop_unlifted_args(cx, &b, args + 1, drop_flags, d->nargs, fn_ms);
     hl_release_unconsumed_params(cx, &b, &stub, pvals, d->nargs, NULL, msig, 1, fn_ms);
@@ -570,7 +559,8 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
                                       p != NULL ? p->def : NULL, args, &drop_flags[i], &uc);
     }
     cf = &cx->module->funcs.ptr[callee];
-    res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, callee, args, d->nargs + 1), cf->ret_borrowed, &stub);
+    res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, callee, args, d->nargs + 1), cf->ret_borrowed, cf->ret_view,
+                                &stub);
     hl_drop_unlifted_args(cx, &b, args + 1, drop_flags, d->nargs, fn_ms);
     hl_release_unconsumed_params(cx, &b, &stub, pvals, d->nargs, cf, NULL, 1, fn_ms);
     if (args != stack_a) ms_free(args);

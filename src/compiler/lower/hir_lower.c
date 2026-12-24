@@ -287,7 +287,7 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
   if (ty == MIR_VOID || addr == MIR_NONE) return;
   const bool owns = mir_needs_drop(hl->cx->module, ty) &&
                     (p.proj_len > 0 || hl->borrowed_local == NULL || hl->borrowed_local[p.root] == 0 ||
-                     hl->borrowed_local[p.root] == 3);
+                     hl->borrowed_local[p.root] == 3 || hl->borrowed_local[p.root] == 4);
   mir_b_store_or_put(hl->b, addr, val, owns);
 }
 
@@ -607,7 +607,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         if (s.dst < hfn->places.len) {
           const HirLocal root = hfn->places.ptr[s.dst].root;
           if ((hfn->places.ptr[s.dst].proj_len == 0 || (hfn->locals.ptr[root].flags & HIR_LF_VAR) == 0) &&
-              (local_tys[root] == MIR_PTR || (borrowed_local[root] != 0 && borrowed_local[root] != 3))) break;
+              (local_tys[root] == MIR_PTR ||
+               (borrowed_local[root] != 0 && borrowed_local[root] != 3 && borrowed_local[root] != 4))) break;
           if (hfn->places.ptr[s.dst].proj_len == 0) {
             if (is_drop && root == 0) {
               if (!stub->closer) break;
@@ -671,7 +672,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         if (s.dst < hfn->places.len) {
           const HirLocal root = hfn->places.ptr[s.dst].root;
           if ((hfn->places.ptr[s.dst].proj_len == 0 || (hfn->locals.ptr[root].flags & HIR_LF_VAR) == 0) &&
-              (local_tys[root] == MIR_PTR || (borrowed_local[root] != 0 && borrowed_local[root] != 3))) break;
+              (local_tys[root] == MIR_PTR ||
+               (borrowed_local[root] != 0 && borrowed_local[root] != 3 && borrowed_local[root] != 4))) break;
           if (hfn->places.ptr[s.dst].proj_len == 0 && root < np && stub->params[root + poff].mode != MM_MOVE &&
               (hfn->locals.ptr[root].flags & HIR_LF_VAR) == 0) break;
         }
@@ -881,6 +883,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
           mir_b_ret(&b, mir_b_opt_none(&b, stub->ret));
         } else mir_b_unreachable(&b);
       } else {
+        const bool moved_iface_view = t.value.place < hfn->places.len && hfn->places.ptr[t.value.place].proj_len == 0 &&
+                                      t.value.mode == HIR_MOVE && borrowed_local[hfn->places.ptr[t.value.place].root] == 4;
         const bool val_borrowed = t.value.place < hfn->places.len &&
                                   (hfn->places.ptr[t.value.place].proj_len > 0 ||
                                    borrowed_local[hfn->places.ptr[t.value.place].root] != 0);
@@ -888,9 +892,11 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
                                !(ret_view_res && val_borrowed) &&
                                !(stub->ret_view && val_borrowed && lower_is_iface_or_opt(cx->module, stub->ret));
         const MirValue raw_rv = hl_load_operand(&hl, t.value, ret_owned, NULL);
-        MirValue rv = hl_coerce_ref(&hl, hl_apply_conv(&hl, t.value.ast, raw_rv, ret_owned), stub->ret, ret_owned);
+        MirValue rv = hl_coerce_ref(&hl, hl_apply_conv(&hl, t.value.ast, raw_rv, ret_owned || moved_iface_view),
+                                    stub->ret, ret_owned || moved_iface_view);
         const MirTy rty = mir_b_ty(&b, rv);
-        if (stub->ret_view && val_borrowed && rty == stub->ret && lower_is_iface_or_opt(cx->module, rty)) {
+        if (stub->ret_view && val_borrowed && !moved_iface_view && rty == stub->ret &&
+            lower_is_iface_or_opt(cx->module, rty)) {
           rv = hl_box_borrowed_ret_view(&hl, raw_rv, rv, rty);
         }
         if (rty != stub->ret) {

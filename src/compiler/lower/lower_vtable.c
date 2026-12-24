@@ -51,7 +51,7 @@ static MirValue thunk_clone_checked(Lower *cx, MirBuilder *b, MirValue v, MirTy 
   if (mir_clone_can_unwind(cx->module, ty)) {
     if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
     const MirBlock ok = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
-    mir_b_alt_release(b, res, alt_id, case_idx, 1u);
+    if (res != MIR_NONE) mir_b_alt_release(b, res, alt_id, case_idx, 1u);
     thunk_cleanup_moved(b, wrapped, moved, nparams, takes_recv, block);
     lower_ret_undef(b, b->func.ret_borrowed);
     mir_b_switch_to(b, ok);
@@ -174,7 +174,8 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
           res = mir_b_emit1(&b, MOP_IfaceNew, res, (MirImm){.tag = MI_VTABLE, .a = own, .b = 3u}, sig->ret);
         } else {
           res = mir_b_load(&b, res, data_ty);
-          if (mir_needs_clone(cx->module, data_ty)) res = mir_b_clone(&b, res, data_ty);
+          if (mir_needs_clone(cx->module, data_ty))
+            res = thunk_clone_checked(cx, &b, res, data_ty, MIR_NONE, 0, 0, wrapped, moved, nchk, takes_recv, block);
           res = mir_b_emit1(&b, MOP_IfaceNew, res, (MirImm){.tag = MI_VTABLE, .a = own, .b = 0u}, sig->ret);
         }
       } else if (ret_sd->is_opt) {
@@ -186,7 +187,7 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
         if (!b.func.ret_borrowed && mir_needs_clone(cx->module, elem)) {
           val = sig->ret_view && mir_ty_data(cx->module, elem)->kind == MK_IFACE
                     ? mir_b_emit1(&b, MOP_IfaceNew, val, mir_imm_none(), elem)
-                    : mir_b_clone(&b, val, elem);
+                    : thunk_clone_checked(cx, &b, val, elem, MIR_NONE, 0, 0, wrapped, moved, nchk, takes_recv, block);
         }
         res = lower_pick_end(&b, &pick,
                              b.func.ret_borrowed ? mir_b_opt_view(&b, val, sig->ret)
@@ -201,8 +202,9 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
       }
     } else if (self_iface_ret && target.ret == data_ty) {
       if (target.ret_borrowed && !sig->ret_view && mir_needs_clone(cx->module, data_ty))
-        res = mir_b_clone(&b, res, data_ty);
-      res = mir_b_emit1(&b, MOP_IfaceNew, res, (MirImm){.tag = MI_VTABLE, .a = own, .b = sig->ret_view ? 1u : 0u},
+        res = thunk_clone_checked(cx, &b, res, data_ty, MIR_NONE, 0, 0, wrapped, moved, nchk, takes_recv, block);
+      res = mir_b_emit1(&b, MOP_IfaceNew, res,
+                        (MirImm){.tag = MI_VTABLE, .a = own, .b = (sig->ret_view && target.ret_borrowed) ? 1u : 0u},
                         sig->ret);
     } else if (lower_result_def(cx->module, target.ret, NULL) && lower_result_def(cx->module, sig->ret, NULL)) {
       res = thunk_result_to_owned(cx, &b, res, target.ret, sig->ret, wrapped, moved, nchk, takes_recv, block);

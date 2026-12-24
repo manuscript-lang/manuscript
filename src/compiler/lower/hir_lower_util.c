@@ -32,7 +32,7 @@ void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause) {
     for (uint32_t i = (uint32_t)hl->hfn->locals.len; i > 0; i--) {
       const uint32_t idx = i - 1;
       if (hl->res_closer[idx] == MIR_NONE || hl->res_live[idx] == MIR_NONE) continue;
-      if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
+      if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0 && hl->borrowed_local[idx] != 4) continue;
       if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, true, true);
     }
     hl_call_void_rt(hl, "msrt_shield_exit");
@@ -42,7 +42,7 @@ void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause) {
     for (uint32_t i = (uint32_t)hl->hfn->locals.len; i > 0; i--) {
       const uint32_t idx = i - 1;
       if (hl->res_closer[idx] != MIR_NONE || hl->res_live[idx] == MIR_NONE || hl->slots[idx] == MIR_NONE) continue;
-      if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
+      if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0 && hl->borrowed_local[idx] != 4) continue;
       if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, false, false);
     }
   }
@@ -61,7 +61,7 @@ void hl_emit_cur_ssa_drops(HirLowerCtx *hl) {
     const HirLocal idx = hl->cur_unwind_drops[k];
     if (idx >= hl->hfn->locals.len || hl->slots[idx] != MIR_NONE || hl->vars[idx] == MIR_NONE) continue;
     if (hl->local_tys[idx] == MIR_PTR || !mir_needs_drop(hl->cx->module, hl->local_tys[idx])) continue;
-    if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
+    if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0 && hl->borrowed_local[idx] != 4) continue;
     if (hl->is_drop && idx == 0) continue;
     if (idx < np && hl->stub != NULL && hl->stub->params[idx + hl->poff].mode != MM_MOVE &&
         (hl->hfn->locals.ptr[idx].flags & HIR_LF_VAR) == 0) continue;
@@ -126,7 +126,7 @@ void hl_emit_unwind_exit(HirLowerCtx *hl) {
       const HirLocal idx = hl->cur_unwind_drops[k];
       if (idx >= hl->hfn->locals.len || hl->slots[idx] != MIR_NONE || hl->vars[idx] == MIR_NONE) continue;
       if (hl->local_tys[idx] == MIR_PTR || !mir_needs_drop(hl->cx->module, hl->local_tys[idx])) continue;
-      if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0) continue;
+      if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0 && hl->borrowed_local[idx] != 4) continue;
       if (hl->is_drop && idx == 0) continue;
       if (idx < np && hl->stub != NULL && hl->stub->params[idx + hl->poff].mode != MM_MOVE &&
           (hl->hfn->locals.ptr[idx].flags & HIR_LF_VAR) == 0) continue;

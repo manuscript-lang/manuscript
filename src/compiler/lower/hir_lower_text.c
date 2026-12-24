@@ -550,6 +550,39 @@ MirValue hl_box_borrowed_ret_view(HirLowerCtx *hl, MirValue raw_rv, MirValue rv,
   return rv;
 }
 
+MirValue hl_clone_drop_view(HirLowerCtx *hl, MirValue orig, MirTy ty, const HlConvDrop *drops, uint32_t ndrops) {
+  const MirValue cloned = mir_b_clone(hl->b, orig, ty);
+  if (mir_clone_can_unwind(hl->cx->module, ty) && !(hl->is_drop && !hl->stub->closer)) {
+    if (hl->cx->unwinding == MIR_NONE) {
+      hl->cx->unwinding =
+          mir_extern_get(hl->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+    }
+    const MirBlock ok_bb = lower_branch_fail(hl->b, mir_b_call_rt(hl->b, hl->cx->unwinding, NULL, 0), true, true);
+    mir_b_drop(hl->b, orig);
+    hl_emit_conv_drops(hl, drops, ndrops);
+    hl_emit_unwind_exit(hl);
+    mir_b_switch_to(hl->b, ok_bb);
+  }
+  mir_b_drop(hl->b, orig);
+  return cloned;
+}
+
+MirValue hl_clone_borrowed_ret(Lower *cx, MirBuilder *b, MirValue res, bool callee_borrowed, bool callee_view,
+                               const MirFunc *stub) {
+  const bool clone_view =
+      !callee_borrowed && callee_view && !stub->ret_view && lower_is_iface_or_opt(cx->module, stub->ret);
+  if (res != MIR_NONE && ((callee_borrowed && !stub->ret_borrowed) || clone_view) &&
+      mir_needs_clone(cx->module, stub->ret)) {
+    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
+    const LowerPick pk = lower_pick_begin(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), stub->ret, MM_MOVE);
+    lower_pick_else(b, &pk, res);
+    const MirValue cloned = mir_b_clone(b, res, stub->ret);
+    if (clone_view) mir_b_drop(b, res);
+    return lower_pick_end(b, &pk, cloned);
+  }
+  return res;
+}
+
 bool hl_bound_resolve_op(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirRvalue *rv,
                          uint32_t *callee_out, bool *mutating_out, const MsMethodEntry **entry_out) {
   const MsExpr *mem = rv->expr != NULL && rv->expr->kind == MS_E_APPLY ? rv->expr->u.apply.left : rv->expr;
