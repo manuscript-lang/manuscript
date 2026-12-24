@@ -152,7 +152,7 @@ docker run --rm ghcr.io/manuscript-lang/manuscript --version  # Docker image
 ```
 
 ```yaml
-- uses: manuscript-lang/manuscript/.github/actions/setup-manuscript@513aef6b534b1eb6919f38fc2a80512f4961506e  # GitHub Actions
+- uses: manuscript-lang/manuscript/.github/actions/setup-manuscript@9e127b447c6935826138e6ec0b61774aee2d8e99  # GitHub Actions
 ```
 
 Agent skill (installs standalone, no compiler required):
