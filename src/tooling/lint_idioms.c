@@ -573,9 +573,11 @@ static MsSpan known_loop_size(const Scan *scan, const MsExpr *iter, bool *is_uin
     if (lo->kind == MS_E_NUMBER && ms_span_is_text(ms_names_span(scan->program->names, lo->u.sym), "0") &&
         is_pure_range_bound(scan, hi) && !is_small_number(scan, hi, 8)) {
       const MsTy hty = ms_facts_type(&scan->module->facts, hi->id);
-      *is_lit = hi->kind == MS_E_NUMBER;
-      *is_uint = *is_lit || (hty != MS_TY_NONE && ms_ty_is(&scan->program->types, hty, MS_BUILTIN_UInt64));
-      return expr_source(scan, hi);
+      const MsSpan hi_src = expr_source(scan, hi);
+      const bool is_int_lit = hi->kind == MS_E_NUMBER && hi_src.len > 0 && hi_src.ptr[0] >= '0' && hi_src.ptr[0] <= '9';
+      *is_lit = is_int_lit;
+      *is_uint = is_int_lit || (hty != MS_TY_NONE && ms_ty_is(&scan->program->types, hty, MS_BUILTIN_UInt64));
+      return hi_src;
     }
     return (MsSpan){0};
   }

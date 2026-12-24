@@ -57,7 +57,8 @@ static void compact_stmt(void *ctx, const MsStmt *s) {
     const MsExpr *callee = call->u.call.callee, *index = call->u.call.args.ptr[0].value,
                  *value = call->u.call.args.ptr[1].value;
     if (ms_span_is_text(ms_names_span(c->fmt->names, callee->u.member.name), MS_INDEX_SET) &&
-        ms_plain_index_target(callee->u.member.left, index) && value->kind == MS_E_BINARY)
+        ms_plain_index_target(callee->u.member.left, index) &&
+        index->kind != MS_E_NAME && index->kind != MS_E_MEMBER && value->kind == MS_E_BINARY)
       compact_compound(c, s, value);
   }
 }
@@ -103,6 +104,9 @@ static bool read_item(const NameGrouper *c, size_t a, size_t b, Item *item) {
     item->mod_lo = c->tok[a].lo;
     item->mod_hi = c->tok[a].hi;
     i++;
+  } else if ((word_is(c, a, "hold") && a + 1 <= b && c->tok[a + 1].kind == MS_T_Amp) ||
+             (word_is(c, a, "move") && a + 1 <= b && c->tok[a + 1].kind == MS_T_Fn)) {
+    return false;
   }
   while (i <= b && c->tok[i].kind == MS_T_Name && item->nnames < GROUP_LIMIT) {
     item->names[item->nnames++] = i++;
@@ -270,7 +274,7 @@ bool fmt_group_names(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens,
     const MsTok k = (MsTok)tokens[i].kind;
     if (k == MS_T_Fn) {
       const size_t open = find_decl_open(&c, i, MS_T_LParen);
-      if (open != FMT_NONE) join_list(&c, open);
+      if (open != FMT_NONE && open > i + 1) join_list(&c, open);
     } else if ((k == MS_T_Type || k == MS_T_Enum) && at_statement_start(&c, i)) {
       const size_t open = find_decl_open(&c, i, MS_T_BlockOpen);
       if (open != FMT_NONE) join_block(&c, open, k == MS_T_Enum);
