@@ -353,10 +353,9 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         if (t.dst < np && call != NULL && hir_call_is_clone(prog, call, t.expr, fn->places.ptr[t.dst].ty)) {
           const HirLocal dr = fn->places.ptr[t.dst].root;
           const MsTy dty = fn->places.ptr[t.dst].ty;
-          if (t.nargs > 0 && t.args[0].place < np && dty != MS_TY_NONE &&
-              ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, dty)) == MS_TY_FUNCTION) {
+          if (t.nargs > 0 && t.args[0].place < np && ms_check_can_borrow_fn(prog, dty)) {
             const HirLocal sr = fn->places.ptr[t.args[0].place].root;
-            const bool borrowed_fn = sr < fn->nparams && (fn->locals.ptr[sr].flags & HIR_LF_MOVE) == 0;
+            const bool borrowed_fn = hir_local_is_borrowed_fn(prog, fn, &st, sr);
             if (borrowed_fn) changed |= os_set(&st, dr, OS_BORROWED);
             changed |= merge_origin(prog, &st, fn, dr, sr, borrowed_fn, NULL);
           }

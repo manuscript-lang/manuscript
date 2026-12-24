@@ -187,12 +187,13 @@ typedef struct BodyWalk {
   uint32_t return_type_def;  /* type def returned (directly or via T?/T!), or 0 */
   bool past_preconditions;
   const MsExpr *self_assign_rhs;
+  const MsExpr *return_expr;
 } BodyWalk;
 
 static bool expr_is_self_root(const BodyWalk *w, const MsExpr *e) {
   while (e != NULL) {
     if (e->kind == MS_E_MEMBER) { e = e->u.member.left; continue; }
-    if (e->kind == MS_E_PROBE) { e = e->u.bin.left; continue; }
+    if (e->kind == MS_E_PROBE || (e->kind == MS_E_UNARY && e->op == MS_U_TRY)) { e = e->u.bin.left; continue; }
     MsExpr *left = NULL, *idx = NULL;
     if (ms_expr_index(e, &left, &idx)) { e = left; continue; }
     if (e->kind == MS_E_NAME) {
@@ -203,25 +204,51 @@ static bool expr_is_self_root(const BodyWalk *w, const MsExpr *e) {
   return false;
 }
 
+static bool expr_is_direct_ctor(const BodyWalk *w, const MsExpr *root, const MsExpr *target) {
+  if (root == NULL) return false;
+  if (root == target) return true;
+  if (root->kind == MS_E_MATCH) {
+    for (uint32_t i = 0; i < root->u.match.arms.len; i++) {
+      if (expr_is_direct_ctor(w, root->u.match.arms.ptr[i]->value, target)) return true;
+    }
+    return false;
+  }
+  if (root->kind == MS_E_CALL && root->u.call.args.len == 1) {
+    const MsCall *call = ms_facts_call(w->facts, root->id);
+    const MsTy rty = ms_facts_type(w->facts, root->id);
+    if (call != NULL && call->constructor &&
+        (ms_ty_is(&w->ctx->program->types, rty, MS_BUILTIN_Result) ||
+         ms_ty_is(&w->ctx->program->types, rty, MS_BUILTIN_Nullable))) {
+      return expr_is_direct_ctor(w, root->u.call.args.ptr[0].value, target);
+    }
+  }
+  return false;
+}
+
 static bool is_require_stmt(const BodyWalk *w, const MsStmt *stmt) {
   if (stmt->kind != MS_S_CALL || stmt->u.expr == NULL || stmt->u.expr->kind != MS_E_CALL) return false;
   const MsCall *call = ms_facts_call(w->facts, stmt->u.expr->id);
   return call != NULL && ms_verify_intrinsic(w->ctx->program, &call->callee) == MS_VI_REQUIRE;
 }
 
-static const MsExpr *step_place_parent(const MsExpr *cur) {
+static const MsExpr *step_place_parent(const MsExpr *cur, bool follow_calls) {
   if (cur == NULL) return NULL;
   if (cur->kind == MS_E_MEMBER) return cur->u.member.left;
-  if (cur->kind == MS_E_PROBE) return cur->u.bin.left;
+  if (cur->kind == MS_E_PROBE || (cur->kind == MS_E_UNARY && cur->op == MS_U_TRY)) return cur->u.bin.left;
   MsExpr *left = NULL, *idx = NULL;
   if (ms_expr_index(cur, &left, &idx)) return left;
+  if (follow_calls && cur->kind == MS_E_CALL) {
+    const MsExpr *callee = cur->u.call.callee;
+    if (callee != NULL && callee->kind == MS_E_APPLY) callee = callee->u.apply.left;
+    if (callee != NULL && callee->kind == MS_E_MEMBER) return callee->u.member.left;
+  }
   return NULL;
 }
 
 static void check_place_encapsulation(BodyWalk *w, const MsExpr *target, MsPos pos, bool strict_only,
-                                      bool root_transition_only) {
+                                      bool root_transition_only, bool follow_calls) {
   if (w->ctx->laws.len == 0 || target == NULL) return;
-  const MsExpr *cur = strict_only ? step_place_parent(target) : target;
+  const MsExpr *cur = strict_only ? step_place_parent(target, follow_calls) : target;
   while (cur != NULL) {
     const MsTy ty = ms_facts_type(w->facts, cur->id);
     const TypeLaw *law = law_for_ty(w->ctx, ty);
@@ -235,7 +262,7 @@ static void check_place_encapsulation(BodyWalk *w, const MsExpr *target, MsPos p
         return;
       }
     }
-    cur = step_place_parent(cur);
+    cur = step_place_parent(cur, follow_calls);
   }
 }
 
@@ -257,7 +284,7 @@ static void check_assign_encapsulation(BodyWalk *w, const MsStmt *stmt) {
     }
     return;
   }
-  check_place_encapsulation(w, target, stmt->pos, false, false);
+  check_place_encapsulation(w, target, stmt->pos, false, false, false);
 }
 
 static const MsExpr *call_arg_expr_for(const MsExpr *call_expr, MsNode target) {
@@ -279,20 +306,12 @@ static void check_body_stmts(BodyWalk *w, MsStmts body);
 
 static void walk_stmt(void *vctx, const MsStmt *stmt) {
   BodyWalk *w = (BodyWalk *)vctx;
+  w->return_expr = stmt->kind == MS_S_RETURN ? stmt->u.expr : NULL;
+  if (stmt->kind != MS_S_ASSIGN) w->self_assign_rhs = NULL;
   if (stmt->kind == MS_S_ASSIGN) check_assign_encapsulation(w, stmt);
   else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.is_mutable &&
            stmt->u.branch.cond != NULL) {
-    const MsExpr *c = stmt->u.branch.cond;
-    if (c->kind == MS_E_PROBE) c = c->u.bin.left;
-    if (c != NULL && c->kind == MS_E_CALL) {
-      const MsExpr *callee = c->u.call.callee;
-      if (callee != NULL && callee->kind == MS_E_APPLY) callee = callee->u.apply.left;
-      if (callee != NULL && callee->kind == MS_E_MEMBER && callee->u.member.left != NULL) {
-        check_place_encapsulation(w, callee->u.member.left, stmt->pos, false, false);
-        return;
-      }
-    }
-    check_place_encapsulation(w, stmt->u.branch.cond, stmt->pos, true, false);
+    check_place_encapsulation(w, stmt->u.branch.cond, stmt->pos, true, false, true);
   }
 }
 
@@ -361,10 +380,15 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
         own_mut = rlaw != NULL && orow->kind == MS_TY_TYPE && orow->def == rlaw->def;
       }
       if (own_mut) {
-        check_place_encapsulation(w, arg_e, expr->pos, true, false);
+        check_place_encapsulation(w, arg_e, expr->pos, true, false, false);
       } else {
-        const bool generic_call = call->type_arg_count > 0;
-        check_place_encapsulation(w, arg_e, expr->pos, !generic_call, generic_call);
+        bool opaque_or_generic = call->type_arg_count > 0 ||
+                                 (call->callee.kind != MS_REF_FUNCTION && call->callee.kind != MS_REF_METHOD);
+        if (!opaque_or_generic && call->callee.kind == MS_REF_METHOD) {
+          const MsMethodEntry *me = ms_check_method_at(w->ctx->program, call->callee.decl.module, call->callee.decl.node);
+          if (me != NULL && me->variables.len > 0) opaque_or_generic = true;
+        }
+        check_place_encapsulation(w, arg_e, expr->pos, !opaque_or_generic, opaque_or_generic, false);
       }
     }
   }
@@ -375,8 +399,9 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
     if (law != NULL && law->has_invariant) {
       const bool allowed = w->in_verify ||
                            (!w->is_generic &&
-                            (w->return_type_def == law->def ||
-                             (w->in_mut_method && w->owner_type_def == law->def && expr == w->self_assign_rhs)));
+                            ((w->return_type_def == law->def && expr_is_direct_ctor(w, w->return_expr, expr)) ||
+                             (w->in_mut_method && w->owner_type_def == law->def &&
+                              expr_is_direct_ctor(w, w->self_assign_rhs, expr))));
       if (!allowed) {
         add_finding(w->ctx, "MSV010", w->module_index, expr->pos,
                     ms_span_of_text("type with `invariant()` may only be constructed in `verify` blocks, its own methods, or constructor functions returning it"));
@@ -387,6 +412,30 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
 
 static bool enter_expr(void *vctx, const MsExpr *expr) {
   BodyWalk *w = (BodyWalk *)vctx;
+  if (expr->kind == MS_E_MATCH) {
+    const MsExpr *saved_ret = w->return_expr;
+    const MsExpr *saved_self = w->self_assign_rhs;
+    const MsVisitor v = {.ctx = w, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
+    if (expr->u.match.scrutinee != NULL) {
+      w->return_expr = NULL;
+      w->self_assign_rhs = NULL;
+      ms_walk_expr(&v, expr->u.match.scrutinee);
+    }
+    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
+      const MsArm *arm = expr->u.match.arms.ptr[i];
+      w->return_expr = NULL;
+      w->self_assign_rhs = NULL;
+      for (uint32_t j = 0; j < arm->body.len; j++) ms_walk_stmt(&v, arm->body.ptr[j]);
+      if (arm->value != NULL) {
+        w->return_expr = saved_ret;
+        w->self_assign_rhs = saved_self;
+        ms_walk_expr(&v, arm->value);
+      }
+    }
+    w->return_expr = saved_ret;
+    w->self_assign_rhs = saved_self;
+    return true;
+  }
   if (expr->kind != MS_E_LAMBDA) return false;
   BodyWalk inner = {
       .ctx = w->ctx,
@@ -413,6 +462,7 @@ static void check_body_stmts(BodyWalk *w, MsStmts body) {
     const MsStmt *s = body.ptr[i];
     if (!w->in_verify && !is_require_stmt(w, s)) w->past_preconditions = true;
     w->self_assign_rhs = NULL;
+    w->return_expr = NULL;
     ms_walk_stmt(&v, s);
   }
 }

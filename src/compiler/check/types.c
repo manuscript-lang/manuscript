@@ -540,6 +540,48 @@ bool ms_check_look_record(const MsCheckProgram *program, MsTy ty) {
   MsTyList seen = {0}; const bool found = look_record_within(program, ty, &seen); ms_ty_list_free(&seen); return found;
 }
 
+static bool can_borrow_fn_within(MsCheckProgram *program, MsTy ty, MsTyList *seen) {
+  if (ty == MS_TY_NONE) return false;
+  const MsTy u = ms_ty_unref(&program->types, ty);
+  if (ms_ty_kind(&program->types, u) == MS_TY_FUNCTION) return true;
+  if (ms_ty_is(&program->types, u, MS_BUILTIN_Nullable) || ms_ty_is(&program->types, u, MS_BUILTIN_Result)) {
+    return ms_ty_arg_count(&program->types, u) >= 1 && can_borrow_fn_within(program, ms_ty_args(&program->types, u)[0], seen);
+  }
+  if (!ms_check_look_record(program, u)) return false;
+  for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == u) return false;
+  const MsTyRow *row = ms_ty_row(&program->types, u);
+  if ((row->kind != MS_TY_TYPE && row->kind != MS_TY_ALTERNATIVE) || row->def == 0) return false;
+  const MsDef *def = ms_defs_get(&program->defs, row->def);
+  ms_ty_list_push(seen, u);
+  const MsTy *ta = ms_ty_args(&program->types, u);
+  const size_t nta = ms_ty_arg_count(&program->types, u);
+  bool found = false;
+  if (def->fields.len == 0 && def->cases.len == 0) {
+    for (size_t i = 0; !found && i < nta; i++) found = can_borrow_fn_within(program, ta[i], seen);
+  }
+  for (size_t i = 0; !found && i < def->fields.len; i++) {
+    MsTy fty = def->fields.ptr[i].ty;
+    if (nta > 0 && nta == def->variables.len) fty = ms_ty_subst(&program->types, fty, def->variables.ptr, ta, nta);
+    found = can_borrow_fn_within(program, fty, seen);
+  }
+  for (size_t k = 0; !found && k < def->cases.len; k++) {
+    for (size_t f = 0; !found && f < def->cases.ptr[k].fields.len; f++) {
+      MsTy fty = def->cases.ptr[k].fields.ptr[f].ty;
+      if (nta > 0 && nta == def->variables.len) fty = ms_ty_subst(&program->types, fty, def->variables.ptr, ta, nta);
+      found = can_borrow_fn_within(program, fty, seen);
+    }
+  }
+  ms_ty_list_truncate(seen, seen->len - 1);
+  return found;
+}
+
+bool ms_check_can_borrow_fn(MsCheckProgram *program, MsTy ty) {
+  MsTyList seen = {0};
+  const bool found = can_borrow_fn_within(program, ty, &seen);
+  ms_ty_list_free(&seen);
+  return found;
+}
+
 static bool clonable(MsCheckProgram *program, MsTy ty) {
   const MsTyTable *types = &program->types;
   switch (ms_ty_kind(types, ty)) {

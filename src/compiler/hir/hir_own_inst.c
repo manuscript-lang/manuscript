@@ -233,14 +233,10 @@ static bool assign_is_owned_sink(MsCheckProgram *prog, const HirFunc *fn, HirPla
 
 #define HIR_CAP_BORROW (HIR_NO_LOCAL - 1u)
 
-static bool ty_is_fn(const MsCheckProgram *prog, MsTy ty) {
-  return ty != MS_TY_NONE && ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, ty)) == MS_TY_FUNCTION;
-}
-
 static bool src_param_is_fn(MsCheckProgram *prog, const HirFunc *root_fn, HirLocal src, const MsTy *vars,
                             const MsTy *args, uint32_t count) {
   if (src == HIR_NO_LOCAL || src == HIR_CAP_BORROW || src >= root_fn->nparams) return false;
-  return ty_is_fn(prog, ms_ty_subst(&prog->types, root_fn->locals.ptr[src].ty, vars, args, count));
+  return ms_check_can_borrow_fn(prog, ms_ty_subst(&prog->types, root_fn->locals.ptr[src].ty, vars, args, count));
 }
 
 static bool set_inst_err(MsPos pos, MsName name, uint8_t reason, MsPos *at, MsName *who, uint8_t *reason_out) {
@@ -262,7 +258,7 @@ static bool op_moves_param_res(MsCheckProgram *prog, const HirFunc *root_fn, con
   const HirLocal src = bfrom[root];
   if (src == HIR_NO_LOCAL && !(owned_sink && op.mode != HIR_MOVE)) return false;
   const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[op.place].ty, vars, args, count);
-  const bool fn_bor = src_param_is_fn(prog, root_fn, src, vars, args, count) && ty_is_fn(prog, pt);
+  const bool fn_bor = src_param_is_fn(prog, root_fn, src, vars, args, count) && ms_check_can_borrow_fn(prog, pt);
   if (pt == MS_TY_NONE || ms_ty_is(&prog->types, pt, MS_BUILTIN_Ref) || ms_check_look_record(prog, pt) ||
       (!ms_check_holds_resource(prog, pt) && !fn_bor)) {
     return false;
@@ -408,7 +404,7 @@ static bool func_moves_bfrom(MsCheckProgram *prog, const HirProgram *hir, const 
         const HirLocal dr = fn->places.ptr[t.dst].root;
         if (call != NULL && hir_call_is_clone(prog, call, t.expr, dty) && t.nargs > 0 && t.args[0].place < np &&
             bfrom[dr] == HIR_NO_LOCAL && dty != MS_TY_NONE &&
-            ty_is_fn(prog, ms_ty_subst(&prog->types, dty, vars, args, count))) {
+            ms_check_can_borrow_fn(prog, ms_ty_subst(&prog->types, dty, vars, args, count))) {
           const HirLocal src = bfrom[fn->places.ptr[t.args[0].place].root];
           if (src_param_is_fn(prog, root_fn, src, vars, args, count)) { bfrom[dr] = src; chg = true; }
         }
@@ -439,7 +435,7 @@ static bool func_moves_bfrom(MsCheckProgram *prog, const HirProgram *hir, const 
           if (bfrom[ol] != HIR_NO_LOCAL) {
             if (!ch_esc && !moves) continue;
             const MsTy pt = ms_ty_subst(&prog->types, fn->locals.ptr[ol].ty, vars, args, count);
-            const bool fn_bor = src_param_is_fn(prog, root_fn, bfrom[ol], vars, args, count) && ty_is_fn(prog, pt);
+            const bool fn_bor = src_param_is_fn(prog, root_fn, bfrom[ol], vars, args, count) && ms_check_can_borrow_fn(prog, pt);
             if ((pt != MS_TY_NONE && ms_check_holds_resource(prog, pt)) || fn_bor) {
               const bool cap = !fn_bor && bfrom[ol] == HIR_CAP_BORROW;
               bad = set_inst_err(s.pos, cap ? fn->locals.ptr[ol].name : root_fn->locals.ptr[bfrom[ol]].name,
@@ -502,7 +498,7 @@ static bool func_moves_bfrom(MsCheckProgram *prog, const HirProgram *hir, const 
       const HirLocal root = fn->places.ptr[t.value.place].root, src = bfrom[root];
       if (src != HIR_NO_LOCAL) {
         const MsTy pt = ms_ty_subst(&prog->types, fn->places.ptr[t.value.place].ty, vars, args, count);
-        const bool fn_bor = src_param_is_fn(prog, root_fn, src, vars, args, count) && ty_is_fn(prog, pt);
+        const bool fn_bor = src_param_is_fn(prog, root_fn, src, vars, args, count) && ms_check_can_borrow_fn(prog, pt);
         const bool need = src == HIR_CAP_BORROW ? ms_check_holds_resource(prog, pt)
                                                 : (hir_ty_needs_drop(prog, pt) || ms_check_holds_resource(prog, pt));
         if (pt != MS_TY_NONE && !ms_ty_is(&prog->types, pt, MS_BUILTIN_Ref) && !ms_check_look_record(prog, pt) && need) {
@@ -547,7 +543,12 @@ bool hir_moves_instance(MsCheckProgram *prog, uint32_t module, MsNode node, cons
   HirLocal *bfrom = ms_alloc(((size_t)nl + 1) * sizeof *bfrom);
   for (uint32_t i = 0; i <= nl; i++) bfrom[i] = HIR_NO_LOCAL;
   for (uint32_t p = 0; p < fn->nparams; p++) {
-    if ((fn->locals.ptr[p].flags & (HIR_LF_MOVE | HIR_LF_VAR)) == 0) bfrom[p] = p;
+    const MsTy pty = fn->locals.ptr[p].ty;
+    const MsTy spty = pty != MS_TY_NONE ? ms_ty_unref(&prog->types, ms_ty_subst(&prog->types, pty, vars, args, count)) : MS_TY_NONE;
+    if ((fn->locals.ptr[p].flags & (HIR_LF_MOVE | HIR_LF_VAR)) == 0 ||
+        (spty != MS_TY_NONE && ms_check_look_record(prog, spty))) {
+      bfrom[p] = p;
+    }
   }
   const bool ret_borrowed = hir_result_is_borrowed(prog, module, node);
   const bool bad = func_moves_bfrom(prog, hir, fn, fn, bfrom, ret_borrowed, vars, args, count, at, who, reason_out);

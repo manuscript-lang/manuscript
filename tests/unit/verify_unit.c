@@ -1259,7 +1259,7 @@ static void test_round27_verify_encapsulation_and_defaults(void) {
     ms_arena_free(&arena);
   }
 
-  /* 4C positive: mutating method returning Pos is verified as BOTH mutator AND constructor. */
+  /* 4C positive: mutating method returning Pos / Pos? emits well-typed Lean 4 constructor theorems. */
   static const char SRC_MUT_FACTORY[] =
       "type Pos {\n"
       "  n Int\n"
@@ -1268,6 +1268,10 @@ static void test_round27_verify_encapsulation_and_defaults(void) {
       "  return self.n > 0\n"
       "}\n"
       "fn var Pos.bump_and_make() Pos {\n"
+      "  self.n = self.n + 1\n"
+      "  return Pos(n: self.n)\n"
+      "}\n"
+      "fn var Pos.bump_and_try() Pos? {\n"
       "  self.n = self.n + 1\n"
       "  return Pos(n: self.n)\n"
       "}\n"
@@ -1288,8 +1292,137 @@ static void test_round27_verify_encapsulation_and_defaults(void) {
   const MsSpan out = ms_strbuild_span(&lean);
   CHECK(span_contains(out, "theorem invariant_Pos_bump_and_make_"));
   CHECK(span_contains(out, "theorem constructor_Pos_bump_and_make_"));
+  CHECK(span_contains(out, "theorem constructor_Pos_bump_and_try_"));
+  CHECK(!span_contains(out, "(p_0 : Unit)"));
+  CHECK(span_contains(out, "(hInv_0 : ms_fn_"));
+  CHECK(span_contains(out, "| .ok (_, v) => ms_fn_"));
+  CHECK(span_contains(out, "| .ok (_, .c_1 v) => ms_fn_"));
   ms_strbuild_free(&lean);
   ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
+static void test_round28_verify_soundness(void) {
+  /* 4A: MSV010 smuggling via var out-parameter in constructor function. */
+  static const char SRC_SMUGGLE[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0\n"
+      "}\n"
+      "fn smuggle(var out &List[Pos]) Pos {\n"
+      "  out.append(Pos(n: -1))\n"
+      "  return Pos(n: 1)\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  /* 4B: Indirect function-value call bypassing MSV005 transition(next). */
+  static const char SRC_INDIRECT_TR[] =
+      "type Mono {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Mono.transition(next Mono) Bool {\n"
+      "  return next.n >= self.n\n"
+      "}\n"
+      "fn call_cb(var m &Mono, f fn(var &Mono, Mono) Void, bad Mono) Void {\n"
+      "  f(m, bad)\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  /* 4B2: Generic impl method bypassing MSV005 transition(next). */
+  static const char SRC_GEN_IMPL_TR[] =
+      "type Mono {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Mono.transition(next Mono) Bool {\n"
+      "  return next.n >= self.n\n"
+      "}\n"
+      "type Box[T] {\n"
+      "  val T\n"
+      "}\n"
+      "fn Box[T].replace(var dst &T, src T) Void {\n"
+      "  dst = src\n"
+      "}\n"
+      "fn bypass(var m &Mono, b Box[Mono], bad Mono) Void {\n"
+      "  b.replace(m, bad)\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  /* 4C: Chained if-var method call bypassing MSV005 encapsulation. */
+  static const char SRC_CHAINED_IF_VAR[] =
+      "type Pos {\n"
+      "  nested Map[String, Map[String, Int]]\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return true\n"
+      "}\n"
+      "fn bad_chained(var p &Pos) Void? {\n"
+      "  if var v = p.nested.get(\"a\")?.get(\"b\") {\n"
+      "    v = -1\n"
+      "  }\n"
+      "  return void\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+
+  const struct {
+    const char *src;
+    const char *code;
+  } bad_cases[] = {
+      {SRC_SMUGGLE, "MSV010"},
+      {SRC_INDIRECT_TR, "MSV005"},
+      {SRC_GEN_IMPL_TR, "MSV005"},
+      {SRC_CHAINED_IF_VAR, "MSV005"},
+  };
+  for (size_t i = 0; i < sizeof(bad_cases) / sizeof(bad_cases[0]); i++) {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(bad_cases[i].src, &arena, &names, &graph, &prog);
+    MsVerifyResult rules = {0};
+    CHECK(!ms_verify_check_rules(&prog, &arena, &rules));
+    CHECK(has_code(&rules, bad_cases[i].code));
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
+  /* 4A positive: direct return inside if/match and ok(...) remain valid constructors. */
+  static const char SRC_VALID_CTORS[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0\n"
+      "}\n"
+      "fn make_branch(x Int) Pos {\n"
+      "  return if x > 0 { Pos(n: x) } else { Pos(n: 1) }\n"
+      "}\n"
+      "fn make_res(x Int) Pos! {\n"
+      "  if x <= 0 { return error(Error(message: \"bad\")) }\n"
+      "  return ok(Pos(n: x))\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC_VALID_CTORS, &arena, &names, &graph, &prog);
+  MsVerifyResult rules = {0};
+  CHECK(ms_verify_check_rules(&prog, &arena, &rules));
+  CHECK(rules.finding_count == 0);
   ms_check_program_free(&prog);
   ms_names_free(&names);
   ms_arena_free(&arena);
@@ -1308,6 +1441,7 @@ int main(void) {
   test_impure_clone_and_typed_const_view();
   test_iface_view_lifting_after_mutation();
   test_round27_verify_encapsulation_and_defaults();
+  test_round28_verify_soundness();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

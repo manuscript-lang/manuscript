@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "stdout": "",
+    "stderr": "<DIR>/round28-borrowed-fn-alias-clone.ms:7:5: type: cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`\n   |\n 7 |     return g.clone()\n   |     ^\n<DIR>/round28-borrowed-fn-alias-clone.ms:12:9: type: cannot move a borrowed value into a new owner; call `.clone()` to copy it\n    |\n 12 |     out.append(g.clone())\n    |         ^\n<DIR>/round28-borrowed-fn-alias-clone.ms:16:5: type: cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`\n    |\n 16 |     return opt.clone()\n    |     ^\n3 errors; fix them and re-run\n"
+  }
+}
