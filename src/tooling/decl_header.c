@@ -53,11 +53,13 @@ static size_t header_end(MsSpan source, size_t from) {
   return source.len;
 }
 
+static bool is_ws(uint8_t c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
 static MsSpan trim(MsSpan s) {
   size_t from = 0;
   size_t to = s.len;
-  while (from < to && (s.ptr[from] == ' ' || s.ptr[from] == '\t' || s.ptr[from] == '\r' || s.ptr[from] == '\n')) from++;
-  while (to > from && (s.ptr[to - 1] == ' ' || s.ptr[to - 1] == '\t' || s.ptr[to - 1] == '\r' || s.ptr[to - 1] == '\n')) to--;
+  while (from < to && is_ws(s.ptr[from])) from++;
+  while (to > from && is_ws(s.ptr[to - 1])) to--;
   return ms_span_of(s.ptr + from, to - from);
 }
 
@@ -109,9 +111,9 @@ static bool is_modifier(MsSpan word) {
 static bool parameter_type(MsSpan segment, size_t *from, size_t *to) {
   size_t at = 0;
   for (;;) {
-    while (at < segment.len && segment.ptr[at] == ' ') at++;
+    while (at < segment.len && is_ws(segment.ptr[at])) at++;
     size_t word_end = at;
-    while (word_end < segment.len && segment.ptr[word_end] != ' ') word_end++;
+    while (word_end < segment.len && !is_ws(segment.ptr[word_end])) word_end++;
     if (word_end == at) return false;
     if (!is_modifier(ms_span_of(segment.ptr + at, word_end - at))) {
       at = word_end; /* past the name */
@@ -119,7 +121,7 @@ static bool parameter_type(MsSpan segment, size_t *from, size_t *to) {
     }
     at = word_end;
   }
-  while (at < segment.len && segment.ptr[at] == ' ') at++;
+  while (at < segment.len && is_ws(segment.ptr[at])) at++;
   if (at >= segment.len || segment.ptr[at] == '=') return false;
   size_t end = segment.len;
   int depth = 0;
@@ -131,7 +133,7 @@ static bool parameter_type(MsSpan segment, size_t *from, size_t *to) {
       break;
     }
   }
-  while (end > at && segment.ptr[end - 1] == ' ') end--;
+  while (end > at && is_ws(segment.ptr[end - 1])) end--;
   *from = at;
   *to = end;
   return end > at;
