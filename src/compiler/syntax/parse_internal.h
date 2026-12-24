@@ -121,6 +121,7 @@ MS_NODISCARD bool parse_statements(Parser *p, bool allow_value);
 MS_NODISCARD bool parse_statement(Parser *p, bool allow_value, MsStmt **out);
 MS_NODISCARD bool parse_statement_suite(Parser *p, bool is_expression, bool fn_body, MsStmts *out);
 static inline bool parse_suite(Parser *p, MsStmts *out) { return parse_statement_suite(p, false, false, out); }
+bool ms_plain_chain(const MsExpr *e);
 bool ms_plain_index_target(const MsExpr *left, const MsExpr *index);
 MsExpr *parse_index_set(Parser *p, MsPos pos, MsExpr *left, MsExpr *index, MsExpr *value, bool reread);
 MS_NODISCARD bool parse_assign_target(Parser *p, MsToken start, MsExpr *e, MsStmt *st);

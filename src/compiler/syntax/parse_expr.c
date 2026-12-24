@@ -12,7 +12,7 @@ static bool plain_index(const MsExpr *e) {
   return true;
 }
 
-static bool plain_chain(const MsExpr *e) {
+bool ms_plain_chain(const MsExpr *e) {
   for (;;) {
     if (e->kind == MS_E_MEMBER) e = e->u.member.left;
     else if (e->kind == MS_E_INDEX && plain_index(e->u.bin.right)) e = e->u.bin.left;
@@ -21,7 +21,7 @@ static bool plain_chain(const MsExpr *e) {
   }
 }
 
-bool ms_plain_index_target(const MsExpr *left, const MsExpr *index) { return plain_chain(left) && plain_index(index); }
+bool ms_plain_index_target(const MsExpr *left, const MsExpr *index) { return ms_plain_chain(left) && plain_index(index); }
 
 static MsExpr *clone_chain(Parser *p, const MsExpr *e) {
   MsExpr *c = MS_ARENA_NEW(p->arena, MsExpr); *c = *e; c->id = parse_new_id(p);
@@ -71,7 +71,7 @@ MS_NODISCARD static bool compound_rhs(Parser *p, MsToken op, MsExpr *copy, MsBin
 
 MS_NODISCARD bool parse_compound(Parser *p, MsToken start, MsExpr *e, MsStmt *st) {
   MsToken op = parse_peek(p), equal = parse_ahead(p, 1);
-  MsExpr *copy = plain_chain(e) ? clone_chain(p, e) : NULL, *l = NULL, *ix = NULL, *value = NULL; MsBinaryOp bop;
+  MsExpr *copy = ms_plain_chain(e) ? clone_chain(p, e) : NULL, *l = NULL, *ix = NULL, *value = NULL; MsBinaryOp bop;
   if (copy != NULL && ms_expr_index(e, &l, &ix)) {
     if (!compound_rhs(p, op, copy, &bop, &value)) return false;
     st->kind = MS_S_CALL; st->u.expr = parse_index_set(p, e->pos, l, ix, value, true); return true;

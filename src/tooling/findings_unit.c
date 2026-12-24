@@ -646,6 +646,84 @@ static void test_round24_lint_and_fmt_soundness(void) {
   ms_arena_free(&arena);
 }
 
+static void test_round25_fmt_soundness(void) {
+  MsArena arena = ms_arena_new();
+  MsDiag fmt_err = {0};
+
+  /* T1: fmt_group_names must not merge an un-modified param into a modified group (var/hold/move/var hold). */
+  const char *const keep_mods[] = {
+      "fn f(var a, b &Int, c &Int) Void {\n\treturn\n}\n",
+      "fn f(hold a, b &String, c &String) &String {\n\treturn a\n}\n",
+      "fn f(move a, b fn() Void, c fn() Void) Void {\n\treturn\n}\n",
+      "fn f(var hold a, b &String, c &String) &String {\n\treturn a\n}\n",
+  };
+  for (size_t i = 0; i < sizeof keep_mods / sizeof keep_mods[0]; i++) {
+    MsStrBuild out = ms_strbuild_new();
+    CHECK(ms_format(&arena, ms_span_of_text(keep_mods[i]), &out, &fmt_err));
+    CHECK(ms_span_equal(ms_strbuild_span(&out), ms_span_of_text(keep_mods[i])));
+    ms_strbuild_free(&out);
+  }
+  const char *src_var_merge_in = "fn f(var a, b &Int, var c &Int) Void {\n\treturn\n}\n";
+  const char *src_var_merge_want = "fn f(var a, b, c &Int) Void {\n\treturn\n}\n";
+  MsStrBuild out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_var_merge_in), &out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&out), ms_span_of_text(src_var_merge_want)));
+  ms_strbuild_free(&out);
+
+  /* T2: fmt_group_names must not corrupt anonymous function types with `var hold &T` or `hold fn(...)`. */
+  const char *src_fn_types = "type Hooks {\n"
+                             "\ta fn(var hold &String, var hold &String) &String\n"
+                             "\tb fn(hold fn() Void, hold fn() Void) Void\n"
+                             "}\n";
+  out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_fn_types), &out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&out), ms_span_of_text(src_fn_types)));
+  ms_strbuild_free(&out);
+
+  const char *src_lambda_ret_fn_in = "fn mk(a Int, b Int) fn(var hold &String, var hold &String) &String => fn(var hold x &String, var hold y &String) &String => x\n";
+  const char *src_lambda_ret_fn_want = "fn mk(\n"
+                                       "\ta, b Int\n"
+                                       ") fn(var hold &String, var hold &String) &String => fn(var hold x, y &String) &String => x\n";
+  out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_lambda_ret_fn_in), &out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&out), ms_span_of_text(src_lambda_ret_fn_want)));
+  ms_strbuild_free(&out);
+
+  /* T3: fmt_compact must skip non-plain-chain field targets without disabling compaction of other statements. */
+  const char *src_compact_in = "type Box {\n"
+                               "\tcount Int\n"
+                               "}\n"
+                               "\n"
+                               "fn idx() UInt => 0\n"
+                               "\n"
+                               "fn demo() Void {\n"
+                               "\tvar xs = [Box(count: 0)]\n"
+                               "\txs[idx()].count = xs[idx()].count + 1\n"
+                               "\n"
+                               "\tvar x = 0\n"
+                               "\tx = x + 1\n"
+                               "}\n";
+  const char *src_compact_want = "type Box {\n"
+                                 "\tcount Int\n"
+                                 "}\n"
+                                 "\n"
+                                 "fn idx() UInt => 0\n"
+                                 "\n"
+                                 "fn demo() Void {\n"
+                                 "\tvar xs = [Box(count: 0)]\n"
+                                 "\txs[idx()].count = xs[idx()].count + 1\n"
+                                 "\n"
+                                 "\tvar x = 0\n"
+                                 "\tx += 1\n"
+                                 "}\n";
+  out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_compact_in), &out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&out), ms_span_of_text(src_compact_want)));
+  ms_strbuild_free(&out);
+
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -661,5 +739,6 @@ int main(void) {
   test_lint_msl167_soundness();
   test_round23_decl_header_and_lint_soundness();
   test_round24_lint_and_fmt_soundness();
+  test_round25_fmt_soundness();
   return failures == 0 ? 0 : 1;
 }

@@ -5,3 +5,5 @@
 {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "$ROOT_URI/src/two.ms", "languageId": "manuscript", "version": 1, "text": "import ad from \"@math\"\n"}}}
 {"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": "$ROOT_URI/src/three.ms", "languageId": "manuscript", "version": 1, "text": "import pi from \"@lib/pick.ms\"\n"}}}
 {"jsonrpc": "2.0", "id": 4, "method": "textDocument/completion", "params": {"textDocument": {"uri": "$ROOT_URI/src/three.ms"}, "position": {"line": 0, "character": 9}}}
+{"jsonrpc": "2.0", "id": 5, "method": "textDocument/definition", "params": {"textDocument": {"uri": "$ROOT_URI/src/two.ms"}, "position": {"line": 0, "character": 18}}}
+{"jsonrpc": "2.0", "id": 6, "method": "textDocument/definition", "params": {"textDocument": {"uri": "$ROOT_URI/src/three.ms"}, "position": {"line": 0, "character": 22}}}

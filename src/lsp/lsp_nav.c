@@ -411,11 +411,11 @@ static bool scan_import_string(MsSpan text, size_t from, size_t *open_out, size_
 
 static bool import_path_definition(LspAnalysis *analysis, const LspDocList *docs, const LspDoc *doc, size_t cursor,
                                    MsStrBuild *out) {
-  const MsCheckProgram *program = &analysis->checked.program;
+  const MsGraph *graph = &analysis->checked.graph;
   const MsSpan text = ms_string_span(&doc->text);
-  for (uint32_t m = 0; m < program->user_modules; m++) {
-    if (!ms_span_equal(analysis->paths[m], ms_string_span(&doc->path))) continue;
-    const MsModule *tree = program->modules.ptr[m].tree;
+  for (size_t g = 0; g < graph->count; g++) {
+    if (!ms_span_equal(graph->modules[g].path, ms_string_span(&doc->path))) continue;
+    const MsModule *tree = &graph->modules[g].syntax;
     for (uint32_t i = 0; i < tree->nimports; i++) {
       size_t open = 0, close = 0;
       if (!scan_import_string(text, tree->imports[i].clause.offset, &open, &close) || cursor <= open || cursor > close) continue;
@@ -435,29 +435,17 @@ static bool import_path_definition(LspAnalysis *analysis, const LspDocList *docs
         ms_strbuild_free(&uri);
         return true;
       }
-      MsStrBuild joined = ms_strbuild_new();
-      ms_path_join(ms_path_parent(ms_string_span(&doc->path)), path, &joined);
-      MsStrBuild cleaned = ms_strbuild_new();
-      ms_path_clean(&cleaned, ms_strbuild_span(&joined));
-      bool found = false;
-      for (size_t g = 0; g < analysis->checked.graph.count && !found; g++) {
-        const MsSpan target = analysis->checked.graph.modules[g].path;
-        if (!ms_span_equal(target, ms_strbuild_span(&cleaned))) continue;
-        bool exists = analysis->checked.graph.modules[g].source.len > 0;
-        for (size_t d = 0; d < docs->len && !exists; d++) exists = ms_span_equal(target, ms_string_span(&docs->ptr[d].path));
-        if (!exists) continue; /* an import of a file that is not there stands for it with an empty module */
-        found = true;
-        MsArena scratch = ms_arena_new();
-        ms_strbuild_append_text(out, "[{\"uri\":");
-        lsp_json_string(out, uri_of(&scratch, docs, target));
-        ms_strbuild_append_text(out, ",\"range\":");
-        lsp_json_range(out, (LspRange){{0, 0}, {0, 0}});
-        ms_strbuild_append_text(out, "}]");
-        ms_arena_free(&scratch);
-      }
-      ms_strbuild_free(&joined);
-      ms_strbuild_free(&cleaned);
-      return found;
+      const int32_t ti = graph->modules[g].targets != NULL ? graph->modules[g].targets[i] : MS_NO_MODULE;
+      if (ti < 0 || (size_t)ti >= graph->count || graph->modules[ti].missing) return false;
+      const MsSpan target = graph->modules[ti].path;
+      MsArena scratch = ms_arena_new();
+      ms_strbuild_append_text(out, "[{\"uri\":");
+      lsp_json_string(out, uri_of(&scratch, docs, target));
+      ms_strbuild_append_text(out, ",\"range\":");
+      lsp_json_range(out, (LspRange){{0, 0}, {0, 0}});
+      ms_strbuild_append_text(out, "}]");
+      ms_arena_free(&scratch);
+      return true;
     }
   }
   return false;
