@@ -253,9 +253,43 @@ static void test_jr_map_op_unwind(void) {
   free(b.image);
 }
 
+static void test_array(void) {
+  Builder b = {0};
+  const uint32_t i32 = scalar(&b, MS_SHAPE_INT, 4);
+  const uint32_t inline_arr = shape(&b, (MsShape){.kind = MS_SHAPE_ARRAY,
+                                                  .align = 4,
+                                                  .size = 12,
+                                                  .name = MS_SHAPE_NONE,
+                                                  .first = MS_SHAPE_NONE,
+                                                  .count = 3,
+                                                  .elem = i32,
+                                                  .value = 12,
+                                                  .extra = 4});
+  const uint32_t boxed_arr = shape(&b, (MsShape){.kind = MS_SHAPE_ARRAY,
+                                                 .flags = MS_SHAPE_BOXED,
+                                                 .align = 8,
+                                                 .size = 8,
+                                                 .name = MS_SHAPE_NONE,
+                                                 .first = MS_SHAPE_NONE,
+                                                 .count = 2,
+                                                 .elem = i32,
+                                                 .value = 8,
+                                                 .extra = 4});
+  const MsShapeTable t = finish(&b, inline_arr);
+  int32_t elems[3] = {10, -2, 7};
+  MsString out = ms_string_empty();
+  ms_shape_text_at(&t, inline_arr, elems, false, &out);
+  expect("array inline text", &out, "[10, -2, 7]");
+  const int32_t *ptr = elems;
+  ms_shape_text_at(&t, boxed_arr, &ptr, false, &out);
+  expect("array boxed text", &out, "[10, -2]");
+  free(b.image);
+}
+
 int main(void) {
   test_record();
   test_list_and_optional();
+  test_array();
   test_alternative();
   test_string_replace_take_alias();
   test_jr_map_op_unwind();

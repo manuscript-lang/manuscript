@@ -448,6 +448,10 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue)) return false;
   if (!ms_check_closeable(program, ty) && has_own_method(program, ty, "to_json", 0, MS_BUILTIN_JsonValue, false)) return false;
   if (ms_check_def_opaque(program, def)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
+  if (def != NULL && def->symbol != 0 && program->symbols.ptr[def->symbol].decl != NULL &&
+      program->symbols.ptr[def->symbol].decl->kind == MS_D_TYPE &&
+      program->symbols.ptr[def->symbol].decl->u.type.is_union)
+    return blocked(MS_DATA_OPAQUE, ty, reason, part);
   if (ms_check_closeable(program, ty)) return blocked(MS_DATA_RESOURCE, ty, reason, part);
   if (ms_check_look_record(program, ty)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   for (size_t i = 0; i < visiting->len; i++) if (visiting->ptr[i] == ty) return false;

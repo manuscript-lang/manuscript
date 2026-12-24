@@ -16,13 +16,13 @@ import (
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	JsonWriter, w_close, w_fail, w_json_value, w_key, w_number_text, w_open, w_put,
 	w_quoted, w_separate, w_undo from "@std/internal/json/doc.ms",
-	SH_ALTERNATIVE, SH_BIGINT, SH_BOOL, SH_BYTES, SH_DECIMAL, SH_FLAG_JSON_FORM,
-	SH_FLAG_JSON_TREE, SH_FLAG_TEXT_FORM, SH_FLOAT, SH_INT, SH_LIST, SH_MAP,
-	SH_OPTIONAL, SH_RECORD, SH_SET, SH_SHARED, SH_STRING, SH_UINT, STRING_MAX_LENGTH,
-	sh_active_case, sh_at, sh_cptr, sh_flag, sh_i64, sh_map_live, sh_map_view,
-	sh_member, sh_opt_cptr, sh_read_f32, sh_read_f64, sh_read_i64, sh_read_u64,
-	sh_read_u8, sh_resolve, sh_root, sh_shape, sh_some, sh_store_str, sh_store_u8,
-	sh_str_at from "@std/internal/json/shape.ms",
+	SH_ALTERNATIVE, SH_ARRAY, SH_BIGINT, SH_BOOL, SH_BYTES, SH_DECIMAL,
+	SH_FLAG_JSON_FORM, SH_FLAG_JSON_TREE, SH_FLAG_TEXT_FORM, SH_FLOAT, SH_INT, SH_LIST,
+	SH_MAP, SH_OPTIONAL, SH_RECORD, SH_SET, SH_SHARED, SH_STRING, SH_UINT,
+	STRING_MAX_LENGTH, sh_active_case, sh_at, sh_cptr, sh_flag, sh_i64, sh_map_live,
+	sh_map_view, sh_member, sh_opt_cptr, sh_read_f32, sh_read_f64, sh_read_i64,
+	sh_read_u64, sh_read_u8, sh_resolve, sh_root, sh_shape, sh_some, sh_store_str,
+	sh_store_u8, sh_str_at from "@std/internal/json/shape.ms",
 	ptr_byte_add, ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
@@ -220,10 +220,29 @@ fn open_map(var e &Encoder, map_shape UInt, value ConstPtr[Void]) Step {
 	)
 }
 
-// Lists, sets and maps; Step.Fall for any other kind.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+fn open_array(var e &Encoder, arr_shape UInt, value ConstPtr[Void]) Step {
+	sh_shape(e.table, arr_shape, e.sh_buf)
+
+	n := e.sh_buf[4].to_uint64()
+	elem_idx := e.sh_buf[5].to_uint64()
+	stride := e.sh_buf[7].to_uint64()
+	if not begin_nonempty(e.w, 91, 93, n == 0) { return Step.Written }
+
+	return push_frame(
+		e,
+		EncodeFrame(
+			kind: FrameKind.List, count: n, depth: e.cur_depth, ptr: value,
+			stride: stride, elem_shape: elem_idx
+		),
+	)
+}
+
+// Lists, arrays, sets and maps; Step.Fall for any other kind.
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn open_container(var e &Encoder, kind Int, value ConstPtr[Void]) Step {
 	if kind == SH_LIST { return open_list(e, e.cur_shape, value) }
+	if kind == SH_ARRAY { return open_array(e, e.cur_shape, value) }
 	if kind == SH_SET { return open_set(e, e.cur_shape, value) }
 	if kind == SH_MAP { return open_map(e, e.cur_shape, value) }
 

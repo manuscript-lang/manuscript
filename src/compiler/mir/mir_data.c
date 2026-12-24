@@ -221,6 +221,19 @@ static uint32_t embed_record(ShapeBuild *b, uint32_t si, const uint32_t *abs, si
 
 static void record_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape *s) {
   MirLayouts *layouts = b->layouts; const MirTypeDef *def = &b->module->type_defs.ptr[data->id];
+  if (def->c_union) {
+    s->kind = MS_SHAPE_OPAQUE; s->name = add_type_name(b, def->name); fill_slot(b, s, ty); return;
+  }
+  if (def->c_array) {
+    s->kind = MS_SHAPE_ARRAY; s->name = add_type_name(b, def->name); fill_slot(b, s, ty);
+    s->count = def->nfields; s->value = s->size;
+    if (def->nfields > 0) {
+      const MirTy elem_ty = def->fields[0].ty;
+      s->elem = shape_of(b, elem_ty);
+      s->extra = def->nfields > 1 ? mir_field_offset(layouts, data->id, 1) : mir_type_mem(layouts, elem_ty).size;
+    }
+    return;
+  }
   const bool is_map = def->map_key1 != 0 && def->map_val1 != 0, is_set = def->map_key1 != 0 && def->map_val1 == 0;
   s->kind = def->decimal ? MS_SHAPE_DECIMAL : def->bytes ? MS_SHAPE_BYTES : def->ip ? MS_SHAPE_IP
           : def->cidr ? MS_SHAPE_CIDR : def->seq_elem1 != 0 ? MS_SHAPE_LIST
@@ -325,7 +338,15 @@ static uint32_t build_shape(ShapeBuild *b, MirTy ty, uint32_t index) {
   else if (d->is_opt) optional_shape(b, ty, &s);
   else if (d->kind == MK_TYPE) record_shape(b, ty, d, &s);
   else if (d->kind == MK_ALTERNATIVE) alternative_shape(b, ty, d, &s);
-  else if (d->kind == MK_OBJ && d->obj_class == MIR_OBJ_COLLECTION) {
+  else if (d->kind == MK_ARRAY) {
+    s.kind = MS_SHAPE_ARRAY; s.flags |= MS_SHAPE_BOXED; s.size = 8; s.align = 8;
+    s.count = d->id; s.elem = shape_of(b, d->elem);
+    s.extra = mir_type_mem(b->layouts, d->elem).size; s.value = s.count * s.extra;
+  } else if (d->kind == MK_VEC) {
+    s.kind = MS_SHAPE_ARRAY; fill_slot(b, &s, ty);
+    s.count = d->id; s.elem = shape_of(b, d->elem);
+    s.extra = mir_type_mem(b->layouts, d->elem).size; s.value = s.size;
+  } else if (d->kind == MK_OBJ && d->obj_class == MIR_OBJ_COLLECTION) {
     fill_slot(b, &s, ty); s.kind = d->nargs > 1 ? MS_SHAPE_MAP : MS_SHAPE_SET; s.size = MIR_MAP_WORDS * 8; s.align = 8;
     s.elem = d->nargs > 0 ? shape_of(b, d->args[0]) : MS_SHAPE_NONE; s.value = d->nargs > 1 ? shape_of(b, d->args[1]) : MS_SHAPE_NONE;
   } else if (d->kind == MK_OBJ) {
@@ -351,7 +372,7 @@ static bool *descriptor_wants(ShapeBuild *b, uint32_t root) {
   want_child(b, wants, root);
   for (size_t i = 0; i < b->shapes.len; i++) {
     const MsShape *s = &b->shapes.ptr[i]; if (tree_function(b, i) != 0) wants[i] = true;
-    if (s->kind == MS_SHAPE_LIST || s->kind == MS_SHAPE_MAP || s->kind == MS_SHAPE_SET || s->kind == MS_SHAPE_SHARED) {
+    if (s->kind == MS_SHAPE_LIST || s->kind == MS_SHAPE_ARRAY || s->kind == MS_SHAPE_MAP || s->kind == MS_SHAPE_SET || s->kind == MS_SHAPE_SHARED) {
       wants[i] = true; want_child(b, wants, s->elem); if (s->kind == MS_SHAPE_MAP) want_child(b, wants, s->value);
     } else if (s->kind == MS_SHAPE_OPTIONAL) {
       want_child(b, wants, s->elem);

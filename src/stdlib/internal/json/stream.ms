@@ -3,15 +3,22 @@
 import (
 	Bytes from "@std/bytes.ms",
 	ConstPtr, Ptr, const_pointer_to, pointer_to from "@std/c.ms",
+	JsonValue from "@std/data/json.ms",
 
-	memcpy, ms_free from "@std/internal/abi/c.ms",
+	memcpy, ms_free, to_u8 from "@std/internal/abi/c.ms",
 	* as data_abi from "@std/internal/abi/data.ms",
+	msstd_sh_read_str from "@std/internal/abi/data.ms",
+	MS_STATUS_INVALID_INPUT, MS_STATUS_LIMIT_EXCEEDED,
+	MS_STATUS_OK from "@std/internal/abi/status.ms",
+	ParseResult, parse_json_value from "@std/internal/json/doc.ms",
 	Scanner, read_string, scan_number, skip_space, starts_with_bytes,
 	valid_float_text from "@std/internal/json/lex.ms",
 	* as jshape from "@std/internal/json/shape.ms",
-	sh_at, sh_members_base, sh_read_u8, sh_shapes_base, sh_strings_base, sh_u32,
-	sh_u32_raw from "@std/internal/json/shape.ms",
+	JSON_DEPTH_CEILING, STRING_MAX_LENGTH, sh_at, sh_cptr_field, sh_i64,
+	sh_members_base, sh_opt_ptr_field, sh_ptr_field, sh_read_u8, sh_shapes_base,
+	sh_strings_base, sh_u32, sh_u32_raw from "@std/internal/json/shape.ms",
 	member_offset from "@std/internal/json/write.ms",
+	I64_MAX from "@std/internal/runtime/errors.ms",
 	ptr_byte_add, ptr_init from "@std/internal/runtime/mem.ms",
 	first_string_special from "@std/internal/text/ascii.ms",
 )
@@ -540,4 +547,56 @@ export fn try_stream_decode(
 
 	data_abi.msstd_jr_drop_slot(table, root, out)
 	return 0
+}
+
+type LimitsResult {
+	status Int
+	max_depth, max_values UInt = 0
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+fn read_bound(req ConstPtr[Void], flag_at Int, var bad &Bool) UInt? {
+	if sh_i64(req, flag_at) == 0 { return null }
+
+	v := sh_i64(req, flag_at + 8).to_uint64()
+	if v == null { bad = true }
+	return v
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn check_limits(len UInt, req ConstPtr[Void]) LimitsResult {
+	var bad = false
+	max_b := read_bound(req, 8, bad)
+	max_d := read_bound(req, 24, bad)
+	max_v := read_bound(req, 40, bad)
+	if bad { return LimitsResult(status: MS_STATUS_INVALID_INPUT) }
+	if len > STRING_MAX_LENGTH or (max_b != null and len > max_b) {
+		return LimitsResult(status: MS_STATUS_LIMIT_EXCEEDED)
+	}
+
+	lim_d := (max_d or JSON_DEPTH_CEILING).min(JSON_DEPTH_CEILING)
+	return LimitsResult(
+		status: MS_STATUS_OK, max_depth: lim_d, max_values: max_v or I64_MAX
+	)
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+fn parse_request(req ConstPtr[Void], text &String) ParseResult {
+	lim := check_limits(text.length(), req)
+	if lim.status != MS_STATUS_OK { return ParseResult(status: lim.status) }
+
+	return parse_json_value(
+		text, lim.max_depth, lim.max_values, sh_opt_ptr_field(req, 96)
+	)
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn cb_parse_tree(req ConstPtr[Void]) UInt8 {
+	text := msstd_sh_read_str(sh_cptr_field(req, 0))
+	res := parse_request(req, text)
+	if res.status != MS_STATUS_OK { return to_u8(res.status) }
+
+	dst Ptr[JsonValue] := sh_ptr_field(req, 88)
+	ptr_init[JsonValue](dst, res.value)
+	return to_u8(MS_STATUS_OK)
 }
