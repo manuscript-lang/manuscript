@@ -129,6 +129,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   lower_source_list_push(&cx->sources, (LowerSource){result, ty});
   if (array) {
     cx->module->type_defs.ptr[id].c_struct = true;
+    cx->module->type_defs.ptr[id].c_array = true;
     lower_set_uniform_fields(cx->module, id, "e", lower_type(cx, NULL, elem), len);
     return result;
   }

@@ -57,6 +57,8 @@ typedef enum MsShapeKind {
   MS_SHAPE_SHARED = 19, /* a Shared[T]: one pointer to a counted block holding a value of shape `elem` */
   MS_SHAPE_IP = 20, /* an IpAddress: string form in JSON, layout fields in members */
   MS_SHAPE_CIDR = 21, /* a Cidr: string form in JSON, layout fields in members */
+  MS_SHAPE_ARRAY =
+      22, /* fixed-length Array[T, N] or Simd[T, N]: count elems of shape elem, stride in extra (BOXED for heap MK_ARRAY) */
   MS_SHAPE_COUNT
 } MsShapeKind;
 

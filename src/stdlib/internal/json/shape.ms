@@ -38,6 +38,7 @@ SH_OBJECT := 17
 export SH_SHARED := 19
 export SH_IP := 20
 export SH_CIDR := 21
+export SH_ARRAY := 22
 export SH_FLAG_BOXED := 1
 export SH_FLAG_NULLABLE := 2
 SH_FLAG_BYTE_TAG := 2

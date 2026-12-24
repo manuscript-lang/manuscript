@@ -151,6 +151,16 @@ static void emit(Text *t, uint32_t shape_idx, const uint8_t *slot, int depth, bo
       ms_strbuild_append_byte(&t->out, ']');
       return;
     }
+    case MS_SHAPE_ARRAY: {
+      ms_strbuild_append_byte(&t->out, '[');
+      for (size_t i = 0; i < shape->count; i++) {
+        if (i > 0) ms_strbuild_append_text(&t->out, ", ");
+        emit_element(t, shape->elem, value + i * shape->extra, depth);
+        if (ms_unwinding()) return;
+      }
+      ms_strbuild_append_byte(&t->out, ']');
+      return;
+    }
     case MS_SHAPE_BYTES: {
       const MsList *b = AT(MsList, value);
       const uint8_t *d = b->ptr;
