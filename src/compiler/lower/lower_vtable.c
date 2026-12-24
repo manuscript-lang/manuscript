@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include "base/alloc.h"
 #include "base/float_parse.h"
-#include "compiler/lower/lower_internal.h"
+#include "compiler/lower/hir_lower_internal.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_c_abi.h"
 #include "compiler/check/methods.h"
@@ -11,13 +11,32 @@
 /* ---- interface vtables and thunks ---- */
 
 enum { LOWER_THUNK_PARAMS = 33 };
-typedef struct { const bool *moved; uint32_t count; MirValue recv_block; MirTy recv_ty; } IfaceMismatch;
+typedef struct {
+  Lower *cx;
+  const MirParam *params;
+  const MirParam *target_params;
+  MsTy method_ms;
+  MsTy recv_ms;
+  uint32_t count;
+  MirValue recv_block;
+  MirTy recv_ty;
+} IfaceMismatch;
 
 static void require_same_iface(MirBuilder *b, const MirValue *args, uint32_t at, uint32_t own, MirTy ret, const IfaceMismatch *owned) {
   const MirBlock yes = lower_branch_fail(b, mir_b_emit1(b, MOP_IfaceNew, args[at], (MirImm){.tag = MI_VTABLE, .a = own, .b = 2}, MIR_BOOL), false, false);
-  for (uint32_t j = 1; j < owned->count; j++) if (owned->moved[j]) mir_b_drop(b, args[j]);
+  const MsTyTable *tt = &owned->cx->program->types;
+  const MsTyParam *mp = owned->method_ms != MS_TY_NONE && ms_ty_kind(tt, owned->method_ms) == MS_TY_FUNCTION
+                            ? ms_ty_params(tt, owned->method_ms) : NULL;
+  const size_t nmp = mp != NULL ? ms_ty_param_count(tt, owned->method_ms) : 0;
+  for (uint32_t j = 1; j < owned->count; j++) {
+    if (owned->target_params[j].mode != MM_MOVE) continue;
+    const bool same_ty = owned->params[j].ty == owned->target_params[j].ty;
+    const MsTy pms = same_ty && mp != NULL && (size_t)(j - 1) < nmp ? mp[j - 1].ty : MS_TY_NONE;
+    hl_release_moved_param(owned->cx, b, args[j], owned->params[j].ty, pms);
+  }
   if (owned->recv_block != MIR_NONE) {
-    mir_b_drop(b, mir_b_load_or_take(b, owned->recv_block, owned->recv_ty, true));
+    hl_release_moved_param(owned->cx, b, mir_b_load_or_take(b, owned->recv_block, owned->recv_ty, true),
+                           owned->recv_ty, owned->recv_ms);
     mir_b_free(b, owned->recv_block);
   }
   if (ret == MIR_BOOL) mir_b_ret(b, mir_b_bconst(b, false)); else mir_b_unreachable(b);
@@ -108,7 +127,8 @@ static MirValue thunk_result_to_owned(Lower *cx, MirBuilder *b, MirValue res, Mi
   return lower_pick_end(b, &pk, err_res);
 }
 
-static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName name, bool changes_recv, const MirMethodSig *sig, uint32_t own) {
+static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsTy recv_ms, MsTy method_ms, MsName name,
+                             bool changes_recv, const MirMethodSig *sig, uint32_t own) {
   const MirFunc target = cx->module->funcs.ptr[method];
   MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)target.nparams + 1);
   __builtin_memcpy(params, target.params, target.nparams * sizeof *params);
@@ -141,7 +161,8 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsName n
       moved[i] = target.params[i].mode == MM_MOVE;
     }
   }
-  const IfaceMismatch owned = {moved, target.nparams, takes_recv ? block : MIR_NONE, data_ty};
+  const IfaceMismatch owned = {cx, params, target.params, method_ms, recv_ms, target.nparams,
+                               takes_recv ? block : MIR_NONE, data_ty};
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (wrapped[i] != MIR_NONE) require_same_iface(&b, args, i, own, sig->ret, &owned);
   if (!by_addr) args[0] = mir_b_load_or_take(&b, args[0], data_ty, takes_recv);
   for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (wrapped[i] != MIR_NONE) unwrap_iface_self(&b, args, i, target.params[i].ty, moved[i]);
@@ -243,7 +264,7 @@ static uint32_t native_thunk(Lower *cx, MsTy recv, MsName op_name, const MirMeth
   const MirValue recv_ptr = args[0];
   args[0] = mir_b_load(&b, args[0], data_ty);
   for (uint32_t i = 1; i < nparams; i++) moved[i] = params[i].ty == iface_ty && mir_owns(sig->owned, i - 1);
-  const IfaceMismatch owned = {moved, nparams, MIR_NONE, data_ty};
+  const IfaceMismatch owned = {cx, params, params, MS_TY_NONE, recv, nparams, MIR_NONE, data_ty};
   for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) require_same_iface(&b, args, i, own, sig->ret, &owned);
   for (uint32_t i = 1; i < nparams; i++) if (params[i].ty == iface_ty) unwrap_iface_self(&b, args, i, data_ty, moved[i]);
   const MsSpan op = ms_names_span(cx->program->names, op_name);
@@ -277,7 +298,7 @@ static uint32_t build_vtable(Lower *cx, const LowerSubst *subst, MsTy recv, MsTy
       methods[i] = native_thunk(cx, recv, op, sig, recv_ty, lower_fmt_name(cx, "%.*s.native.%zu", (int)base.len, (const char *)base.ptr, i), iface_ty, own);
     } else if ((methods[i] = lower_method_function(cx, entry, recv, NULL, 0, MS_TY_NONE, NULL, 0, sig->ret == MIR_PTR)) != MIR_NONE) {
       const MsSpan mn = ms_names_span(&cx->module->names, cx->module->funcs.ptr[methods[i]].name);
-      methods[i] = method_thunk(cx, methods[i], recv_ty, lower_fmt_name(cx, "%.*s.vt", (int)mn.len, (const char *)mn.ptr), entry->source->mutating, sig, own);
+      methods[i] = method_thunk(cx, methods[i], recv_ty, recv, entry->ty, lower_fmt_name(cx, "%.*s.vt", (int)mn.len, (const char *)mn.ptr), entry->source->mutating, sig, own);
     }
     if (methods[i] == MIR_NONE) return MIR_NONE;
   }

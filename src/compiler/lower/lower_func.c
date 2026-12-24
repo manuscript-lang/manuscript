@@ -392,10 +392,13 @@ static bool lower_body(Lower *cx, uint32_t index) {
   const uint32_t file_id = lower_file(cx, target->module);
   MsPos moved_at = {0};
   MsName moved_name = 0;
-  if (instance.nargs > 0 && hir_moves_instance(cx->program, target->module, target->node, target->func, vars, instance.args, instance.nargs, &moved_at, &moved_name)) {
+  bool is_dup = false;
+  if (instance.nargs > 0 && hir_moves_instance(cx->program, target->module, target->node, target->func, vars, instance.args, instance.nargs, &moved_at, &moved_name, &is_dup)) {
     const MsSpan name = ms_names_span(cx->program->names, moved_name), file = cx->module->files.ptr[file_id];
-    return lower_user_fail(cx, "%.*s:%u:%u: `%.*s` is moved here, but its parameter only borrows it, and a resource cannot be moved out of a borrow; declare the parameter `move`",
-                           (int)file.len, (const char *)file.ptr, moved_at.line, moved_at.column, (int)name.len, (const char *)name.ptr);
+    const char *msg = is_dup ? "%.*s:%u:%u: `%.*s` owns a resource and cannot be copied; move it only at its last use"
+                             : "%.*s:%u:%u: `%.*s` is moved here, but its parameter only borrows it, and a resource cannot be moved out of a borrow; declare the parameter `move`";
+    return lower_user_fail(cx, msg, (int)file.len, (const char *)file.ptr, moved_at.line, moved_at.column,
+                           (int)name.len, (const char *)name.ptr);
   }
   const MirFunc stub = cx->module->funcs.ptr[instance.func];
   if (lower_target_place(cx, target) && !target->place && !lower_ty_is_view(cx->module, stub.ret)) {

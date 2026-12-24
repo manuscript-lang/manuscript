@@ -108,6 +108,15 @@ void hl_emit_unwind_pads(HirLowerCtx *hl) {
 }
 
 void hl_emit_unwind_exit(HirLowerCtx *hl) {
+  for (uint32_t k = hl->inflight_len; k > 0; k--) {
+    const HlInflightDrop d = hl->inflight[k - 1];
+    if (d.opt_box_only) {
+      const MirTyData *vd = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, d.val));
+      mir_b_alt_release(hl->b, d.val, vd->id, MIR_OPT_SOME, UINT32_MAX);
+    } else {
+      hl_release_moved_param(hl->cx, hl->b, d.val, mir_b_ty(hl->b, d.val), d.ms);
+    }
+  }
   MirBlock target = MIR_NONE;
   if (hl->has_res_unwind || hl->has_drop_unwind) {
     if (hl->unwind_bb == MIR_NONE) {
@@ -849,10 +858,16 @@ bool hl_array_info(Lower *cx, MirTy ty, uint32_t *len_out, MirTy *elem_out) {
 MirValue hl_emit_array_init(HirLowerCtx *hl, MirTy dst_ty, const HirOperand *ops, uint32_t nops, bool fill) {
   uint32_t len = 0;
   MirTy elem = MIR_NONE;
+  const uint32_t imark = hl->inflight_len;
   if (!hl_array_info(hl->cx, dst_ty, &len, &elem)) {
     (void)mir_ty_is_list(hl->cx->module, dst_ty, &elem);
     MirValue sitems[16], *items = nops <= 16 ? sitems : ms_alloc(nops * sizeof *items);
-    for (uint32_t i = 0; i < nops; i++) items[i] = hl_eval_op(hl, ops[i], elem, true);
+    for (uint32_t i = 0; i < nops; i++) {
+      items[i] = hl_eval_op(hl, ops[i], elem, true);
+      const MsTy ems = ops[i].place < hl->hfn->places.len ? lower_apply_subst(hl->cx, hl->subst, hl->hfn->places.ptr[ops[i].place].ty) : MS_TY_NONE;
+      hl_inflight_push(hl, items[i], ems, false);
+    }
+    hl->inflight_len = imark;
     const MirValue list = lower_build_list(hl->cx, hl->b, dst_ty, elem, items, nops);
     if (items != sitems) ms_free(items);
     return list;
@@ -861,36 +876,24 @@ MirValue hl_emit_array_init(HirLowerCtx *hl, MirTy dst_ty, const HirOperand *ops
   const bool drops = mir_needs_drop(hl->cx->module, elem);
   const bool clones = mir_needs_clone(hl->cx->module, elem);
   const MirValue orig = fill ? hl_eval_op(hl, ops[0], elem, true) : MIR_NONE;
-  if (d->kind != MK_ARRAY) {
-    MirValue svals[16], *vals = len <= 16 ? svals : ms_alloc((len + 1u) * sizeof *vals);
-    for (uint32_t i = 0; i < len; i++) {
-      if (fill) {
-        if (clones && i + 1 < len) {
-          vals[i] = orig;
-          vals[i] = hl_emit_clone_dropping(hl, orig, elem, vals, NULL, i + 1u);
-        } else {
-          vals[i] = orig;
-        }
-      } else {
-        vals[i] = hl_eval_op(hl, ops[i], elem, false);
-      }
-    }
-    const MirValue res = mir_b_emit(hl->b, MOP_TypeNew, vals, len, mir_imm_type(d->id), dst_ty);
-    if (vals != svals) ms_free(vals);
-    return res;
-  }
   MirValue svals[16], *vals = len <= 16 ? svals : ms_alloc((len + 1u) * sizeof *vals);
   for (uint32_t i = 0; i < len; i++) {
     if (fill) {
       if (clones && i + 1 < len) {
         vals[i] = orig;
         vals[i] = hl_emit_clone_dropping(hl, orig, elem, vals, NULL, i + 1u);
-      } else {
-        vals[i] = orig;
-      }
+      } else vals[i] = orig;
     } else {
       vals[i] = hl_eval_op(hl, ops[i], elem, true);
+      const MsTy ems = ops[i].place < hl->hfn->places.len ? lower_apply_subst(hl->cx, hl->subst, hl->hfn->places.ptr[ops[i].place].ty) : MS_TY_NONE;
+      hl_inflight_push(hl, vals[i], ems, false);
     }
+  }
+  hl->inflight_len = imark;
+  if (d->kind != MK_ARRAY) {
+    const MirValue res = mir_b_emit(hl->b, MOP_TypeNew, vals, len, mir_imm_type(d->id), dst_ty);
+    if (vals != svals) ms_free(vals);
+    return res;
   }
   const int64_t stride = (int64_t)lower_type_mem(hl->cx->module, elem).size;
   const int64_t bytes = stride * (int64_t)len;

@@ -136,6 +136,7 @@ static void print_place(const HirFunc *fn, HirPlaceId pid, MsStrBuild *out) {
   for (uint32_t k = 0; k < p.proj_len; k++) {
     const HirProj pr = fn->projs.ptr[p.proj_at + k];
     if (pr.kind == HP_FIELD) ms_strbuild_printf(out, ".%u", pr.idx);
+    else if (pr.kind == HP_SET_FIELD) ms_strbuild_printf(out, ".#%u", pr.idx);
     else if (pr.kind == HP_CASE) ms_strbuild_printf(out, "@%u", pr.idx);
     else if (pr.kind == HP_INDEX) ms_strbuild_printf(out, "[l%u]", pr.idx);
     else if (pr.kind == HP_CONST_INDEX) ms_strbuild_printf(out, "[%u]", pr.idx);

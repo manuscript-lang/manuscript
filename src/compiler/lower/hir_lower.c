@@ -25,14 +25,15 @@ bool hl_place_is_c_view(const HirLowerCtx *hl, HirPlaceId pid) {
     }
     if (d->is_opt && cur_case == UINT32_MAX && pr.kind != HP_CASE) { cur = d->elem; d = mir_ty_data(hl->cx->module, cur); }
     if (pr.kind == HP_CASE) cur_case = pr.idx;
-    else if (pr.kind == HP_FIELD) {
+    else if (pr.kind == HP_FIELD || pr.kind == HP_SET_FIELD) {
+      const uint32_t fi = pr.kind == HP_SET_FIELD ? hl_member_field_index(hl->cx, cur, pr.idx) : pr.idx;
       if (cur_case != UINT32_MAX) {
-        cur = d->is_opt ? d->elem : hl->cx->module->alts.ptr[d->id].cases[cur_case].fields[pr.idx].ty;
+        cur = d->is_opt ? d->elem : hl->cx->module->alts.ptr[d->id].cases[cur_case].fields[fi].ty;
         cur_case = UINT32_MAX;
       } else if (d->kind == MK_TYPE) {
         const MirTypeDef *td = &hl->cx->module->type_defs.ptr[d->id];
         if (td->c_union || td->c_packed) return true;
-        cur = pr.idx < td->nfields ? td->fields[pr.idx].ty : MIR_NONE;
+        cur = fi < td->nfields ? td->fields[fi].ty : MIR_NONE;
       } else {
         cur = MIR_NONE;
       }
@@ -126,7 +127,8 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
     }
     if (pr.kind == HP_CASE) {
       cur_case = pr.idx;
-    } else if (pr.kind == HP_FIELD) {
+    } else if (pr.kind == HP_FIELD || pr.kind == HP_SET_FIELD) {
+      const uint32_t fi = pr.kind == HP_SET_FIELD ? hl_member_field_index(hl->cx, cur, pr.idx) : pr.idx;
       if (addr == MIR_NONE) addr = mir_b_slot_with(hl->b, cur, mir_b_use_var(hl->b, hl->vars[p.root]), false);
       if (cur_case != UINT32_MAX) {
         if (d->is_opt) {
@@ -136,22 +138,22 @@ MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
           ptr_is_opt_elem = false;
           cur = d->elem;
         } else {
-          addr = mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(d->id, cur_case, pr.idx), MIR_PTR);
-          cur = hl->cx->module->alts.ptr[d->id].cases[cur_case].fields[pr.idx].ty;
+          addr = mir_b_emit1(hl->b, MOP_PtrField, addr, mir_imm_altfield(d->id, cur_case, fi), MIR_PTR);
+          cur = hl->cx->module->alts.ptr[d->id].cases[cur_case].fields[fi].ty;
         }
         cur_case = UINT32_MAX;
       } else if (hl->cx->module->type_defs.ptr[d->id].c_union) {
-        cur = hl_c_union_field_ty(hl->cx, cur, pr.idx);
+        cur = hl_c_union_field_ty(hl->cx, cur, fi);
         c_view = true;
       } else {
         if (hl->cx->module->type_defs.ptr[d->id].c_packed) c_view = true;
         if (c_view && mir_is_c_struct(hl->cx->module, cur)) {
-          const uint32_t off = hl_c_field_offset(hl->cx->module, cur, pr.idx);
+          const uint32_t off = hl_c_field_offset(hl->cx->module, cur, fi);
           if (off != 0) addr = mir_b_emit2(hl->b, MOP_PtrAdd, addr, mir_b_iconst(hl->b, (int64_t)off), mir_imm_none(), MIR_PTR);
         } else {
-          addr = mir_b_ptr_field(hl->b, addr, d->id, pr.idx);
+          addr = mir_b_ptr_field(hl->b, addr, d->id, fi);
         }
-        cur = hl->cx->module->type_defs.ptr[d->id].fields[pr.idx].ty;
+        cur = hl->cx->module->type_defs.ptr[d->id].fields[fi].ty;
       }
     } else if (pr.kind == HP_INDEX) {
       const MirValue cont_val = addr == MIR_NONE ? mir_b_use_var(hl->b, hl->vars[p.root]) : MIR_NONE;
@@ -199,18 +201,19 @@ MirValue hl_load_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty) {
       }
       if (pr.kind == HP_CASE) {
         cur_case = pr.idx;
-      } else if (pr.kind == HP_FIELD) {
+      } else if (pr.kind == HP_FIELD || pr.kind == HP_SET_FIELD) {
+        const uint32_t fi = pr.kind == HP_SET_FIELD ? hl_member_field_index(hl->cx, cur, pr.idx) : pr.idx;
         if (cur_case != UINT32_MAX) {
-          cur = d->is_opt ? d->elem : hl->cx->module->alts.ptr[d->id].cases[cur_case].fields[pr.idx].ty;
-          val = d->is_opt ? mir_b_opt_get(hl->b, val, cur) : mir_b_alt_get(hl->b, val, d->id, cur_case, pr.idx, cur);
+          cur = d->is_opt ? d->elem : hl->cx->module->alts.ptr[d->id].cases[cur_case].fields[fi].ty;
+          val = d->is_opt ? mir_b_opt_get(hl->b, val, cur) : mir_b_alt_get(hl->b, val, d->id, cur_case, fi, cur);
           cur_case = UINT32_MAX;
         } else if (hl->cx->module->type_defs.ptr[d->id].c_union) {
-          const MirTy fty = hl_c_union_field_ty(hl->cx, cur, pr.idx);
+          const MirTy fty = hl_c_union_field_ty(hl->cx, cur, fi);
           val = hl_c_load_val(hl, mir_b_slot_with(hl->b, cur, val, false), fty);
           cur = fty;
         } else {
-          cur = hl->cx->module->type_defs.ptr[d->id].fields[pr.idx].ty;
-          val = mir_b_type_get(hl->b, val, d->id, pr.idx, cur);
+          cur = hl->cx->module->type_defs.ptr[d->id].fields[fi].ty;
+          val = mir_b_type_get(hl->b, val, d->id, fi, cur);
         }
       } else if (pr.kind == HP_INDEX) {
         uint32_t alen = 0;

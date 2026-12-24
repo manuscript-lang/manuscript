@@ -855,7 +855,7 @@ bool hir_place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *fn, 
   bool has_case = false;
   for (uint32_t k = 0; k < p.proj_len; k++) {
     const uint8_t pk = fn->projs.ptr[p.proj_at + k].kind;
-    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF) return false;
+    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF || pk == HP_SET_FIELD) return false;
     if (pk == HP_CASE) has_case = true;
   }
   if (has_case && p.ty != MS_TY_NONE && !ms_ty_is(&prog->types, fn->locals.ptr[p.root].ty, MS_BUILTIN_Nullable)) {

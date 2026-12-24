@@ -47,7 +47,8 @@ typedef struct HirLocalInfo {
 MS_LIST_DEFINE(HirLocalList, hir_local_list, HirLocalInfo)
 
 typedef enum HirProjKind {
-  HP_FIELD,       /* .field_index (or MsName when unresolved/generic) */
+  HP_FIELD,       /* .field_index */
+  HP_SET_FIELD,   /* .field_name (MsName, resolved via monomorphized type at lowering) */
   HP_CASE,        /* downcast to alt case_index */
   HP_INDEX,       /* [index_local] dynamic element access */
   HP_CONST_INDEX, /* [const_index] static element access */
@@ -188,6 +189,7 @@ typedef struct HirFunc {
   MsTy ret;
   uint32_t nparams;
   uint32_t parent_func; /* HIR_NO_FUNC for top-level/method/test */
+  const MsTypeRef *lambda_result;
   bool is_method, is_test, is_lambda;
   HirLocalList locals;
   HirCaptureList captures;
@@ -350,6 +352,6 @@ static inline uint32_t hir_call_param_index(const MsCall *call, HirOperand op, u
 
 void ms_hir_check(MsCheckProgram *program);
 bool hir_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node, const MsFunc *func, const MsTy *vars,
-                        const MsTy *args, uint32_t count, MsPos *at, MsName *who);
+                        const MsTy *args, uint32_t count, MsPos *at, MsName *who, bool *dup_out);
 
 #endif

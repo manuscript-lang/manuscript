@@ -9,20 +9,10 @@ MS_LIST_DEFINE(HirScopeList, hir_scope_list, HirScope)
 MS_LIST_DEFINE(HirLocalIdList, hir_local_id_list, HirLocal)
 
 typedef struct HirBuilder {
-  HirProgram *hir;
-  const MsCheckProgram *prog;
-  const MsFacts *facts;
-  HirFunc *fn;
-  struct HirBuilder *parent;
-  const MsStmt *bench_sink;
-  HirLocal *local_map;
-  uint32_t module, local_map_cap;
-  HirBlock cur;
-  bool terminated;
-  MsPos stmt_pos;
-  HirLocalIdList scope_locals, live_temps;
-  HirScopeList scopes;
-  HirLoopList loops;
+  HirProgram *hir; const MsCheckProgram *prog; const MsFacts *facts; HirFunc *fn;
+  struct HirBuilder *parent; const MsStmt *bench_sink; HirLocal *local_map;
+  uint32_t module, local_map_cap; HirBlock cur; bool terminated; MsPos stmt_pos;
+  HirLocalIdList scope_locals, live_temps; HirScopeList scopes; HirLoopList loops;
 } HirBuilder;
 
 static HirBlock hb_new_block(HirBuilder *b) {
@@ -200,6 +190,12 @@ static HirPlaceId hb_place_of_expr(HirBuilder *b, const MsExpr *expr) {
       if (base != HIR_NO_PLACE && hir_is_c_read_call(b->prog, b->facts, expr->u.member.left) && b->fn->places.ptr[base].proj_len == 0)
         b->fn->locals.ptr[b->fn->places.ptr[base].root].flags |= HIR_LF_ALIAS | HIR_LF_BY_REF;
       if (base != HIR_NO_PLACE) return hb_place_extend(b, base, (HirProj){.kind = HP_FIELD, .idx = ref->index}, ty);
+    } else if ((ref == NULL || ref->kind == MS_REF_NONE) && ty != MS_TY_NONE && !ms_ty_is_invalid(&b->prog->types, ty)) {
+      const MsTy lty = ms_facts_type(b->facts, expr->u.member.left->id);
+      if (lty != MS_TY_NONE && ms_ty_kind(&b->prog->types, ms_ty_unref(&b->prog->types, lty)) == MS_TY_VARIABLE) {
+        const HirPlaceId base = hb_place_of_expr(b, expr->u.member.left);
+        if (base != HIR_NO_PLACE) return hb_place_extend(b, base, (HirProj){.kind = HP_SET_FIELD, .idx = expr->u.member.name}, ty);
+      }
     }
   }
   MsExpr *idx_left = NULL, *idx_at = NULL;
@@ -509,7 +505,11 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
   }
   case MS_E_MEMBER: {
     const MsRef *ref = ms_facts_ref(b->facts, expr->id);
-    if (ref != NULL && ref->kind == MS_REF_FIELD) return hb_place_of_expr(b, expr);
+    const MsTy lty = (ref == NULL || ref->kind == MS_REF_NONE) && ty != MS_TY_NONE && !ms_ty_is_invalid(&b->prog->types, ty)
+                         ? ms_facts_type(b->facts, expr->u.member.left->id) : MS_TY_NONE;
+    if ((ref != NULL && ref->kind == MS_REF_FIELD) ||
+        (lty != MS_TY_NONE && ms_ty_kind(&b->prog->types, ms_ty_unref(&b->prog->types, lty)) == MS_TY_VARIABLE))
+      return hb_place_of_expr(b, expr);
     const bool stat = ref != NULL && (ref->kind == MS_REF_CASE || ref->kind == MS_REF_CONSTANT ||
                                       ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_TYPE || ref->kind == MS_REF_MODULE);
     const HirPlaceId p = stat ? HIR_NO_PLACE : hb_expr(b, expr->u.member.left);
@@ -582,8 +582,8 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
     const MsTy ret = ms_ty_kind(&b->prog->types, ty) == MS_TY_FUNCTION ? ms_ty_result(&b->prog->types, ty) : MS_TY_NONE;
     const uint32_t child = hb_build_func(b->hir, b->prog, b->module, expr->id, 0, expr->u.lambda.params, ret,
                                          expr->u.lambda.body, 0, MS_TY_NONE, 0, true, b, expr->pos);
-    return hb_assign_temp(b, (HirRvalue){.kind = HRV_MAKE_CLOSURE, .ty = ty, .ref_id = child, .expr = expr}, ty,
-                          expr->pos, expr->id);
+    b->hir->funcs.ptr[child].lambda_result = expr->u.lambda.result;
+    return hb_assign_temp(b, (HirRvalue){.kind = HRV_MAKE_CLOSURE, .ty = ty, .ref_id = child, .expr = expr}, ty, expr->pos, expr->id);
   }
   case MS_E_CALL:
     return hb_call_expr(b, expr, ty);
@@ -617,7 +617,8 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
           !ms_ty_has_variable(&b->prog->types, pty) && !ms_check_holds_resource((MsCheckProgram *)(uintptr_t)b->prog, pty)) {
         bool all_places = true;
         for (uint32_t k = 0; k < vp.proj_len && all_places; k++) {
-          all_places = b->fn->projs.ptr[vp.proj_at + k].kind == HP_FIELD || b->fn->projs.ptr[vp.proj_at + k].kind == HP_INDEX;
+          const uint8_t pk = b->fn->projs.ptr[vp.proj_at + k].kind;
+          all_places = pk == HP_FIELD || pk == HP_SET_FIELD || pk == HP_INDEX;
         }
         if (all_places) {
           const HirLocal loc = hb_ensure_local(b, pat_ref->local, pat->u.name, pty, pat->pos, pat->id, HIR_LF_VAR | HIR_LF_ALIAS | HIR_LF_BY_REF);

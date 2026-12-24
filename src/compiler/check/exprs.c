@@ -521,6 +521,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   MsTyParamList params = {0}; const size_t mark = body_scope_mark(body), narrow = body_narrow_mark(body);
   body->depth++;
   bool saw_default = false;
+  bool lifted_hold = false;
   for (uint32_t i = 0; i < expr->u.lambda.params.len; i++) {
     const MsParam *p = expr->u.lambda.params.ptr[i];
     if (p->def != NULL && !p->implied_default) saw_default = true;
@@ -535,7 +536,9 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
     body_set_type(body, p->id, ty); body_set_ref(body, p->id, body_local_ref(body, local));
     const uint8_t ctx_modes = shaped && i < ms_ty_param_count(t, expected) ? (uint8_t)(ms_ty_params(t, expected)[i].flags & (MS_PARAM_VAR | MS_PARAM_MOVE | MS_PARAM_HOLD)) : 0;
     const uint8_t written = (uint8_t)((p->is_mutable ? MS_PARAM_VAR : 0) | (p->moving ? MS_PARAM_MOVE : 0) | (p->holding ? MS_PARAM_HOLD : 0));
-    ms_ty_param_list_push(&params, (MsTyParam){.name = p->name, .ty = ty, .flags = (uint8_t)(ms_ty_param_flags(t, (uint8_t)(written | ctx_modes), ty) | (p->def != NULL ? MS_PARAM_LIFTED : 0))});
+    const uint8_t pflags = (uint8_t)(ms_ty_param_flags(t, (uint8_t)(written | ctx_modes), ty) | (p->def != NULL ? MS_PARAM_LIFTED : 0));
+    if ((pflags & (MS_PARAM_LIFTED | MS_PARAM_HOLD)) == (MS_PARAM_LIFTED | MS_PARAM_HOLD)) lifted_hold = true;
+    ms_ty_param_list_push(&params, (MsTyParam){.name = p->name, .ty = ty, .flags = pflags});
   }
   MsTy result = expr->u.lambda.result != NULL ? resolver_type(&body->resolver, expr->u.lambda.result) : MS_TY_NONE;
   if (result == MS_TY_NONE && shaped && !body_has_foreign_variable(body, ms_ty_result(t, expected))) result = ms_ty_result(t, expected);
@@ -555,7 +558,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   body_check_pending_try(body, saved_tries, final_result);
   body->pending_tries.len = saved_tries; body->saw_return = saved_saw; body->result = saved_res; body->hint = saved_hint; body->returned = saved_ret; body->returned_expr = saved_ret_expr;
   body->depth--; body_scope_reset(body, mark); body_narrow_reset(body, narrow);
-  const MsTy ty = ms_ty_function(&body->program->types, body->program->names, params.ptr, (uint32_t)params.len, final_result, result_ref);
+  const MsTy ty = ms_ty_function(&body->program->types, body->program->names, params.ptr, (uint32_t)params.len, final_result, result_ref && !lifted_hold);
   ms_ty_param_list_free(&params);
   return ty;
 }

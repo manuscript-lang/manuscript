@@ -246,7 +246,8 @@ uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, b
     for (size_t i = 0; i < pc && i < 60; i++) {
       if ((ps[i].flags & MS_PARAM_HOLD) != 0) { *has_hold_param = true; mask |= UINT64_C(1) << i; }
     }
-    if (ms_ty_result_ref(&prog->types, fty)) *has_ref_result = true;
+    if (fn->lambda_result != NULL && !fn->lambda_result->is_ref) *ret_wrapped = true;
+    if (ms_ty_result_ref(&prog->types, fty) || hir_type_ref_has_ref(fn->lambda_result)) *has_ref_result = true;
     return mask;
   }
   const MsMethodEntry *m = ms_check_method_at(prog, fn->module, fn->node);

@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "stdout": "",
+    "stderr": "round25-generic-resource-dup.ms:10:5: `x` owns a resource and cannot be copied; move it only at its last use\n  while lowering `dup_list`\n\n"
+  }
+}
