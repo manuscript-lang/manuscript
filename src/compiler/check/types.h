@@ -2,6 +2,8 @@
 #ifndef MS_COMPILER_CHECK_TYPES_H
 #define MS_COMPILER_CHECK_TYPES_H
 
+#include <stdatomic.h>
+
 #include "base/arena.h"
 #include "base/intern.h"
 #include "base/list.h"
@@ -125,7 +127,7 @@ typedef struct MsDeclRef { uint32_t file, node; } MsDeclRef;
 typedef struct MsOperation { MsName name; MsTy ty; MsDeclRef decl; MsTyList variables; } MsOperation;
 MS_LIST_DEFINE(MsOperationList, ms_operation_list, MsOperation)
 typedef struct MsDef {
-  MsTyKind kind; uint32_t symbol;
+  MsTyKind kind; _Atomic uint8_t look_record_cache; uint32_t symbol;
   MsTyList variables; MsTyParamList fields; MsTyCaseList cases; MsOperationList operations;
 } MsDef;
 typedef struct MsDefs { MsArena arena; MsDef **by_index; size_t count, capacity; } MsDefs;

@@ -84,12 +84,42 @@ void emit_label(MsStrBuild *out, uint32_t block, uint32_t part) {
   if (part != 0) { ms_strbuild_append_byte(out, '.'); ms_strbuild_append_u64(out, part); }
 }
 
-void emit_text_name(char *out, size_t cap, const char *prefix, uint32_t n, const char *suffix, uint32_t second) {
-  if (second != MIR_NONE) snprintf(out, cap, "%%%s%u%s%u", prefix, n, suffix != NULL ? suffix : "", second);
-  else snprintf(out, cap, "%%%s%u%s", prefix, n, suffix != NULL ? suffix : "");
+static size_t put_str(char *out, size_t at, size_t cap, const char *s) {
+  if (s == NULL) return at;
+  while (*s != '\0' && at + 1 < cap) out[at++] = *s++;
+  return at;
 }
 
-void emit_register_name(char *out, size_t cap, const char *prefix, uint32_t n) { snprintf(out, cap, "%%%s%u", prefix, n); }
+static size_t put_u32(char *out, size_t at, size_t cap, uint32_t v) {
+  char digits[12];
+  size_t pos = sizeof digits;
+  do {
+    digits[--pos] = (char)('0' + (v % 10));
+    v /= 10;
+  } while (v != 0);
+  while (pos < sizeof digits && at + 1 < cap) out[at++] = digits[pos++];
+  return at;
+}
+
+void emit_text_name(char *out, size_t cap, const char *prefix, uint32_t n, const char *suffix, uint32_t second) {
+  if (cap == 0) return;
+  size_t at = 0;
+  if (at + 1 < cap) out[at++] = '%';
+  at = put_str(out, at, cap, prefix);
+  at = put_u32(out, at, cap, n);
+  at = put_str(out, at, cap, suffix);
+  if (second != MIR_NONE) at = put_u32(out, at, cap, second);
+  out[at] = '\0';
+}
+
+void emit_register_name(char *out, size_t cap, const char *prefix, uint32_t n) {
+  if (cap == 0) return;
+  size_t at = 0;
+  if (at + 1 < cap) out[at++] = '%';
+  at = put_str(out, at, cap, prefix);
+  at = put_u32(out, at, cap, n);
+  out[at] = '\0';
+}
 
 /* ---- static data ---- */
 

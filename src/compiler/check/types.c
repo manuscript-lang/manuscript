@@ -509,35 +509,65 @@ static bool declares_clone(MsCheckProgram *program, MsTy ty) {
   return any;
 }
 
-static bool look_record_within(const MsCheckProgram *program, MsTy ty, MsTyList *seen) {
-  for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == ty) return false;
-  ms_ty_list_push(seen, ty);
-  if (ms_ty_is(&program->types, ty, MS_BUILTIN_Ref)) return true;
-  for (size_t i = 0; i < ms_ty_arg_count(&program->types, ty); i++) if (look_record_within(program, ms_ty_args(&program->types, ty)[i], seen)) return true;
-  const MsTyRow *row = ms_ty_row(&program->types, ty);
-  if ((row->kind != MS_TY_TYPE && row->kind != MS_TY_ALTERNATIVE) || row->def == 0) return false;
-  const MsDef *def = ms_defs_get(&program->defs, row->def);
-  const MsDecl *decl = program->symbols.ptr[def->symbol].decl;
-  if (row->kind == MS_TY_ALTERNATIVE) {
-    for (size_t k = 0; k < def->cases.len; k++) {
-      const bool has_c = decl != NULL && decl->kind == MS_D_ENUM && k < decl->u.enumeration.cases.len;
-      for (size_t f = 0; f < def->cases.ptr[k].fields.len; f++) {
-        const MsTypeRef *w =
-            (has_c && f < decl->u.enumeration.cases.ptr[k]->fields.len) ? decl->u.enumeration.cases.ptr[k]->fields.ptr[f]->ty : NULL;
-        if ((w != NULL && w->is_ref) || look_record_within(program, def->cases.ptr[k].fields.ptr[f].ty, seen)) return true;
-      }
-    }
-    return false;
-  }
-  for (uint32_t i = 0; decl != NULL && decl->kind == MS_D_TYPE && i < decl->u.type.fields.len; i++) {
-    const MsTypeRef *w = decl->u.type.fields.ptr[i]->ty;
-    if ((w != NULL && w->is_ref) || (i < def->fields.len && look_record_within(program, def->fields.ptr[i].ty, seen))) return true;
-  }
+typedef struct LookSeen { MsTy buf[32]; uint32_t n; MsTyList spill; } LookSeen;
+
+static bool look_seen_has(const LookSeen *s, MsTy ty) {
+  for (uint32_t i = 0; i < s->n; i++) if (s->buf[i] == ty) return true;
+  for (size_t i = 0; i < s->spill.len; i++) if (s->spill.ptr[i] == ty) return true;
   return false;
 }
 
+static bool look_record_within(const MsCheckProgram *program, MsTy ty, LookSeen *seen) {
+  if (ms_ty_is(&program->types, ty, MS_BUILTIN_Ref)) return true;
+  const MsTyRow *row = ms_ty_row(&program->types, ty);
+  const size_t nargs = ms_ty_arg_count(&program->types, ty);
+  const bool compound = (row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE) && row->def != 0;
+  if (nargs == 0 && !compound) return false;
+  if (look_seen_has(seen, ty)) return false;
+  const bool at_root = seen->n == 0 && seen->spill.len == 0;
+  if (seen->n < 32) seen->buf[seen->n++] = ty; else ms_ty_list_push(&seen->spill, ty);
+  const MsTy *args = ms_ty_args(&program->types, ty);
+  for (size_t i = 0; i < nargs; i++) if (look_record_within(program, args[i], seen)) return true;
+  if (!compound) return false;
+  MsDef *def = ms_defs_get(&program->defs, row->def);
+  const uint8_t cached = atomic_load_explicit(&def->look_record_cache, memory_order_relaxed);
+  if (cached != 0) return cached == 2;
+  const MsDecl *decl = program->symbols.ptr[def->symbol].decl;
+  bool found = false;
+  if (row->kind == MS_TY_ALTERNATIVE) {
+    for (size_t k = 0; k < def->cases.len && !found; k++) {
+      const bool has_c = decl != NULL && decl->kind == MS_D_ENUM && k < decl->u.enumeration.cases.len;
+      for (size_t f = 0; f < def->cases.ptr[k].fields.len && !found; f++) {
+        const MsTypeRef *w =
+            (has_c && f < decl->u.enumeration.cases.ptr[k]->fields.len) ? decl->u.enumeration.cases.ptr[k]->fields.ptr[f]->ty : NULL;
+        found = (w != NULL && w->is_ref) || look_record_within(program, def->cases.ptr[k].fields.ptr[f].ty, seen);
+      }
+    }
+  } else {
+    for (uint32_t i = 0; decl != NULL && decl->kind == MS_D_TYPE && i < decl->u.type.fields.len && !found; i++) {
+      const MsTypeRef *w = decl->u.type.fields.ptr[i]->ty;
+      found = (w != NULL && w->is_ref) || (i < def->fields.len && look_record_within(program, def->fields.ptr[i].ty, seen));
+    }
+  }
+  if (found || at_root) atomic_store_explicit(&def->look_record_cache, found ? 2 : 1, memory_order_relaxed);
+  return found;
+}
+
 bool ms_check_look_record(const MsCheckProgram *program, MsTy ty) {
-  MsTyList seen = {0}; const bool found = look_record_within(program, ty, &seen); ms_ty_list_free(&seen); return found;
+  if (ms_ty_is(&program->types, ty, MS_BUILTIN_Ref)) return true;
+  const MsTyRow *row = ms_ty_row(&program->types, ty);
+  const size_t nargs = ms_ty_arg_count(&program->types, ty);
+  const bool compound = (row->kind == MS_TY_TYPE || row->kind == MS_TY_ALTERNATIVE) && row->def != 0;
+  if (nargs == 0) {
+    if (!compound) return false;
+    const MsDef *def = ms_defs_get(&program->defs, row->def);
+    const uint8_t cached = atomic_load_explicit(&def->look_record_cache, memory_order_relaxed);
+    if (cached != 0) return cached == 2;
+  }
+  LookSeen seen = {0};
+  const bool found = look_record_within(program, ty, &seen);
+  ms_ty_list_free(&seen.spill);
+  return found;
 }
 
 static bool can_borrow_fn_within(MsCheckProgram *program, MsTy ty, MsTyList *seen) {
