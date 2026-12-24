@@ -176,6 +176,7 @@ int64_t msrt_bytes_rfind(const MsBytes *b, const MsBytes *v) {
 void msrt_bytes_concat(const MsBytes *a, const MsBytes *b, MsBytes *out) {
   size_t total = 0;
   if (!ms_size_add(a->len, b->len, &total)) {
+    *out = empty_list;
     post_overflow("bytes size overflow");
     return;
   }
@@ -196,6 +197,7 @@ void msrt_bytes_concat_grow(MsBytes *a, const MsBytes *b, MsBytes *out) {
   }
   size_t total = 0;
   if (!ms_size_add(a->len, b->len, &total)) {
+    *out = empty_list;
     post_overflow("bytes size overflow");
     return;
   }

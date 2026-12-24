@@ -116,6 +116,10 @@ void hir_own_prepend_flag_inits(HirFunc *fn, const HirLocal *flags, uint32_t npl
 bool hir_is_whole_case_move(const MsCheckProgram *prog, const HirFunc *fn, HirPlace p);
 bool hir_place_index_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc);
 bool hir_place_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc);
+HirPlaceId hir_find_case_parent(const HirFunc *fn, const HirPlaceIndex *pix, HirPlaceId mp);
+bool hir_place_used_from(const HirProgram *hir, const HirFunc *fn, const HirPlaceIndex *pix, HirBlock bi,
+                         uint32_t from_si, HirPlaceId target, const uint64_t *live_out_bi, const uint32_t *pslot,
+                         uint32_t nplaces, bool include_writes);
 
 static inline bool hir_local_is_captured(const HirFunc *fn, HirLocal loc) {
   for (size_t k = 0; k < fn->captures.len; k++) {

@@ -478,3 +478,101 @@ bool mir_optimize_local(MirModule *m, bool verify, MsStrBuild *error) {
   mir_verify_errors_free(&errors);
   return ok;
 }
+
+static bool opt_inst_borrows_inputs(const MirModule *m, const MirFunc *f, const MirInst *inst) {
+  if (inst->res == MIR_NONE || inst->nargs == 0) return false;
+  MirMode mode = MM_BORROW;
+  const MirTy rty = mir_value_ty(f, inst->res);
+  if (rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR)) return true;
+  if (mir_result_mode(m, f, inst, &mode) && (mode == MM_BORROW || mir_result_views(m, f, inst))) return true;
+  if (inst->op == MOP_TypeNew && inst->imm.tag == MI_TYPE) {
+    const MirTypeDef *td = &m->type_defs.ptr[inst->imm.a];
+    for (uint32_t fi = 0; fi < td->nfields; fi++) if (td->fields[fi].borrowed) return true;
+  }
+  if (inst->op == MOP_AltNew && inst->imm.tag == MI_CASE && inst->imm.a < m->alts.len &&
+      inst->imm.b < m->alts.ptr[inst->imm.a].ncases) {
+    const MirCaseDef *c = &m->alts.ptr[inst->imm.a].cases[inst->imm.b];
+    for (uint32_t fi = 0; fi < c->nfields; fi++) if (c->fields[fi].borrowed) return true;
+  }
+  return inst->op == MOP_ClosureNew && inst->imm.tag == MI_FUNC && m->funcs.ptr[inst->imm.a].scoped;
+}
+
+static bool opt_is_ptr_deriv(const MirModule *m, const MirFunc *f, const MirInst *inst) {
+  if (inst->res == MIR_NONE || inst->nargs < 1) return false;
+  if (inst->op == MOP_PtrField || inst->op == MOP_PtrAdd || inst->op == MOP_PtrOf) return true;
+  if (inst->op == MOP_Conv) {
+    const MirTy rty = f->values.ptr[inst->res], aty = f->values.ptr[inst->args[0]];
+    const bool rptr = rty == MIR_PTR || mir_ty_data(m, rty)->kind == MK_REF;
+    const bool aptr = aty == MIR_PTR || mir_ty_data(m, aty)->kind == MK_REF;
+    return rptr && aptr;
+  }
+  return false;
+}
+
+OptBorrows opt_borrows_of(MsArena *arena, const MirModule *m, const MirFunc *f) {
+  OptBorrows br = {MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)f->values.len + 2), NULL};
+  uint32_t *fill = NULL;
+  for (uint32_t pass = 0; pass < 2; pass++) {
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      const MirBlockData *blk = &f->blocks.ptr[b];
+      for (uint32_t i = 0; i < blk->insts.len; i++) {
+        const MirInst *inst = &blk->insts.ptr[i];
+        if (inst->op == MOP_Store && inst->nargs >= 2) {
+          if (pass == 0) br.start[inst->args[1] + 1]++; else br.list[fill[inst->args[1]]++] = inst->args[0];
+          continue;
+        }
+        if (mir_op_is_call(inst->op) && !(inst->imm.tag == MI_EXT && m->externs.ptr[inst->imm.a].fresh)) {
+          for (uint32_t p = 0; p < inst->nargs; p++) {
+            const MirTy pty = f->values.ptr[inst->args[p]];
+            if (pty != MIR_PTR && mir_ty_data(m, pty)->kind != MK_REF) continue;
+            for (uint32_t k = 0; k < inst->nargs; k++)
+              if (k != p) { if (pass == 0) br.start[inst->args[k] + 1]++; else br.list[fill[inst->args[k]]++] = inst->args[p]; }
+          }
+        }
+        if (opt_is_ptr_deriv(m, f, inst)) {
+          if (pass == 0) br.start[inst->res + 1]++; else br.list[fill[inst->res]++] = inst->args[0];
+        }
+        if (!opt_inst_borrows_inputs(m, f, inst)) continue;
+        for (uint32_t k = 0; k < inst->nargs; k++)
+          if (pass == 0) br.start[inst->args[k] + 1]++; else br.list[fill[inst->args[k]]++] = inst->res;
+      }
+      for (uint32_t t = 0; t < mir_term_ntargets(&blk->term); t++) {
+        const MirTarget *tg = mir_term_target_const(&blk->term, t);
+        const MirBlockData *dest = &f->blocks.ptr[tg->block];
+        for (uint32_t k = 0; k < tg->nargs && k < dest->params.len; k++) {
+          if (pass == 0) br.start[tg->args[k] + 1]++;
+          else br.list[fill[tg->args[k]]++] = dest->params.ptr[k].value;
+        }
+      }
+    }
+    if (pass == 0) {
+      fill = opt_csr_prefix(arena, br.start, (uint32_t)f->values.len + 1);
+      if (br.start[f->values.len + 1] == 0) return br;
+      br.list = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirValue, (size_t)br.start[f->values.len + 1] + 1);
+    }
+  }
+  return br;
+}
+
+void opt_borrow_hold(const OptBorrows *br, MirValue v, uint32_t nvalues, bool *held, MirValue *stack) {
+  __builtin_memset(held, 0, sizeof(bool) * ((size_t)nvalues + 1));
+  uint32_t top = 0;
+  stack[top++] = v;
+  while (top > 0) {
+    const MirValue x = stack[--top];
+    if (held[x]) continue;
+    held[x] = true;
+    for (uint32_t k = br->start[x]; k < br->start[x + 1]; k++) stack[top++] = br->list[k];
+  }
+}
+
+bool opt_held_escapes_param(const MirModule *m, const MirFunc *f, const bool *held, MirValue ignore) {
+  const MirBlockData *entry = &f->blocks.ptr[0];
+  for (uint32_t k = 0; k < entry->params.len; k++) {
+    const MirValue pv = entry->params.ptr[k].value;
+    if (pv == ignore || !held[pv]) continue;
+    const MirTy pty = f->values.ptr[pv];
+    if (pty == MIR_PTR || mir_ty_data(m, pty)->kind == MK_REF) return true;
+  }
+  return false;
+}
