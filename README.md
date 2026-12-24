@@ -152,7 +152,7 @@ docker run --rm ghcr.io/manuscript-lang/manuscript --version  # Docker image
 ```
 
 ```yaml
-- uses: manuscript-lang/manuscript/.github/actions/setup-manuscript@2026.12.0  # GitHub Actions
+- uses: manuscript-lang/manuscript/.github/actions/setup-manuscript@513aef6b534b1eb6919f38fc2a80512f4961506e  # GitHub Actions
 ```
 
 Agent skill (installs standalone, no compiler required):
@@ -165,4 +165,4 @@ curl -fsSL https://manuscript-lang.github.io/manuscript/install-skill.sh | sh
 
 ## Status
 
-Beta 2026.11.0, [core language frozen](documentation/core-language/stability.md). Linux, macOS, Windows (amd64 & arm64). MIT.
+Manuscript is in beta. The [core language is frozen](documentation/core-language/stability.md). Linux, macOS, Windows (amd64 & arm64). MIT.

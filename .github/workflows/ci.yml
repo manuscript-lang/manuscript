@@ -114,13 +114,19 @@ jobs:
       - if: always()
         uses: ./.github/actions/save-caches
 
-  # The VS Code extension package.
+  # Extension packaging and standalone installer checks.
   checks:
     name: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: Package and install the agent skill
+        run: |
+          sh toolchain/package-skill.sh "$RUNNER_TEMP/skill-dist"
+          MS_RELEASE_URL="file://$RUNNER_TEMP/skill-dist" sh website/static/install-skill.sh "$RUNNER_TEMP/skills"
+          grep -F "Manuscript $(cat .msversion)." "$RUNNER_TEMP/skills/manuscript/SKILL.md"
+          test -f "$RUNNER_TEMP/skills/manuscript/references/idioms.md"
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
@@ -132,6 +138,38 @@ jobs:
         with:
           name: manuscript-vscode
           path: extensions/vscode/*.vsix
+
+      - name: Keep the installed compiler when its replacement cannot start
+        run: |
+          export MS_VERSION="$(cat .msversion)" MS_INSTALL_DIR="$RUNNER_TEMP/prefix"
+          export MS_RELEASE_URL="file://$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          name="manuscript-$MS_VERSION-linux-amd64"
+          mkdir -p "$name/bin" "$name/lib/ms"
+          installer="$GITHUB_WORKSPACE/website/static/install.sh"
+          pack() {
+            tar -czf "$name.tar.gz" "$name"
+            sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+          }
+          # Require the candidate's own runtime, including on first install.
+          cat > "$name/bin/ms" <<'EOF'
+          #!/bin/sh
+          test "$1" = --version && test -f "$(dirname "$0")/../lib/ms/ready" || exit 1
+          echo "Manuscript $MS_VERSION"
+          EOF
+          chmod +x "$name/bin/ms"
+          touch "$name/lib/ms/ready"
+          pack
+          sh "$installer"
+          sh "$installer"
+          test "$("$MS_INSTALL_DIR/bin/ms" --version)" = "Manuscript $MS_VERSION"
+
+          printf '#!/bin/sh\nexit 1\n' > "$name/bin/ms"
+          mv "$name/lib/ms/ready" "$name/lib/ms/replacement"
+          pack
+          if sh "$installer" 2>error.log; then exit 1; fi
+          grep -F 'could not run --version' error.log
+          test "$("$MS_INSTALL_DIR/bin/ms" --version)" = "Manuscript $MS_VERSION"
 
   # The pull request time budget (AGENTS.md, design/wiki/repository/pull-request-ci-has-a-ten-minute-budget.md): each
   # Linux build job of a pull request finishes in under 10 minutes. `Platform checks` requires it, so an

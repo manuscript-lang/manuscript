@@ -46,6 +46,8 @@ try {
     if ($expected -ne $actual) { throw "install: checksum mismatch: expected $expected, got $actual" }
 
     Expand-Archive "$work\$name.zip" -DestinationPath $work
+    $installed = & "$work\$name\bin\ms.exe" --version
+    if ($LASTEXITCODE -ne 0) { throw 'install: the downloaded compiler could not run --version' }
     New-Item -ItemType Directory -Path $dir, "$prefix\lib" -Force | Out-Null
     Remove-Item "$prefix\lib\ms" -Recurse -Force -ErrorAction SilentlyContinue
     Copy-Item "$work\$name\lib\ms" "$prefix\lib\ms" -Recurse -Force
@@ -54,7 +56,7 @@ try {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host "Installed $(& "$dir\ms.exe" --version) to $dir\ms.exe"
+Write-Host "Installed $installed to $dir\ms.exe"
 $user = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (($user -split ';') -notcontains $dir) {
     [Environment]::SetEnvironmentVariable('Path', "$user;$dir", 'User')

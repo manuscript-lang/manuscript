@@ -10,7 +10,7 @@ set -eu
 
 [ $# -eq 1 ] || { echo "usage: package-skill.sh <output-directory>" >&2; exit 2; }
 out="$1"
-root="$(cd "$(dirname "$0")/../.." && pwd)"
+root="$(cd "$(dirname "$0")/.." && pwd)"
 version="$(cat "$root/.msversion")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
