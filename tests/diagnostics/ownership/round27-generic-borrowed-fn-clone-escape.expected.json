@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "stdout": "",
+    "stderr": "round27-generic-borrowed-fn-clone-escape.ms:7:9: `x` is moved or cloned to escape here, but its parameter only borrows a function value; declare the parameter `move`\n  while lowering `stash`\n\n"
+  }
+}

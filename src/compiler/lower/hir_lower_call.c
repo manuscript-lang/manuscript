@@ -422,7 +422,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       HlConvDrop *conv_drops = cap <= 16 ? s_icd : ms_alloc(cap * sizeof *conv_drops);
       MirTy *ibtys = cap <= 16 ? s_ibtys : ms_alloc(cap * sizeof *ibtys);
       uint32_t inbox = 0, nconv_drops = 0;
-      bool any_hold_conv = false, any_hold_temp = false;
+      bool any_hold_conv = false, any_hold_temp = false, iface_ok = true;
       args[0] = recv;
       uint64_t iface_owned = 0;
       const uint32_t imark = hl->inflight_len;
@@ -431,10 +431,13 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
         const bool is_hold = (call->args[i].flags & MS_PARAM_HOLD) != 0;
         if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
           if (is_hold) any_hold_conv = true;
-          const MirValue dv = hl_emit_default_arg(hl, t, call, i, msig->params[i - 1], args,
-                                                  conv_drops, nconv_drops, iface_owned, NULL, NULL);
-          if ((call->args[i].flags & MS_PARAM_MOVE) == 0 && dv != MIR_NONE &&
-              mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, dv)) && nconv_drops < cap) {
+          const MirTy pty = i - 1 < msig->nparams ? msig->params[i - 1] : MIR_NONE;
+          MirValue err_res = MIR_NONE; MirTy err_rty = MIR_NONE;
+          MirValue dv = hl_emit_default_arg(hl, t, call, i, pty, args, conv_drops, nconv_drops, iface_owned, &err_res, &err_rty);
+          msig = &hl->cx->module->ifaces.ptr[rd->id].methods[idx];
+          if (dv == MIR_NONE) { iface_ok = false; break; }
+          if (err_rty != MIR_NONE) dv = hl_emit_fallible_default_unwrap(hl, t, call, pty, iface_owned, i, dst_ty, err_res, err_rty, args, ibslots, ibtys, iwb, inbox, conv_drops, nconv_drops);
+          if ((call->args[i].flags & MS_PARAM_MOVE) == 0 && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, dv)) && nconv_drops < cap) {
             conv_drops[nconv_drops++] = (HlConvDrop){dv, false};
             hl_inflight_push(hl, dv, MS_TY_NONE, false);
           } else if ((call->args[i].flags & MS_PARAM_MOVE) != 0) hl_inflight_push_arg(hl, &iface_owned, i, dv, t, call, false);
@@ -464,9 +467,10 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       }
       hl->inflight_len = imark;
       const bool dst_is_ref = dst_ty != MIR_NONE && mir_ty_data(hl->cx->module, dst_ty)->kind == MK_REF;
-      bool iface_ok = true;
       MirValue res = MIR_NONE;
-      if ((dst_is_ref || dst_ty == MIR_PTR) && !hl_check_place_ref_view(hl, t, dst_ty)) {
+      if (!iface_ok) {
+        /* default arg lowering failed */
+      } else if ((dst_is_ref || dst_ty == MIR_PTR) && !hl_check_place_ref_view(hl, t, dst_ty)) {
         iface_ok = false;
       } else if (ret_ty == MIR_PTR && dst_ty != MIR_PTR && !dst_is_ref) {
         MirTy given[16], *gtys = total <= 16 ? given : ms_alloc(total * sizeof *gtys);
@@ -801,14 +805,10 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
       if (is_hold) any_hold_conv = true;
       MirValue err_res = MIR_NONE; MirTy err_rty = MIR_NONE;
-      MirValue dv = hl_emit_default_arg(hl, t, call, i, cf->params[i].ty, args, conv_drops, nconv_drops, direct_owned,
-                                        &err_res, &err_rty);
+      MirValue dv = hl_emit_default_arg(hl, t, call, i, cf->params[i].ty, args, conv_drops, nconv_drops, direct_owned, &err_res, &err_rty);
       if (dv == MIR_NONE) { direct_ok = false; break; }
       cf = &hl->cx->module->funcs.ptr[callee];
-      if (err_rty != MIR_NONE) {
-        dv = hl_emit_fallible_default_unwrap(hl, t, call, cf, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dwb,
-                                             dnbox, conv_drops, nconv_drops);
-      }
+      if (err_rty != MIR_NONE) dv = hl_emit_fallible_default_unwrap(hl, t, call, cf->params[i].ty, direct_owned, i, dst_ty, err_res, err_rty, args, dbslots, dbtys, dwb, dnbox, conv_drops, nconv_drops);
       if (cf->params[i].mode != MM_MOVE && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, dv)) && nconv_drops < dcap) {
         conv_drops[nconv_drops++] = (HlConvDrop){dv, false};
         hl_inflight_push(hl, dv, MS_TY_NONE, false);

@@ -169,13 +169,12 @@ bool ms_lower_verify(MsCheckProgram *program, uint32_t entry_module, MirModule *
           }
         }
       }
-    } else {
-      const uint32_t rdef = returned_type_def(program, m->ty);
-      if (rdef != 0) {
-        for (uint32_t k = 0; k < out->nlaws; k++) {
-          if (out->laws[k].def == rdef && out->laws[k].invariant_fn != MIR_NONE) {
-            push_unique(out->laws[k].constructors, &out->laws[k].nconstructors, fid);
-          }
+    }
+    const uint32_t rdef = returned_type_def(program, m->ty);
+    if (rdef != 0) {
+      for (uint32_t k = 0; k < out->nlaws; k++) {
+        if (out->laws[k].def == rdef && out->laws[k].invariant_fn != MIR_NONE) {
+          push_unique(out->laws[k].constructors, &out->laws[k].nconstructors, fid);
         }
       }
     }

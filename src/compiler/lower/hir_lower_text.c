@@ -756,3 +756,123 @@ void hl_premark_borrowed(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   }
 }
 
+MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy param_ty,
+                                         uint64_t owned_mask, uint32_t param_idx, MirTy dst_ty, MirValue err_res,
+                                         MirTy err_rty, const MirValue *args, const MirValue *dbslots,
+                                         const MirTy *dbtys, const MirValue *dwb, uint32_t dnbox,
+                                         const HlConvDrop *conv_drops, uint32_t nconv_drops) {
+  uint32_t ralt = 0;
+  (void)lower_result_def(hl->cx->module, err_rty, &ralt);
+  const MirValue is_ok = mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, err_res), mir_b_iconst(hl->b, 0));
+  const MirBlock ok_bb = mir_b_new_block(hl->b), err_bb = mir_b_new_block(hl->b);
+  mir_b_cond_seal(hl->b, is_ok, ok_bb, err_bb);
+  mir_b_switch_to(hl->b, err_bb);
+  const MirValue conv_err = hl_convert_result_alt(hl, err_res, dst_ty, true);
+  const uint32_t saved_inf = hl->inflight_len;
+  hl->inflight_len = 0;
+  hl_emit_conv_drops(hl, conv_drops, nconv_drops);
+  for (uint32_t k = 0; k < dnbox; k++) {
+    if ((dwb == NULL || dwb[k] == MIR_NONE) && mir_needs_drop(hl->cx->module, dbtys[k]))
+      mir_b_drop(hl->b, mir_b_take(hl->b, dbslots[k], dbtys[k]));
+  }
+  for (uint32_t k = param_idx; k > 0; k--) {
+    const uint32_t fi = k - 1;
+    if (fi < 64 && ((owned_mask >> fi) & 1u) != 0)
+      hl_release_moved_param(hl->cx, hl->b, args[fi], mir_b_ty(hl->b, args[fi]),
+                             hl_call_arg_ms(hl->cx, hl->facts, hl->subst, t, call, fi));
+  }
+  for (uint32_t k = param_idx + 1; k < call->arg_count; k++) {
+    if (call->args[k].source != MS_ARG_WRITTEN || (call->args[k].flags & MS_PARAM_VAR) != 0) continue;
+    const HirOperand op = hl_call_arg_op(t, call, k);
+    if (op.place >= hl->hfn->places.len || op.mode != HIR_MOVE) continue;
+    MirTy vty = MIR_VOID;
+    const MirValue v = hl_load_operand(hl, op, true, &vty);
+    hl_release_moved_param(hl->cx, hl->b, v, vty, hl_call_arg_ms(hl->cx, hl->facts, hl->subst, t, call, k));
+  }
+  hl_emit_unwind_check_dropping(hl, conv_err);
+  hl->inflight_len = saved_inf;
+  hl_store_place(hl, t->dst, conv_err);
+  mir_b_jmp(hl->b, hl->mblocks[t->target]);
+  mir_b_switch_to(hl->b, ok_bb);
+  const MirValue ok_val = mir_b_alt_take(hl->b, err_res, ralt, 0, 0, param_ty);
+  mir_b_alt_release(hl->b, err_res, ralt, 0, 1u);
+  return ok_val;
+}
+
+static bool local_is_const_only(const HirFunc *hfn, HirLocal loc) {
+  if (loc < hfn->nparams || (hfn->locals.ptr[loc].flags & HIR_LF_VAR) != 0) return false;
+  bool seen = false;
+  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
+    const HirBlockData *bb = &hfn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind == HS_ASSIGN && s.dst < hfn->places.len && hfn->places.ptr[s.dst].root == loc) {
+        const HirRvalueKind rk = s.rvalue.kind;
+        if (rk != HRV_CONST_TEXT && rk != HRV_CONST_INT && rk != HRV_CONST_BOOL && rk != HRV_CONST_VOID) return false;
+        seen = true;
+      }
+    }
+    if (bb->term.kind == HT_CALL && bb->term.dst < hfn->places.len && hfn->places.ptr[bb->term.dst].root == loc) {
+      return false;
+    }
+  }
+  return seen;
+}
+
+static void mark_drop_move_local(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
+                                 HirLocal loc, uint8_t *needs_slot, bool *fn_has_call) {
+  if (loc >= hfn->locals.len || needs_slot[loc] != 0 ||
+      (hfn->locals.ptr[loc].flags & (HIR_LF_ALIAS | HIR_LF_FLAG | HIR_LF_INT)) != 0 ||
+      local_is_const_only(hfn, loc)) return;
+  const MirTy pty = hl_local_mty(cx, subst, &hfn->locals.ptr[loc], recv_mty);
+  if (pty != MIR_NONE && mir_needs_drop(cx->module, pty)) {
+    needs_slot[loc] = 1;
+    *fn_has_call = true;
+  }
+}
+
+static void mark_drop_move_op(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
+                              HirOperand op, uint8_t *needs_slot, bool *fn_has_call) {
+  if (op.mode == HIR_MOVE && op.place < hfn->places.len) {
+    mark_drop_move_local(cx, subst, hfn, recv_mty, hfn->places.ptr[op.place].root, needs_slot, fn_has_call);
+  }
+}
+
+void hl_mark_multi_move_slots(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn,
+                              MirTy recv_mty, uint8_t *needs_slot, bool *fn_has_call) {
+  for (size_t bi = 0; bi < hfn->blocks.len; bi++) {
+    const HirBlockData *bb = &hfn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind != HS_ASSIGN) continue;
+      const HirProgram *hir = s.rvalue.kind == HRV_MAKE_CLOSURE ? cx->program->hir : NULL;
+      if (hir != NULL && s.rvalue.ref_id < hir->funcs.len) {
+        const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
+        for (size_t k = 1; k < child->captures.len; k++) {
+          if (child->captures.ptr[k].moves)
+            mark_drop_move_local(cx, subst, hfn, recv_mty, child->captures.ptr[k].outer_local, needs_slot, fn_has_call);
+        }
+      } else if (s.rvalue.kind == HRV_MAKE_LIST && s.rvalue.nargs >= 2) {
+        for (uint32_t ai = 1; ai < s.rvalue.nargs; ai++)
+          mark_drop_move_op(cx, subst, hfn, recv_mty, s.rvalue.args[ai], needs_slot, fn_has_call);
+      } else if (s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag) {
+        mark_drop_move_op(cx, subst, hfn, recv_mty, s.rvalue.b, needs_slot, fn_has_call);
+      }
+    }
+    const HirTerm t = bb->term;
+    if (t.kind != HT_CALL) continue;
+    const MsCall *call = ms_facts_call(facts, t.ast);
+    if (call != NULL) {
+      const uint32_t start = t.value.place != HIR_NO_PLACE ? 0u : 1u;
+      for (uint32_t i = start; i < call->arg_count; i++) {
+        if (call->args[i].source != MS_ARG_WRITTEN) continue;
+        mark_drop_move_op(cx, subst, hfn, recv_mty, hl_call_arg_op(&t, call, i), needs_slot, fn_has_call);
+      }
+    } else {
+      const uint32_t start = t.value.place != HIR_NO_PLACE ? 0u : 1u;
+      for (uint32_t j = start; j < t.nargs; j++)
+        mark_drop_move_op(cx, subst, hfn, recv_mty, t.args[j], needs_slot, fn_has_call);
+    }
+  }
+}
+

@@ -964,37 +964,3 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
   }
   return dst_ty == MIR_VOID ? mir_b_unit(hl->b) : res;
 }
-
-MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, const MirFunc *cf,
-                                         uint32_t param_idx, MirTy dst_ty, MirValue err_res, MirTy err_rty,
-                                         const MirValue *args, const MirValue *dbslots, const MirTy *dbtys,
-                                         const MirValue *dwb, uint32_t dnbox, const HlConvDrop *conv_drops,
-                                         uint32_t nconv_drops) {
-  uint32_t ralt = 0;
-  (void)lower_result_def(hl->cx->module, err_rty, &ralt);
-  const MirValue is_ok = mir_b_icmp(hl->b, MCC_EQ, mir_b_alt_tag(hl->b, err_res), mir_b_iconst(hl->b, 0));
-  const MirBlock ok_bb = mir_b_new_block(hl->b), err_bb = mir_b_new_block(hl->b);
-  mir_b_cond_seal(hl->b, is_ok, ok_bb, err_bb);
-  mir_b_switch_to(hl->b, err_bb);
-  const MirValue conv_err = hl_convert_result_alt(hl, err_res, dst_ty, true);
-  hl_emit_conv_drops(hl, conv_drops, nconv_drops);
-  for (uint32_t k = 0; k < dnbox; k++) {
-    if ((dwb == NULL || dwb[k] == MIR_NONE) && mir_needs_drop(hl->cx->module, dbtys[k]))
-      mir_b_drop(hl->b, mir_b_take(hl->b, dbslots[k], dbtys[k]));
-  }
-  for (uint32_t k = param_idx; k > 0; k--) {
-    if (cf->params[k - 1].mode == MM_MOVE)
-      hl_release_moved_param(hl->cx, hl->b, args[k - 1], cf->params[k - 1].ty,
-                             hl_call_arg_ms(hl->cx, hl->facts, hl->subst, t, call, k - 1));
-  }
-  const uint32_t saved_inf = hl->inflight_len;
-  hl->inflight_len = 0;
-  hl_emit_unwind_check_dropping(hl, conv_err);
-  hl->inflight_len = saved_inf;
-  hl_store_place(hl, t->dst, conv_err);
-  mir_b_jmp(hl->b, hl->mblocks[t->target]);
-  mir_b_switch_to(hl->b, ok_bb);
-  const MirValue ok_val = mir_b_alt_take(hl->b, err_res, ralt, 0, 0, cf->params[param_idx].ty);
-  mir_b_alt_release(hl->b, err_res, ralt, 0, 1u);
-  return ok_val;
-}

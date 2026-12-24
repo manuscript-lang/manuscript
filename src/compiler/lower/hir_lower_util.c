@@ -709,6 +709,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
       if (il < nlocals && (hfn->locals.ptr[il].flags & HIR_LF_VAR) != 0) needs_slot[il] = 1;
     }
   }
+  hl_mark_multi_move_slots(cx, facts, subst, hfn, recv_mty, needs_slot, &fn_has_call);
   return fn_has_call;
 }
 

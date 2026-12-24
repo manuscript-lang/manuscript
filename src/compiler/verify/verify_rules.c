@@ -67,7 +67,7 @@ static TypeLaw *find_law(RulesCtx *ctx, uint32_t def) {
 
 static TypeLaw *law_for_ty(RulesCtx *ctx, MsTy ty) {
   if (ty == MS_TY_NONE) return NULL;
-  const MsTyRow *row = ms_ty_row(&ctx->program->types, ty);
+  const MsTyRow *row = ms_ty_row(&ctx->program->types, ms_ty_unref(&ctx->program->types, ty));
   return row->kind == MS_TY_TYPE ? find_law(ctx, row->def) : NULL;
 }
 
@@ -182,14 +182,17 @@ typedef struct BodyWalk {
   bool in_verify;
   bool in_law;
   bool in_mut_method;
+  bool is_generic;
   uint32_t owner_type_def;   /* type def for method receiver, or 0 */
   uint32_t return_type_def;  /* type def returned (directly or via T?/T!), or 0 */
   bool past_preconditions;
+  const MsExpr *self_assign_rhs;
 } BodyWalk;
 
 static bool expr_is_self_root(const BodyWalk *w, const MsExpr *e) {
   while (e != NULL) {
     if (e->kind == MS_E_MEMBER) { e = e->u.member.left; continue; }
+    if (e->kind == MS_E_PROBE) { e = e->u.bin.left; continue; }
     MsExpr *left = NULL, *idx = NULL;
     if (ms_expr_index(e, &left, &idx)) { e = left; continue; }
     if (e->kind == MS_E_NAME) {
@@ -206,15 +209,47 @@ static bool is_require_stmt(const BodyWalk *w, const MsStmt *stmt) {
   return call != NULL && ms_verify_intrinsic(w->ctx->program, &call->callee) == MS_VI_REQUIRE;
 }
 
+static const MsExpr *step_place_parent(const MsExpr *cur) {
+  if (cur == NULL) return NULL;
+  if (cur->kind == MS_E_MEMBER) return cur->u.member.left;
+  if (cur->kind == MS_E_PROBE) return cur->u.bin.left;
+  MsExpr *left = NULL, *idx = NULL;
+  if (ms_expr_index(cur, &left, &idx)) return left;
+  return NULL;
+}
+
+static void check_place_encapsulation(BodyWalk *w, const MsExpr *target, MsPos pos, bool strict_only,
+                                      bool root_transition_only) {
+  if (w->ctx->laws.len == 0 || target == NULL) return;
+  const MsExpr *cur = strict_only ? step_place_parent(target) : target;
+  while (cur != NULL) {
+    const MsTy ty = ms_facts_type(w->facts, cur->id);
+    const TypeLaw *law = law_for_ty(w->ctx, ty);
+    if (law != NULL && !(cur == target && root_transition_only && !law->has_transition)) {
+      const bool allowed = w->in_verify ||
+                           (!w->is_generic && w->in_mut_method && w->owner_type_def == law->def &&
+                            expr_is_self_root(w, cur));
+      if (!allowed) {
+        add_finding(w->ctx, "MSV005", w->module_index, pos,
+                    ms_span_of_text("cannot directly mutate a value whose type defines `invariant()` or `transition(next)` outside its own `fn var T.*` methods"));
+        return;
+      }
+    }
+    cur = step_place_parent(cur);
+  }
+}
+
 static void check_assign_encapsulation(BodyWalk *w, const MsStmt *stmt) {
+  w->self_assign_rhs = NULL;
   if (w->ctx->laws.len == 0) return;
   const MsExpr *target = stmt->u.assign.target;
   if (target == NULL) {
     if (stmt->u.assign.value == NULL) return;
+    const bool is_self = ms_span_is_text(ms_names_span(w->ctx->program->names, stmt->u.assign.name), "self");
+    if (is_self && !w->is_generic && w->in_mut_method) w->self_assign_rhs = stmt->u.assign.value;
     const TypeLaw *law = law_for_ty(w->ctx, ms_facts_type(w->facts, stmt->u.assign.value->id));
     if (law != NULL && law->has_transition) {
-      const bool is_self = ms_span_is_text(ms_names_span(w->ctx->program->names, stmt->u.assign.name), "self");
-      const bool allowed = w->in_verify || (w->in_mut_method && w->owner_type_def == law->def && is_self);
+      const bool allowed = w->in_verify || (!w->is_generic && w->in_mut_method && w->owner_type_def == law->def && is_self);
       if (!allowed) {
         add_finding(w->ctx, "MSV005", w->module_index, stmt->pos,
                     ms_span_of_text("cannot directly mutate a value whose type defines `invariant()` or `transition(next)` outside its own `fn var T.*` methods"));
@@ -222,27 +257,22 @@ static void check_assign_encapsulation(BodyWalk *w, const MsStmt *stmt) {
     }
     return;
   }
-  /* Walk every prefix of the assignment target (`a.b[i].c`) and check if any prefix is a law-bearing type. */
-  const MsExpr *cur = target;
-  while (cur != NULL) {
-    const MsTy ty = ms_facts_type(w->facts, cur->id);
-    const TypeLaw *law = law_for_ty(w->ctx, ty);
-    if (law != NULL) {
-      const bool allowed = w->in_verify ||
-                           (w->in_mut_method && w->owner_type_def == law->def && expr_is_self_root(w, cur));
-      if (!allowed) {
-        add_finding(w->ctx, "MSV005", w->module_index, stmt->pos,
-                    ms_span_of_text("cannot directly mutate a value whose type defines `invariant()` or `transition(next)` outside its own `fn var T.*` methods"));
-        return;
-      }
-    }
-    if (cur->kind == MS_E_MEMBER) cur = cur->u.member.left;
-    else {
-      MsExpr *left = NULL, *idx = NULL;
-      if (ms_expr_index(cur, &left, &idx)) cur = left;
-      else cur = NULL;
-    }
+  check_place_encapsulation(w, target, stmt->pos, false, false);
+}
+
+static const MsExpr *call_arg_expr_for(const MsExpr *call_expr, MsNode target) {
+  if (call_expr == NULL || call_expr->kind != MS_E_CALL || target == 0) return NULL;
+  const MsExpr *callee = call_expr->u.call.callee;
+  if (callee != NULL && callee->kind == MS_E_APPLY) callee = callee->u.apply.left;
+  if (callee != NULL && callee->kind == MS_E_MEMBER && callee->u.member.left != NULL &&
+      callee->u.member.left->id == target) {
+    return callee->u.member.left;
   }
+  for (uint32_t j = 0; j < call_expr->u.call.args.len; j++) {
+    const MsExpr *v = call_expr->u.call.args.ptr[j].value;
+    if (v != NULL && v->id == target) return v;
+  }
+  return NULL;
 }
 
 static void check_body_stmts(BodyWalk *w, MsStmts body);
@@ -250,6 +280,20 @@ static void check_body_stmts(BodyWalk *w, MsStmts body);
 static void walk_stmt(void *vctx, const MsStmt *stmt) {
   BodyWalk *w = (BodyWalk *)vctx;
   if (stmt->kind == MS_S_ASSIGN) check_assign_encapsulation(w, stmt);
+  else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.is_mutable &&
+           stmt->u.branch.cond != NULL) {
+    const MsExpr *c = stmt->u.branch.cond;
+    if (c->kind == MS_E_PROBE) c = c->u.bin.left;
+    if (c != NULL && c->kind == MS_E_CALL) {
+      const MsExpr *callee = c->u.call.callee;
+      if (callee != NULL && callee->kind == MS_E_APPLY) callee = callee->u.apply.left;
+      if (callee != NULL && callee->kind == MS_E_MEMBER && callee->u.member.left != NULL) {
+        check_place_encapsulation(w, callee->u.member.left, stmt->pos, false, false);
+        return;
+      }
+    }
+    check_place_encapsulation(w, stmt->u.branch.cond, stmt->pos, true, false);
+  }
 }
 
 static bool enter_expr(void *vctx, const MsExpr *expr);
@@ -304,12 +348,35 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
       }
     }
   }
+  /* Check encapsulation of `var` arguments and mutating receivers (`MSV005`). */
+  if (w->ctx->laws.len > 0) {
+    for (uint32_t i = 0; i < call->arg_count; i++) {
+      if (call->args[i].source != MS_ARG_WRITTEN || (call->args[i].flags & MS_PARAM_VAR) == 0) continue;
+      const MsExpr *arg_e = call_arg_expr_for(expr, call->args[i].node.node);
+      if (arg_e == NULL) continue;
+      bool own_mut = false;
+      if (i == 0 && call->callee.kind == MS_REF_METHOD && call->callee.owner != MS_TY_NONE) {
+        const TypeLaw *rlaw = law_for_ty(w->ctx, ms_facts_type(w->facts, arg_e->id));
+        const MsTyRow *orow = ms_ty_row(&w->ctx->program->types, ms_ty_unref(&w->ctx->program->types, call->callee.owner));
+        own_mut = rlaw != NULL && orow->kind == MS_TY_TYPE && orow->def == rlaw->def;
+      }
+      if (own_mut) {
+        check_place_encapsulation(w, arg_e, expr->pos, true, false);
+      } else {
+        const bool generic_call = call->type_arg_count > 0;
+        check_place_encapsulation(w, arg_e, expr->pos, !generic_call, generic_call);
+      }
+    }
+  }
   /* Check invariant constructor encapsulation (`MSV010`). */
   if (call->callee.kind == MS_REF_TYPE && w->ctx->laws.len > 0) {
     const MsTy res_ty = ms_facts_type(w->facts, expr->id);
     const TypeLaw *law = law_for_ty(w->ctx, res_ty);
     if (law != NULL && law->has_invariant) {
-      const bool allowed = w->in_verify || w->owner_type_def == law->def || w->return_type_def == law->def;
+      const bool allowed = w->in_verify ||
+                           (!w->is_generic &&
+                            (w->return_type_def == law->def ||
+                             (w->in_mut_method && w->owner_type_def == law->def && expr == w->self_assign_rhs)));
       if (!allowed) {
         add_finding(w->ctx, "MSV010", w->module_index, expr->pos,
                     ms_span_of_text("type with `invariant()` may only be constructed in `verify` blocks, its own methods, or constructor functions returning it"));
@@ -327,6 +394,7 @@ static bool enter_expr(void *vctx, const MsExpr *expr) {
       .facts = w->facts,
       .in_verify = w->in_verify,
       .in_law = w->in_law,
+      .is_generic = w->is_generic,
   };
   const MsVisitor iv = {.ctx = &inner, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
   for (uint32_t i = 0; i < expr->u.lambda.params.len; i++) {
@@ -344,7 +412,16 @@ static void check_body_stmts(BodyWalk *w, MsStmts body) {
   for (uint32_t i = 0; i < body.len; i++) {
     const MsStmt *s = body.ptr[i];
     if (!w->in_verify && !is_require_stmt(w, s)) w->past_preconditions = true;
+    w->self_assign_rhs = NULL;
     ms_walk_stmt(&v, s);
+  }
+}
+
+static void check_param_defaults(RulesCtx *ctx, uint32_t mod_idx, const MsFacts *facts, MsParams params, bool in_law) {
+  BodyWalk w = {.ctx = ctx, .module_index = mod_idx, .facts = facts, .in_law = in_law, .past_preconditions = true};
+  const MsVisitor v = {.ctx = &w, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
+  for (uint32_t i = 0; i < params.len; i++) {
+    if (params.ptr[i]->def != NULL) ms_walk_expr(&v, params.ptr[i]->def);
   }
 }
 
@@ -369,38 +446,63 @@ bool ms_verify_check_rules(MsCheckProgram *program, MsArena *arena, MsVerifyResu
     const MsModule *tree = mod->tree;
     for (uint32_t i = 0; i < tree->ndecls; i++) {
       const MsDecl *d = tree->decls[i];
-      if (d->kind == MS_D_FN && !d->u.fn.external && d->u.fn.body.len > 0) {
+      if (d->kind == MS_D_TYPE) {
+        check_param_defaults(&ctx, m, &mod->facts, d->u.type.fields, false);
+      } else if (d->kind == MS_D_ENUM) {
+        for (uint32_t c = 0; c < d->u.enumeration.cases.len; c++) {
+          check_param_defaults(&ctx, m, &mod->facts, d->u.enumeration.cases.ptr[c]->fields, false);
+        }
+      } else if (d->kind == MS_D_INTERFACE) {
+        for (uint32_t k = 0; k < d->u.iface.methods.len; k++) {
+          check_param_defaults(&ctx, m, &mod->facts, d->u.iface.methods.ptr[k]->func.params, false);
+        }
+      } else if (d->kind == MS_D_FN && !d->u.fn.external) {
+        check_param_defaults(&ctx, m, &mod->facts, d->u.fn.params, false);
+        if (d->u.fn.body.len == 0) continue;
         MsTy fty = MS_TY_NONE;
+        bool is_gen = d->u.fn.type_params.len > 0;
         for (size_t s = 1; s < program->symbols.len; s++) {
           if (program->symbols.ptr[s].module == m && program->symbols.ptr[s].decl == d) {
             fty = program->symbols.ptr[s].ty;
+            if (program->symbols.ptr[s].var_count != 0) is_gen = true;
             break;
           }
         }
-        BodyWalk w = {.ctx = &ctx, .module_index = m, .facts = &mod->facts, .return_type_def = returned_def(program, fty)};
+        BodyWalk w = {
+            .ctx = &ctx,
+            .module_index = m,
+            .facts = &mod->facts,
+            .is_generic = is_gen,
+            .return_type_def = returned_def(program, fty),
+        };
         check_body_stmts(&w, d->u.fn.body);
       } else if (d->kind == MS_D_IMPL) {
         for (uint32_t k = 0; k < d->u.impl.methods.len; k++) {
           const MsMethod *meth = d->u.impl.methods.ptr[k];
-          if (meth->func.external || meth->func.body.len == 0) continue;
+          if (meth->func.external) continue;
+          const MsSpan nm = ms_names_span(program->names, meth->func.name);
+          const bool is_law = ms_span_is_text(nm, "invariant") || ms_span_is_text(nm, "transition");
+          check_param_defaults(&ctx, m, &mod->facts, meth->func.params, is_law);
+          if (meth->func.body.len == 0) continue;
           MsTy mty = ms_facts_type(&mod->facts, meth->id);
           uint32_t owner_def = 0;
+          bool is_gen = d->u.impl.bounds.len > 0 || meth->func.type_params.len > 0;
           for (size_t mi = 0; mi < program->methods.len; mi++) {
             if (program->methods.ptr[mi].module == m && program->methods.ptr[mi].source == meth) {
               if (mty == MS_TY_NONE) mty = program->methods.ptr[mi].ty;
+              if (program->methods.ptr[mi].variables.len != 0) is_gen = true;
               const MsTyRow *r = ms_ty_row(&program->types, program->methods.ptr[mi].receiver);
               if (r->kind == MS_TY_TYPE) owner_def = r->def;
               break;
             }
           }
-          const MsSpan nm = ms_names_span(program->names, meth->func.name);
-          const bool is_law = ms_span_is_text(nm, "invariant") || ms_span_is_text(nm, "transition");
           BodyWalk w = {
               .ctx = &ctx,
               .module_index = m,
               .facts = &mod->facts,
               .in_law = is_law,
               .in_mut_method = meth->mutating,
+              .is_generic = is_gen,
               .owner_type_def = owner_def,
               .return_type_def = returned_def(program, mty),
           };

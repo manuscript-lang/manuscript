@@ -352,6 +352,6 @@ static inline uint32_t hir_call_param_index(const MsCall *call, HirOperand op, u
 
 void ms_hir_check(MsCheckProgram *program);
 bool hir_moves_instance(MsCheckProgram *program, uint32_t module, MsNode node, const MsFunc *func, const MsTy *vars,
-                        const MsTy *args, uint32_t count, MsPos *at, MsName *who, bool *dup_out);
+                        const MsTy *args, uint32_t count, MsPos *at, MsName *who, uint8_t *reason_out);
 
 #endif

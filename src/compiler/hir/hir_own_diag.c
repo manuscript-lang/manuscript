@@ -956,3 +956,28 @@ void hir_own_prepend_flag_inits(HirFunc *fn, const HirLocal *flags, uint32_t npl
     entry->stmts = init_flags;
   }
 }
+
+void hir_check_fn_param_escape(MsCheckProgram *prog, const HirFunc *fn, HirLocal loc, MsPos pos, const char *how,
+                               const char *tail, bool *reported) {
+  if (loc >= fn->nparams || fn->locals.ptr[loc].ty == MS_TY_NONE ||
+      ms_ty_kind(&prog->types, fn->locals.ptr[loc].ty) != MS_TY_FUNCTION ||
+      (fn->locals.ptr[loc].flags & HIR_LF_MOVE) != 0 || reported[loc]) {
+    return;
+  }
+  reported[loc] = true;
+  hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "function parameter `%N` is %s; mark it `move %N`%s",
+              fn->locals.ptr[loc].name, how, fn->locals.ptr[loc].name, tail);
+}
+
+void hir_report_imm_borrow_at(MsCheckProgram *prog, const HirFunc *fn, HirLocal imm, MsPos pos, bool fallback_anon) {
+  const MsName nm = imm < fn->locals.len ? fn->locals.ptr[imm].name : MS_NAME_EMPTY;
+  if (imm != HIR_NO_LOCAL && nm != MS_NAME_EMPTY) {
+    const bool sh = imm < fn->locals.len && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[imm].ty), MS_BUILTIN_Shared);
+    hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE,
+                sh ? "cannot mutate through shared borrow `%N`; call `%N.edit()` first to modify a copy-on-write borrow"
+                   : "cannot mutate or bind `var` to immutable borrow `%N`; declare `%N` as `var` or pass `var`",
+                nm, nm);
+  } else if (fallback_anon) {
+    hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "cannot bind `var` to an immutable borrow; declare the owner as `var`");
+  }
+}

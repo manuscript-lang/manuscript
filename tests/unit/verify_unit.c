@@ -1093,6 +1093,208 @@ static void test_iface_view_lifting_after_mutation(void) {
   ms_arena_free(&arena);
 }
 
+static void test_round27_verify_encapsulation_and_defaults(void) {
+  /* 4A: var param on field, mutating method on field, if-var alias, and generic swap on transition type. */
+  static const char SRC_VAR_FIELD[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "  items List[Int]\n"
+      "  opt Int?\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0\n"
+      "}\n"
+      "fn clobber(var x &Int) Void {\n"
+      "  x = -1\n"
+      "}\n"
+      "fn bad_var_arg(var p &Pos) Void {\n"
+      "  clobber(p.n)\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  static const char SRC_MUT_FIELD_RECV[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "  items List[Int]\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0 and self.items.length() > 0\n"
+      "}\n"
+      "fn bad_field_mut(var p &Pos) Void {\n"
+      "  p.items.append(1)\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  static const char SRC_IF_VAR_ALIAS[] =
+      "type Pos {\n"
+      "  items List[Int]\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.items.length() > 0\n"
+      "}\n"
+      "fn bad_if_var(var p &Pos) Void {\n"
+      "  if var v = p.items[0]? {\n"
+      "    v = -1\n"
+      "  }\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  static const char SRC_IF_VAR_MAP_GET[] =
+      "type Pos {\n"
+      "  m Map[String, Int]\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return true\n"
+      "}\n"
+      "fn bad_if_var_get(var p &Pos) Void {\n"
+      "  if var v = p.m.get(\"a\") {\n"
+      "    v = -1\n"
+      "  }\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  /* 4B: field default and param default forging invariant type. */
+  static const char SRC_TYPE_DEFAULT[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0\n"
+      "}\n"
+      "type BadWrap {\n"
+      "  p Pos = Pos(n: -1)\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  static const char SRC_PARAM_DEFAULT[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0\n"
+      "}\n"
+      "fn bad_def(p Pos = Pos(n: -1)) Void {\n"
+      "  void p\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  /* 4C: generic constructor, generic mutator, and non-constructor method forging Pos. */
+  static const char SRC_GEN_CTOR[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0\n"
+      "}\n"
+      "fn make_gen[U](u U) Pos {\n"
+      "  void u\n"
+      "  return Pos(n: -1)\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  static const char SRC_GEN_MUT[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0\n"
+      "}\n"
+      "fn var Pos.bad_gen[U](u U) Void {\n"
+      "  void u\n"
+      "  self.n = -1\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  static const char SRC_NON_CTOR_METHOD[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "}\n"
+      "type Box {\n"
+      "  p Pos\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0\n"
+      "}\n"
+      "fn Pos.forge() Box {\n"
+      "  return Box(p: Pos(n: -1))\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+
+  const struct {
+    const char *src;
+    const char *code;
+  } cases[] = {
+      {SRC_VAR_FIELD, "MSV005"},
+      {SRC_MUT_FIELD_RECV, "MSV005"},
+      {SRC_IF_VAR_ALIAS, "MSV005"},
+      {SRC_IF_VAR_MAP_GET, "MSV005"},
+      {SRC_TYPE_DEFAULT, "MSV010"},
+      {SRC_PARAM_DEFAULT, "MSV010"},
+      {SRC_GEN_CTOR, "MSV010"},
+      {SRC_GEN_MUT, "MSV005"},
+      {SRC_NON_CTOR_METHOD, "MSV010"},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(cases[i].src, &arena, &names, &graph, &prog);
+    MsVerifyResult rules = {0};
+    CHECK(!ms_verify_check_rules(&prog, &arena, &rules));
+    CHECK(has_code(&rules, cases[i].code));
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
+  /* 4C positive: mutating method returning Pos is verified as BOTH mutator AND constructor. */
+  static const char SRC_MUT_FACTORY[] =
+      "type Pos {\n"
+      "  n Int\n"
+      "}\n"
+      "fn Pos.invariant() Bool {\n"
+      "  return self.n > 0\n"
+      "}\n"
+      "fn var Pos.bump_and_make() Pos {\n"
+      "  self.n = self.n + 1\n"
+      "  return Pos(n: self.n)\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC_MUT_FACTORY, &arena, &names, &graph, &prog);
+  MsVerifyResult rules = {0};
+  CHECK(ms_verify_check_rules(&prog, &arena, &rules));
+  CHECK(rules.finding_count == 0);
+  MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+  const MsSpan out = ms_strbuild_span(&lean);
+  CHECK(span_contains(out, "theorem invariant_Pos_bump_and_make_"));
+  CHECK(span_contains(out, "theorem constructor_Pos_bump_and_make_"));
+  ms_strbuild_free(&lean);
+  ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
@@ -1105,6 +1307,7 @@ int main(void) {
   test_verify_soundness_hardening();
   test_impure_clone_and_typed_const_view();
   test_iface_view_lifting_after_mutation();
+  test_round27_verify_encapsulation_and_defaults();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;
