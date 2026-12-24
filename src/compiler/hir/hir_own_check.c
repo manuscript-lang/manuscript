@@ -283,8 +283,14 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         } else if (s.rvalue.kind == HRV_REF) {
           if (s.rvalue.a.place < np) {
             const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
+            const MsRef *rr = ms_facts_ref(facts, s.rvalue.ref_id);
+            const bool set_field_res = (rr == NULL || rr->kind == MS_REF_NONE) && s.rvalue.expr != NULL &&
+                                       s.rvalue.expr->kind == MS_E_MEMBER && ms_check_holds_resource(prog, dty);
             const bool is_mut = hir_ref_is_mutating(prog, facts, s.rvalue.expr, fn->places.ptr[s.rvalue.a.place].ty);
-            if ((fn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0 && (s.rvalue.a.mode != HIR_MOVE || is_mut)) {
+            if (set_field_res) {
+              changed |= os_set(&st, dr, OS_BORROWED);
+              changed |= merge_origin(prog, &st, fn, dr, sr, !is_pure_carrier(prog, &st, fn, sr), NULL);
+            } else if ((fn->locals.ptr[sr].flags & HIR_LF_TEMP) == 0 && (s.rvalue.a.mode != HIR_MOVE || is_mut)) {
               changed |= merge_origin(prog, &st, fn, dr, sr, !is_pure_carrier(prog, &st, fn, sr), NULL);
             }
           } else {
@@ -467,7 +473,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
   hir_compute_liveness(&scratch, hir, fn, track_extra, &lv);
   const bool decl_ret_borrow = has_hold_param || has_ref_result;
   const bool ret_allows_borrow = has_ref_result || is_look_or_ref(prog, fn->ret);
-  bool saw_return = false, any_return_borrows = false, fn_returns_fn = fn->is_lambda;
+  bool fn_returns_fn = fn->is_lambda;
   for (size_t bi = 0; !fn_returns_fn && bi < fn->blocks.len; bi++) {
     const HirTerm rt = fn->blocks.ptr[bi].term;
     if (rt.kind == HT_RETURN && rt.value.place < np) {
@@ -629,19 +635,22 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           }
         }
       } else if (s.rvalue.kind == HRV_REF) {
-        if (s.rvalue.expr != NULL && hir_ref_stores_hold_borrow(prog, facts, s.rvalue.expr)) {
-          own_reportf(prog, fn->module, s.pos, "cannot take a function value of a function/method that stores a `hold` borrow; call it directly");
-        }
-        if (s.rvalue.a.place < np) {
-          const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
-          const MsTy sty = fn->places.ptr[s.rvalue.a.place].ty;
-          const bool is_mut = hir_ref_is_mutating(prog, facts, s.rvalue.expr, sty);
-          if (is_mut && ((fn->locals.ptr[sr].flags & HIR_LF_VAR) == 0 || (os_has(&st, sr, OS_BORROWED) && os_has(&st, sr, OS_ORIG_IMM)))) report_imm_borrow(prog, fn, &st, sr, s.pos, false);
-          if (is_mut) (void)bit_set(ensure_bits_row(&scratch, mut_mask, dr, st_nw), sr);
-          if (s.rvalue.ref_id != 0 && ms_facts_use(facts, s.rvalue.ref_id) == MS_USE_MOVE &&
-              (is_mut || (s.rvalue.a.mode != HIR_MOVE && !is_copy_ty(prog, sty)) || os_has(&st, sr, OS_BORROWED) ||
-               (is_look_or_ref(prog, sty) && ms_ty_kind(&prog->types, sty) != MS_TY_CONTRACT))) {
-            own_reportf(prog, fn->module, s.pos, "escaping method value cannot borrow `%N`; move `%N` at its last use or wrap in a closure", local_display_name(fn, sr), local_display_name(fn, sr));
+        const MsRef *rr = ms_facts_ref(facts, s.rvalue.ref_id);
+        if (rr != NULL && rr->kind != MS_REF_NONE) {
+          if (s.rvalue.expr != NULL && hir_ref_stores_hold_borrow(prog, facts, s.rvalue.expr)) {
+            own_reportf(prog, fn->module, s.pos, "cannot take a function value of a function/method that stores a `hold` borrow; call it directly");
+          }
+          if (s.rvalue.a.place < np) {
+            const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
+            const MsTy sty = fn->places.ptr[s.rvalue.a.place].ty;
+            const bool is_mut = hir_ref_is_mutating(prog, facts, s.rvalue.expr, sty);
+            if (is_mut && ((fn->locals.ptr[sr].flags & HIR_LF_VAR) == 0 || (os_has(&st, sr, OS_BORROWED) && os_has(&st, sr, OS_ORIG_IMM)))) report_imm_borrow(prog, fn, &st, sr, s.pos, false);
+            if (is_mut) (void)bit_set(ensure_bits_row(&scratch, mut_mask, dr, st_nw), sr);
+            if (s.rvalue.ref_id != 0 && ms_facts_use(facts, s.rvalue.ref_id) == MS_USE_MOVE &&
+                (is_mut || (s.rvalue.a.mode != HIR_MOVE && !is_copy_ty(prog, sty)) || os_has(&st, sr, OS_BORROWED) ||
+                 (is_look_or_ref(prog, sty) && ms_ty_kind(&prog->types, sty) != MS_TY_CONTRACT))) {
+              own_reportf(prog, fn->module, s.pos, "escaping method value cannot borrow `%N`; move `%N` at its last use or wrap in a closure", local_display_name(fn, sr), local_display_name(fn, sr));
+            }
           }
         }
       } else if (s.rvalue.kind == HRV_ITER_INIT && s.rvalue.a.mode == HIR_MOVE && s.rvalue.a.place < np) {
@@ -805,11 +814,9 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         }
         continue;
       }
-      saw_return = true;
       const HirPlace rp = fn->places.ptr[t.value.place];
       const HirLocal rr = rp.root;
       const MsTy rty = rp.ty, uret = ms_ty_unref(&prog->types, fn->ret), urty = ms_ty_unref(&prog->types, rty);
-      if (os_has(&st, rr, OS_CARRIES)) any_return_borrows = true;
       const bool ret_ok = ret_allows_borrow || is_look_or_ref(prog, rty);
       bool ret_tyvar = ms_ty_kind(&prog->types, urty) == MS_TY_VARIABLE;
       if (ret_tyvar) {
@@ -839,7 +846,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             for (uint32_t p = 0; p < fn->nparams && p < 60; p++) has_var_hold |= ((hold_mask >> p) & 1u) != 0 && (fn->locals.ptr[p].flags & HIR_LF_VAR) != 0;
             if (has_var_hold) own_reportf(prog, fn->module, t.pos, "cannot return an immutable borrow through a `var hold` `&` result; remove `var` from `hold` or return a mutable borrow");
           } else if (has_ref_result && !ret_wrapped && !os_has(&st, rr, OS_CARRIES) && !os_has(&st, rr, OS_BORROWED) &&
-                     !ms_ty_ref_is_itself(&prog->types, uret) && !ms_ty_ref_is_itself(&prog->types, rty) &&
+                     !os_has(&st, rr, OS_CONST_LIT) && !ms_ty_ref_is_itself(&prog->types, uret) &&
+                     !ms_ty_ref_is_itself(&prog->types, rty) &&
                      !ms_ty_is(&prog->types, uret, MS_BUILTIN_Result) && !ms_ty_is(&prog->types, uret, MS_BUILTIN_Nullable) &&
                      !ms_check_look_record(prog, rty) && ms_ty_kind(&prog->types, rty) != MS_TY_CONTRACT &&
                      !ms_ty_is(&prog->types, urty, MS_BUILTIN_Result) && !ms_ty_is(&prog->types, urty, MS_BUILTIN_Nullable) &&
@@ -851,10 +859,6 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
       }
       check_fn_param_escape(prog, fn, rr, t.pos, "returned here", " in the signature", reported_fn_param);
     }
-  }
-  if (!fn->is_lambda && decl_ret_borrow && saw_return && !any_return_borrows && !is_copy_ty(prog, fn->ret)) {
-    const MsPos fpos = fn->locals.len > 0 ? fn->locals.ptr[0].pos : (MsPos){0};
-    own_reportf(prog, fn->module, fpos, "function declares a borrowed return (`hold`/`&`) but returns an owned value; remove `hold`/`&`");
   }
   hir_check_active_borrow_freezes(&scratch, prog, hir, fn, &st, &lv, carriers, ncarriers);
   hir_check_res_closure_dups(prog, hir, fn);

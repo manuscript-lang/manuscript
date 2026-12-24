@@ -204,7 +204,13 @@ uint8_t hir_call_arg_mode(const MsCheckProgram *prog, const MsFacts *facts, cons
   const bool fn_ty = cty != MS_TY_NONE && ms_ty_kind(&prog->types, cty) == MS_TY_FUNCTION;
   const MsDecl *ctor_decl = NULL;
   if (call->constructor && fn_ty) {
-    const MsDef *def = ms_check_def_of(prog, ms_ty_result(&prog->types, cty));
+    const MsTy res_ty = ms_ty_result(&prog->types, cty);
+    if ((ms_ty_is(&prog->types, res_ty, MS_BUILTIN_Bytes) && call->arg_count == 0) ||
+        (ms_ty_is(&prog->types, res_ty, MS_BUILTIN_Set) && ms_ty_param_count(&prog->types, cty) == 1 &&
+         ms_ty_is(&prog->types, ms_ty_params(&prog->types, cty)[0].ty, MS_BUILTIN_List))) {
+      return HIR_BORROW;
+    }
+    const MsDef *def = ms_check_def_of(prog, res_ty);
     if (def != NULL && def->symbol < prog->symbols.len) ctor_decl = prog->symbols.ptr[def->symbol].decl;
   }
   for (uint32_t i = 0; i < call->arg_count; i++) {
@@ -967,8 +973,7 @@ bool hir_stmt_may_unwind(const HirFunc *fn, const HirStmt *s) {
   if (s->kind != HS_ASSIGN) return false;
   switch ((HirRvalueKind)s->rvalue.kind) {
   case HRV_BINARY: case HRV_UNARY: case HRV_MAKE_TEXT: case HRV_CONVERT: case HRV_MAKE_LIST: case HRV_MAKE_CLOSURE:
-  case HRV_MAKE_MAP: case HRV_REF: case HRV_PROBE: case HRV_ITER_INIT: case HRV_ITER_NEXT: return true;
-  case HRV_USE: if (s->rvalue.a.mode != HIR_MOVE) return true; break;
+  case HRV_MAKE_MAP: case HRV_REF: case HRV_PROBE: case HRV_ITER_INIT: case HRV_ITER_NEXT: case HRV_USE: return true;
   default: break;
   }
   if (hir_place_has_proj(fn, s->dst) || hir_place_has_proj(fn, s->rvalue.a.place) ||

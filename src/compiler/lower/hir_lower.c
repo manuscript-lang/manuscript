@@ -759,7 +759,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         const MirInstList *cur_il = &b.func.blocks.ptr[b.cur].insts;
         const MirInst *last_inst = cur_il->len > 0 && cur_il->ptr[cur_il->len - 1].res == val ? &cur_il->ptr[cur_il->len - 1] : NULL;
         const MirOp last_op = last_inst != NULL ? (MirOp)last_inst->op : MOP_Const;
-        const bool is_const_view = rv.kind == HRV_REF && last_inst != NULL && mir_lit_view(last_inst);
+        const bool is_const_view = rv.kind == HRV_REF && last_inst != NULL &&
+                                   (mir_lit_view(last_inst) || last_op == MOP_TypeGet);
         const bool is_fresh_box = last_op == MOP_Clone ||
                                   (last_op == MOP_IfaceNew && !mir_iface_is_is(last_inst) && !mir_iface_is_view(last_inst));
         hl_store_place(&hl, s.dst, val);
@@ -773,6 +774,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         }
         if (is_const_view && s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0) {
           borrowed_local[hfn->places.ptr[s.dst].root] = 1;
+          hl_clear_res_live(&hl, hfn->places.ptr[s.dst].root);
         } else if (borrow_prop && !is_fresh_box) {
           const HirLocal droot = hfn->places.ptr[s.dst].root;
           borrowed_local[droot] = 1;

@@ -754,7 +754,8 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
     for (uint32_t d = 0; mod->tree != NULL && !mod->missing && d < mod->tree->ndecls; d++) {
       const MsDecl *decl = mod->tree->decls[d];
       if (decl->kind == MS_D_FN && !decl->u.fn.external && !decl->u.fn.deferred) {
-        const MsTy fty = ms_facts_type(&mod->facts, decl->id);
+        const MsSymbolId sid = ms_check_decl_symbol((MsCheckProgram *)(uintptr_t)program, m, decl->id);
+        const MsTy fty = sid != 0 && sid < program->symbols.len ? program->symbols.ptr[sid].ty : ms_facts_type(&mod->facts, decl->id);
         const MsTy ret = ms_ty_kind(&program->types, fty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, fty) : MS_TY_NONE;
         (void)hir_build_top_func(hir, program, m, decl->id, decl->u.fn.name, decl->u.fn.params, ret, decl->u.fn.body, 0, MS_TY_NONE, 0, decl->pos);
       } else if (decl->kind == MS_D_IMPL || decl->kind == MS_D_INTERFACE) {
@@ -763,7 +764,8 @@ HirProgram *ms_hir_build_program(const MsCheckProgram *program) {
         for (uint32_t i = 0; i < n; i++) {
           const MsMethod *meth = methods[i];
           if (meth->func.external || meth->func.bodiless || meth->func.deferred) continue;
-          const MsTy mty = ms_facts_type(&mod->facts, meth->id);
+          const MsMethodEntry *me = ms_check_method_at(program, m, meth->id);
+          const MsTy mty = me != NULL ? me->ty : ms_facts_type(&mod->facts, meth->id);
           const MsTy ret = ms_ty_kind(&program->types, mty) == MS_TY_FUNCTION ? ms_ty_result(&program->types, mty) : MS_TY_NONE;
           const uint8_t mk = meth->consuming ? 3 : (meth->mutating ? 2 : 1);
           (void)hir_build_top_func(hir, program, m, meth->id, meth->func.name, meth->func.params, ret, meth->func.body, mk, MS_TY_NONE, 0, meth->pos);
