@@ -23,12 +23,22 @@ static void boxing_in_name_order(MirBoxing *boxing, bool options) {
 }
 
 static void mir_boxing_init(MirBoxing *boxing, const MirModule *module) {
-  *boxing = (MirBoxing){.module = module, .arena = ms_arena_new()};
+  *boxing = (MirBoxing){.module = module};
+}
+static void mir_boxing_free(MirBoxing *boxing) {
+  if (boxing->ready) ms_arena_free(&boxing->arena);
+  *boxing = (MirBoxing){0};
+}
+
+static void mir_boxing_ensure(MirBoxing *boxing) {
+  if (boxing->ready) return;
+  boxing->ready = true;
+  boxing->arena = ms_arena_new();
+  const MirModule *module = boxing->module;
   boxing->alts = MS_ARENA_NEW_ARRAY(&boxing->arena, uint8_t, module->alts.len + 1);
   boxing->visit = MS_ARENA_NEW_ARRAY(&boxing->arena, uint32_t, module->types.kinds.len + 1);
   if (module->alts.len != 0) { boxing_in_name_order(boxing, false); boxing_in_name_order(boxing, true); }
 }
-static void mir_boxing_free(MirBoxing *boxing) { ms_arena_free(&boxing->arena); *boxing = (MirBoxing){0}; }
 
 static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, uint32_t gen);
 
@@ -62,6 +72,7 @@ static bool reaches_by_value(MirBoxing *boxing, MirTy from, MirTy target, uint32
 
 static bool mir_boxing_alt(MirBoxing *boxing, uint32_t alt) {
   if (alt >= boxing->module->alts.len) return false;
+  if (!boxing->ready) mir_boxing_ensure(boxing);
   if (boxing->alts[alt] != 0) return boxing->alts[alt] == 2;
   boxing->alts[alt] = 1;
   const MirTyData key = mir_ty_alt_key(boxing->module, alt); MirTy type = 0; bool boxed = false;

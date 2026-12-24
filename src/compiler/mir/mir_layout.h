@@ -13,7 +13,7 @@
 #define MIR_IFACE_DATA_LEAF 0
 #define MIR_IFACE_TABLE_LEAF 1
 
-typedef struct MirBoxing { const MirModule *module; MsArena arena; uint8_t *alts; uint32_t *visit; uint32_t gen, depth; bool failed; } MirBoxing;
+typedef struct MirBoxing { const MirModule *module; MsArena arena; uint8_t *alts; uint32_t *visit; uint32_t gen, depth; bool ready, failed; } MirBoxing;
 bool mir_ty_opt_boxed(const MirModule *module, MirTy inner);
 
 typedef uint8_t MirLeaf;
