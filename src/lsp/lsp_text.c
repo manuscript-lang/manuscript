@@ -173,6 +173,7 @@ bool lsp_literal_closed(MsSpan source, const LspEditorToken *token) {
     return length >= 7 && source.ptr[token->end - 1] == '"' && source.ptr[token->end - 2] == '"' && source.ptr[token->end - 3] == '"';
   }
   if (length < open + 1 || source.ptr[token->end - 1] != '"') return false;
+  if (source.ptr[token->start] == 'r') return true;
   size_t slashes = 0;
   while (token->end - 2 - slashes > token->start + open - 1 && source.ptr[token->end - 2 - slashes] == '\\') slashes++;
   return slashes % 2 == 0;

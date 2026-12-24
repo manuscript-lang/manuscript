@@ -4,11 +4,13 @@
 // tables, optional and alternative layouts, map views and primitive slots.
 
 import (
-	CChar, ConstPtr, Ptr, const_pointer_to, list_ptr from "@std/c.ms",
+	CChar, ConstPtr, Ptr, const_pointer_to, list_ptr, pointer_to from "@std/c.ms",
 
 	memcpy, memset, ms_alloc_zeroed from "@std/internal/abi/c.ms",
+	msstd_bigint_parse_dec, msstd_decimal_parse_slot,
 	msstd_sh_set_str from "@std/internal/abi/data.ms",
 	msrt_shared_free_shell from "@std/internal/abi/runtime.ms",
+	cidr_parse, ip_normalize, ip_pack_u64, ip_parse from "@std/internal/net/ip.ms",
 	ptr_byte_add from "@std/internal/runtime/mem.ms",
 )
 
@@ -34,6 +36,8 @@ export SH_BIGINT := 13
 export SH_DECIMAL := 14
 SH_OBJECT := 17
 export SH_SHARED := 19
+export SH_IP := 20
+export SH_CIDR := 21
 export SH_FLAG_BOXED := 1
 export SH_FLAG_NULLABLE := 2
 SH_FLAG_BYTE_TAG := 2
@@ -42,6 +46,7 @@ export SH_FLAG_JSON_FORM := 8
 export SH_FLAG_JSON_TREE := 16
 SH_FLAG_STR_NICHE := 16
 export SH_FLAG_HEAP_PAYLOAD := 32
+export SH_FLAG_NAME_ONLY := 64
 export SH_MEMBER_DEFAULT := 1
 SH_STR_NONE_TAG UInt64 := 9223372036854775808
 
@@ -502,4 +507,84 @@ export fn sh_load(shapes ConstPtr[Void], idx UInt) Shape {
 		name: sh_u32(sp, 8), first: sh_u32(sp, 12), count: sh_u32(sp, 16),
 		elem: sh_u32(sp, 20), value: sh_u32(sp, 24), extra: sh_u32_raw(sp, 28)
 	)
+}
+
+fn jr_decode_ip(
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	members ConstPtr[Void],
+	sp &Shape,
+	text &String,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	slot Ptr[Void]
+) Bool {
+	if sp.count != 3 { return false }
+
+	parsed := ip_parse(text.view_bytes())
+	if parsed == null { return false }
+
+	norm := ip_normalize(parsed)
+	words := ip_pack_u64(norm.bytes)
+	m0 := sh_u32(sh_at(members, sp.first * 32).as_const(), 8)
+	m1 := sh_u32(sh_at(members, (sp.first + 1) * 32).as_const(), 8)
+	m2 := sh_u32(sh_at(members, (sp.first + 2) * 32).as_const(), 8)
+	jr_write_u8(sh_at(slot.as_const(), m0), if norm.v6 { 1 } else { 0 })
+	jr_write_u64(sh_at(slot.as_const(), m1), words.hi)
+	jr_write_u64(sh_at(slot.as_const(), m2), words.lo)
+	return true
+}
+
+fn jr_decode_cidr(
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	members ConstPtr[Void],
+	sp &Shape,
+	text &String,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	slot Ptr[Void]
+) Bool {
+	if sp.count != 4 { return false }
+
+	parsed := cidr_parse(text.view_bytes())
+	if parsed == null { return false }
+
+	words := ip_pack_u64(parsed.addr.bytes)
+	m0 := sh_u32(sh_at(members, sp.first * 32).as_const(), 8)
+	m1 := sh_u32(sh_at(members, (sp.first + 1) * 32).as_const(), 8)
+	m2 := sh_u32(sh_at(members, (sp.first + 2) * 32).as_const(), 8)
+	m3 := sh_u32(sh_at(members, (sp.first + 3) * 32).as_const(), 8)
+	jr_write_u8(sh_at(slot.as_const(), m0), if parsed.addr.v6 { 1 } else { 0 })
+	jr_write_u8(sh_at(slot.as_const(), m1), parsed.bits.to_uint8_wrapping())
+	jr_write_u64(sh_at(slot.as_const(), m2), words.hi)
+	jr_write_u64(sh_at(slot.as_const(), m3), words.lo)
+	return true
+}
+
+export fn jr_decode_net(
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	members ConstPtr[Void],
+	sp &Shape,
+	text &String,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	slot Ptr[Void]
+) Bool {
+	if sp.kind == SH_IP { return jr_decode_ip(members, sp, text, slot) }
+	return jr_decode_cidr(members, sp, text, slot)
+}
+
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn jr_decode_num(kind Int, text &String, slot Ptr[Void]) Bool {
+	if kind == SH_DECIMAL { return msstd_decimal_parse_slot(text, slot) }
+
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	var big Ptr[Void]? = null
+
+	if msstd_bigint_parse_dec(text, pointer_to(big)) == 0 {
+		b := big
+
+		if b != null {
+			jr_write_ptr(slot, b)
+			return true
+		}
+	}
+
+	return false
 }

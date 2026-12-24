@@ -315,6 +315,38 @@ static void test_json_string_invalid_utf8(void) {
   ms_strbuild_free(&out);
 }
 
+static void test_lint_terse_soundness(void) {
+  MsArena arena = ms_arena_new();
+  /* MSL127: parenthesized RHS must retain balanced parens in compound assignment autofix. */
+  const char *src127a = "fn f(var m &Map[String, Int], k &String, a, b Int) Void {\n"
+                        "\tm[k.clone()] = m[k] - (a + b)\n"
+                        "}\n";
+  MsStrBuild fixed127a = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "findings_unit_127a.ms", src127a, "MSL127", &fixed127a));
+  CHECK(has_substr(ms_strbuild_span(&fixed127a), "m[k] -= (a + b)"));
+  CHECK(checks_cleanly(&arena, "findings_unit_127a_fixed.ms", ms_strbuild_span(&fixed127a)));
+  ms_strbuild_free(&fixed127a);
+
+  const char *src127b = "fn f(var m &Map[String, Int], k &String, a, b Int) Void {\n"
+                        "\tm[k.clone()] = (m[k] - (a + b))\n"
+                        "}\n";
+  MsStrBuild fixed127b = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "findings_unit_127b.ms", src127b, "MSL127", &fixed127b));
+  CHECK(has_substr(ms_strbuild_span(&fixed127b), "m[k] -= (a + b)"));
+  CHECK(checks_cleanly(&arena, "findings_unit_127b_fixed.ms", ms_strbuild_span(&fixed127b)));
+  ms_strbuild_free(&fixed127b);
+
+  /* MSL121: var-receiver method mutation later in block must suppress rewriting var to immutable :=. */
+  const char *src121 = "fn f(flag Bool) String {\n"
+                       "\tvar s = \"a\"\n"
+                       "\tif flag { s = \"b\" }\n"
+                       "\ts.reserve(100)\n"
+                       "\treturn s\n"
+                       "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_121.ms", src121, "MSL121"));
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -326,5 +358,6 @@ int main(void) {
   test_lint_idiom_soundness();
   test_decl_header_quoted_defaults();
   test_json_string_invalid_utf8();
+  test_lint_terse_soundness();
   return failures == 0 ? 0 : 1;
 }

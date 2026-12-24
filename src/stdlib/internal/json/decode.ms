@@ -628,30 +628,33 @@ fn decode_aggregate(
 	return true
 }
 
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn decode_decimal(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
-	text := number_text(val)
-	if text == null { return expected_kind(dc, "number", val) }
-	if data_abi.msstd_decimal_parse_slot(text, slot) { return true }
-
-	return misfit(dc, sp, val)
-}
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn decode_bigint(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
-	text := number_text(val)
-	if text == null { return expected_kind(dc, "number", val) }
-
+fn decode_special(
+	var dc &Dec,
+	sp &Shape,
+	val &JsonValue,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
-	var big Ptr[Void]? = null
+	slot Ptr[Void],
+	depth Int
+) Bool {
+	if sp.kind == jshape.SH_IP or sp.kind == jshape.SH_CIDR {
+		text := val.as_string()
+		if text == null { return expected_kind(dc, "string", val) }
 
-	if data_abi.msstd_bigint_parse_dec(text, pointer_to(big)) == 0 {
-		b := big
+		return jshape.jr_decode_net(dc.members, sp, text, slot) or misfit(dc, sp, val)
+	}
 
-		if b != null {
-			jshape.jr_write_ptr(slot, b)
-			return true
-		}
+	if sp.kind == jshape.SH_DECIMAL or sp.kind == jshape.SH_BIGINT {
+		text := number_text(val)
+		if text == null { return expected_kind(dc, "number", val) }
+
+		return jshape.jr_decode_num(sp.kind, text, slot) or misfit(dc, sp, val)
+	}
+
+	if sp.kind == jshape.SH_SHARED {
+		cell := data_abi.msstd_jr_shared_alloc(dc.table, sp.elem)
+		return jshape.jr_shared_finish(
+			slot, cell, decode_with(dc, sp.elem, val, cell, depth)
+		)
 	}
 
 	return misfit(dc, sp, val)
@@ -669,6 +672,12 @@ fn decode_with(var dc &Dec, idx UInt, val &JsonValue, slot Ptr[Void], depth Int)
 		return true
 	}
 
+	if sp.kind == jshape.SH_IP or sp.kind == jshape.SH_CIDR {
+		return decode_special(dc, sp, val, slot, depth)
+	}
+	if (sp.flags & (jshape.SH_FLAG_JSON_FORM | jshape.SH_FLAG_NAME_ONLY)) != 0 {
+		return misfit(dc, sp, val)
+	}
 	if sp.kind <= jshape.SH_BYTES { return decode_scalar(dc, sp, val, slot) }
 	if sp.kind <= jshape.SH_SET { return decode_container(dc, sp, val, slot, depth) }
 	if sp.kind == jshape.SH_OPTIONAL {
@@ -677,17 +686,8 @@ fn decode_with(var dc &Dec, idx UInt, val &JsonValue, slot Ptr[Void], depth Int)
 	if sp.kind <= jshape.SH_ALTERNATIVE {
 		return decode_aggregate(dc, sp, val, slot, depth)
 	}
-	if sp.kind == jshape.SH_DECIMAL { return decode_decimal(dc, sp, val, slot) }
-	if sp.kind == jshape.SH_BIGINT { return decode_bigint(dc, sp, val, slot) }
 
-	if sp.kind == jshape.SH_SHARED {
-		cell := data_abi.msstd_jr_shared_alloc(dc.table, sp.elem)
-		return jshape.jr_shared_finish(
-			slot, cell, decode_with(dc, sp.elem, val, cell, depth)
-		)
-	}
-
-	return misfit(dc, sp, val)
+	return decode_special(dc, sp, val, slot, depth)
 }
 
 type LimitsResult {

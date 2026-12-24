@@ -500,6 +500,9 @@ fn stream_value(var st &StreamState, idx UInt, slot Ptr[Void], depth Int) Bool {
 
 	sp := s_shape(st, idx)
 	if jshape.sh_is_json_tree(sp.kind, sp.flags) { return false }
+	if (sp.flags & (jshape.SH_FLAG_JSON_FORM | jshape.SH_FLAG_NAME_ONLY)) != 0 {
+		return false
+	}
 	if sp.kind <= jshape.SH_STRING { return stream_scalar(st, sp, slot) }
 	if sp.kind == jshape.SH_LIST { return stream_list(st, sp, slot, depth) }
 	if sp.kind == jshape.SH_RECORD { return stream_boxed_record(st, sp, slot, depth) }

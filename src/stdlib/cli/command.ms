@@ -495,6 +495,12 @@ type Walk {
 // true. `at` is where the `=` is in `body`, if there is one.
 fn var Walk.apply_bool(flag &Flag, negated Bool, body &String, at UInt?) Void! {
 	if negated {
+		if at != null {
+			return error(Error(
+				f"cli: flag --no-{flag.name} does not take a value", kind: "EINVAL"
+			))
+		}
+
 		self.values[flag.name.clone()] = ["false"]
 		return ok()
 	}

@@ -1,0 +1,8 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"$ROOT_URI","capabilities":{}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT_URI/main.ms","languageId":"manuscript","version":1,"text":"type Config {\n\turl String = \"https://example.com\" // endpoint\n\tport Int = 80\n}\n\nfn main() Void {\n\t_ := Config(r\"C:\\dir\\\", 80)\n}\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"$ROOT_URI/main.ms"},"position":{"line":6,"character":13}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"$ROOT_URI/main.ms"},"position":{"line":6,"character":25}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT_URI/raw.ms","languageId":"manuscript","version":1,"text":"type Config {\n\turl String = \"https://example.com\" // endpoint\n\tport Int = 80\n}\n\nfn main() Void {\n\t_ := Config(r\"C:\\dir\\\", \n}\n"}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"$ROOT_URI/raw.ms"},"position":{"line":6,"character":25}}}
+{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

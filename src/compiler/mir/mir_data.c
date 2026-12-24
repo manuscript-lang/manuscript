@@ -222,7 +222,8 @@ static uint32_t embed_record(ShapeBuild *b, uint32_t si, const uint32_t *abs, si
 static void record_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape *s) {
   MirLayouts *layouts = b->layouts; const MirTypeDef *def = &b->module->type_defs.ptr[data->id];
   const bool is_map = def->map_key1 != 0 && def->map_val1 != 0, is_set = def->map_key1 != 0 && def->map_val1 == 0;
-  s->kind = def->decimal ? MS_SHAPE_DECIMAL : def->bytes ? MS_SHAPE_BYTES : def->seq_elem1 != 0 ? MS_SHAPE_LIST
+  s->kind = def->decimal ? MS_SHAPE_DECIMAL : def->bytes ? MS_SHAPE_BYTES : def->ip ? MS_SHAPE_IP
+          : def->cidr ? MS_SHAPE_CIDR : def->seq_elem1 != 0 ? MS_SHAPE_LIST
           : is_map ? MS_SHAPE_MAP : is_set ? MS_SHAPE_SET : def->shared_elem1 != 0 ? MS_SHAPE_SHARED : MS_SHAPE_RECORD;
   s->flags |= ((def->opaque && !def->bytes && def->seq_elem1 == 0 && def->map_key1 == 0 && def->shared_elem1 == 0) ? MS_SHAPE_NAME_ONLY : 0) |
               (def->text_fn1 != 0 ? MS_SHAPE_TEXT_FORM : 0) | (def->json_fn1 != 0 ? MS_SHAPE_JSON_FORM : 0);
@@ -292,7 +293,7 @@ static uint32_t embed_alternative(ShapeBuild *b, uint32_t si, const uint32_t *ab
 
 static uint32_t embed_shape(ShapeBuild *b, uint32_t si, const uint32_t *abs, size_t n) {
   const MsShape s = b->shapes.ptr[si]; if (n == 0 || si == MS_SHAPE_NONE || (s.flags & MS_SHAPE_BOXED) != 0) return si;
-  return s.kind == MS_SHAPE_OPTIONAL ? embed_optional(b, si, abs, n) : s.kind == MS_SHAPE_RECORD ? embed_record(b, si, abs, n) : s.kind == MS_SHAPE_ALTERNATIVE ? embed_alternative(b, si, abs, n) : si;
+  return s.kind == MS_SHAPE_OPTIONAL ? embed_optional(b, si, abs, n) : (s.kind == MS_SHAPE_RECORD || s.kind == MS_SHAPE_IP || s.kind == MS_SHAPE_CIDR) ? embed_record(b, si, abs, n) : s.kind == MS_SHAPE_ALTERNATIVE ? embed_alternative(b, si, abs, n) : si;
 }
 
 static void alternative_shape(ShapeBuild *b, MirTy ty, const MirTyData *data, MsShape *s) {
