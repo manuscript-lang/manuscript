@@ -169,8 +169,22 @@ static void append_padded(MsStrBuild *builder, bool neg, const uint8_t *digits, 
   ms_strbuild_append(builder, ms_span_of(digits, len));
 }
 
+static void append_u64_dec(MsStrBuild *builder, uint64_t value) {
+  uint8_t digits[24];
+  size_t pos = sizeof digits;
+  do {
+    digits[--pos] = (uint8_t)('0' + (value % 10));
+    value /= 10;
+  } while (value != 0);
+  ms_strbuild_append(builder, ms_span_of(digits + pos, sizeof digits - pos));
+}
+
 static void append_u64_fmt(MsStrBuild *builder, uint64_t value, unsigned base, bool upper, bool neg, size_t width,
                            bool zero) {
+  if (base == 10 && width == 0 && !neg) {
+    append_u64_dec(builder, value);
+    return;
+  }
   static const uint8_t LOWER[] = "0123456789abcdef";
   static const uint8_t UPPER[] = "0123456789ABCDEF";
   const uint8_t *alphabet = upper ? UPPER : LOWER;
@@ -278,10 +292,35 @@ void ms_strbuild_vprintf(MsStrBuild *builder, const char *format, va_list args) 
       continue;
     }
     format++;
-    if (*format == '%') {
-      ms_strbuild_append_byte(builder, '%');
-      format++;
-      continue;
+    switch (*format) {
+      case '%':
+        ms_strbuild_append_byte(builder, '%');
+        format++;
+        continue;
+      case 's':
+        ms_strbuild_append_text(builder, va_arg(copy, const char *));
+        format++;
+        continue;
+      case 'u':
+        append_u64_dec(builder, (uint64_t)va_arg(copy, unsigned));
+        format++;
+        continue;
+      case 'd': {
+        const int64_t v = (int64_t)va_arg(copy, int);
+        if (v < 0) {
+          ms_strbuild_append_byte(builder, '-');
+          append_u64_dec(builder, (uint64_t)(-(v + 1)) + 1u);
+        } else {
+          append_u64_dec(builder, (uint64_t)v);
+        }
+        format++;
+        continue;
+      }
+      case 'c':
+        ms_strbuild_append_byte(builder, (uint8_t)va_arg(copy, int));
+        format++;
+        continue;
+      default: break;
     }
     format += append_verb(builder, format, &copy);
   }
