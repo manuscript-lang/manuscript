@@ -581,7 +581,8 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
   bool proj_borrowed = false;
   for (uint32_t k = 0; k < p.proj_len && !proj_borrowed; k++) {
     const HirProjKind pk = hl->hfn->projs.ptr[p.proj_at + k].kind;
-    proj_borrowed = pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF || pk == HP_SET_FIELD;
+    proj_borrowed = pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF ||
+                    (pk == HP_SET_FIELD && !(op.mode == HIR_MOVE && (rfl & HIR_LF_VAR) != 0));
   }
   const bool is_borrowed = proj_borrowed || (hl->borrowed_local != NULL && hl->borrowed_local[p.root] != 0 &&
                                              !(p.proj_len > 0 && op.mode == HIR_MOVE && (rfl & HIR_LF_VAR) != 0));
@@ -654,15 +655,21 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
   return v;
 }
 
-HirPlaceId hl_place_ret_src(const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid, bool *is_null_out) {
+HirPlaceId hl_place_ret_src(const MsFacts *facts, const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid,
+                            bool *is_null_out) {
   if (is_null_out != NULL) *is_null_out = false;
   for (int hop = 0; hop < 4 && pid < hfn->places.len && hfn->places.ptr[pid].proj_len == 0; hop++) {
     bool found = false;
     for (size_t si = bb->stmts.len; si > 0; si--) {
       const HirStmt s = bb->stmts.ptr[si - 1];
       if (s.kind != HS_ASSIGN || s.dst != pid) continue;
-      if (s.rvalue.kind == HRV_CONST_VOID || s.rvalue.kind == HRV_REF) {
+      if (s.rvalue.kind == HRV_CONST_VOID) {
         if (is_null_out != NULL) *is_null_out = true;
+        return pid;
+      }
+      if (s.rvalue.kind == HRV_REF) {
+        const MsRef *rr = facts != NULL ? ms_facts_ref(facts, s.rvalue.ref_id) : NULL;
+        if (is_null_out != NULL && rr != NULL && rr->kind == MS_REF_CASE) *is_null_out = true;
         return pid;
       }
       if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < hfn->places.len) {

@@ -160,7 +160,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
 
   for (uint32_t i = 0; i < nl; i++) {
     const HirLocalInfo l = fn->locals.ptr[i];
-    if (i < fn->nparams && (l.flags & HIR_LF_MOVE) == 0 && !hir_is_copy_ty(prog, l.ty)) {
+    if (i < fn->nparams && (l.flags & HIR_LF_MOVE) == 0 && (!hir_is_copy_ty(prog, l.ty) || (l.flags & HIR_LF_HOLD) != 0)) {
       st.f[i] |= OS_BORROWED | OS_CARRIES | OS_FULL_BORROW;
       if (i < 60) st.orig_params[i] |= UINT64_C(1) << i;
       if ((l.flags & HIR_LF_VAR) == 0) set_imm(&st, i, i);
@@ -175,8 +175,11 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
     }
   }
 
-  bool has_hold_param = false, has_ref_result = false, ret_wrapped = false;
-  const uint64_t hold_mask = hir_declared_hold_mask(prog, fn, &has_hold_param, &has_ref_result, &ret_wrapped);
+  bool has_hold_param = false, has_ref_result = false, ret_wrapped = false, fn_ret_place = false;
+  const uint64_t hold_mask = hir_declared_hold_mask(prog, fn, &has_hold_param, &has_ref_result, &ret_wrapped, &fn_ret_place);
+  bool has_var_hold = false;
+  for (uint32_t p = 0; hold_mask != 0 && p < fn->nparams && p < 60; p++)
+    has_var_hold |= ((hold_mask >> p) & 1u) != 0 && (fn->locals.ptr[p].flags & HIR_LF_VAR) != 0;
   for (bool changed = true; changed;) {
     changed = false;
     for (size_t bi = 0; bi < fn->blocks.len; bi++) {
@@ -254,9 +257,10 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             ret_null_or_err[dr] = 1;
             changed = true;
           }
-          const bool ref_conv = s.rvalue.kind == HRV_CONVERT &&
-                                (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_REF) != NULL ||
-                                 (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL && s.rvalue.a.mode != HIR_MOVE));
+          const bool ref_conv = (s.rvalue.kind == HRV_PROBE && (df & HIR_LF_BY_REF) != 0) ||
+                                (s.rvalue.kind == HRV_CONVERT &&
+                                 (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_REF) != NULL ||
+                                  (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL && s.rvalue.a.mode != HIR_MOVE)));
           if ((os_has(&st, sr, OS_BORROWED) || ref_conv) && !dcopy) changed |= os_set(&st, dr, OS_BORROWED);
           if ((!dcopy || (has_ref_result && (df & HIR_LF_TEMP) != 0)) && (os_has(&st, sr, OS_BORROWED) || os_has(&st, sr, OS_CARRIES) || ref_conv)) {
             changed |= merge_origin(prog, &st, fn, dr, sr, ref_conv && !is_pure_carrier(prog, &st, fn, sr), NULL);
@@ -311,6 +315,12 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             }
           } else {
             changed |= os_set(&st, dr, OS_CONST_LIT);
+            const MsRef *rr = ms_facts_ref(facts, s.rvalue.ref_id);
+            if (rr != NULL && rr->kind == MS_REF_CASE && ms_ty_is(&prog->types, udty, MS_BUILTIN_Nullable) &&
+                ret_null_or_err[dr] == 0) {
+              ret_null_or_err[dr] = 1;
+              changed = true;
+            }
           }
         }
       }
@@ -414,7 +424,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                 t.expr->u.call.callee != NULL && t.expr->u.call.callee->kind == MS_E_MEMBER &&
                 ms_span_is_text(ms_names_span(prog->names, t.expr->u.call.callee->u.member.name), "keys") &&
                 ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->places.ptr[t.args[0].place].ty), MS_BUILTIN_Map);
-            if (ret_place && !owned_take && (!is_copy_ty(prog, dty) || shared_get || ref_res_ty || has_ref_result)) {
+            if (ret_place && !owned_take &&
+                (!is_copy_ty(prog, dty) || shared_get || ref_res_ty || has_ref_result || pk != HIR_PLACE_NONE || decl_view)) {
               changed |= os_set(&st, dr, OS_BORROWED);
               bool any_arg = false;
               for (uint32_t k = 0; k < t.nargs; k++) {
@@ -867,13 +878,16 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           } else if (os_has(&st, rr, OS_CARRIES) && (st.orig_params[rr] & ~hold_mask) != 0 &&
                      (hir_ty_needs_drop(prog, urty) || is_look_or_ref(prog, rty) || has_ref_result)) {
             own_reportf(prog, fn->module, t.pos, "returned value borrows from a parameter not marked `hold`; mark the source parameter `hold` or return `.clone()`");
-          } else if (has_ref_result && !ret_wrapped && os_has(&st, rr, OS_ORIG_IMM) && hold_mask != 0) {
-            bool has_var_hold = false;
-            for (uint32_t p = 0; p < fn->nparams && p < 60; p++) has_var_hold |= ((hold_mask >> p) & 1u) != 0 && (fn->locals.ptr[p].flags & HIR_LF_VAR) != 0;
-            if (has_var_hold) own_reportf(prog, fn->module, t.pos, "cannot return an immutable borrow through a `var hold` `&` result; remove `var` from `hold` or return a mutable borrow");
-          } else if (has_ref_result && !os_has(&st, rr, OS_CARRIES) && !os_has(&st, rr, OS_BORROWED) &&
-                     !os_has(&st, rr, OS_CONST_LIT) && ret_null_or_err[rr] == 0 &&
-                     !ms_check_look_record(prog, rty) && !ms_ty_is(&prog->types, urty, MS_BUILTIN_Error) &&
+          } else if (has_ref_result &&
+                     (!ret_wrapped || ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->ret), MS_BUILTIN_Nullable)) &&
+                     (os_has(&st, rr, OS_ORIG_IMM) || (os_has(&st, rr, OS_CONST_LIT) && ret_null_or_err[rr] == 0)) &&
+                     has_var_hold) {
+            own_reportf(prog, fn->module, t.pos, "cannot return an immutable borrow through a `var hold` `&` result; remove `var` from `hold` or return a mutable borrow");
+          } else if (has_ref_result &&
+                     ((!os_has(&st, rr, OS_CARRIES) && !os_has(&st, rr, OS_BORROWED) && !os_has(&st, rr, OS_CONST_LIT)) ||
+                      (fn_ret_place && st.orig_params[rr] == 0 && !os_has(&st, rr, OS_BORROWED))) &&
+                     ret_null_or_err[rr] == 0 && !ms_check_look_record(prog, rty) &&
+                     !ms_ty_is(&prog->types, urty, MS_BUILTIN_Error) &&
                      !(rr < fn->nparams && rr < 60 && ((hold_mask >> rr) & 1u) != 0)) {
             const MsTy r_in = ms_ty_is(&prog->types, urty, MS_BUILTIN_Result) && ms_ty_arg_count(&prog->types, urty) >= 1
                                   ? ms_ty_unref(&prog->types, ms_ty_args(&prog->types, urty)[0]) : urty;

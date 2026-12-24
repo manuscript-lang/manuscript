@@ -586,7 +586,8 @@ void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, con
         const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
         const uint32_t nops = ops == mops ? 2u : s.rvalue.nargs;
         for (uint32_t k = 0; k < nops; k++) (void)check_res_fn_copy(prog, fn, res_fn, ops[k], s.pos);
-      } else if ((s.rvalue.kind == HRV_USE || s.rvalue.kind == HRV_CONVERT) && assign_is_owned_sink(prog, fn, s.dst)) {
+      } else if ((s.rvalue.kind == HRV_USE || s.rvalue.kind == HRV_CONVERT) &&
+                 (assign_is_owned_sink(prog, fn, s.dst) || !s.rvalue.flag)) {
         (void)check_res_fn_copy(prog, fn, res_fn, s.rvalue.a, s.pos);
       } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
         const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];

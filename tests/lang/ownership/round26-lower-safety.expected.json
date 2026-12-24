@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "round26-lower-safety.ms::C0 borrowed interface fields in structs and enums drop without leaks",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "round26-lower-safety.ms::C2 returning non-null optional constant from &T? preserves value",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "round26-lower-safety.ms::C3 type-set field overwrite closes old resource once with zero leaks",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "round26-lower-safety.ms::C4 map literal drops evaluated key when value clone unwinds",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "round26-lower-safety.ms::C5A fallible default unwind with panicking closer closes once with zero leaks",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "round26-lower-safety.ms::C5B var interface arg box and panicking array fill and closure capture unwind cleanly",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 6,
+        "selected": 6,
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "6 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

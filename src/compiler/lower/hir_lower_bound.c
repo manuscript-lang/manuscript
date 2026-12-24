@@ -933,6 +933,9 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
         hl_release_moved_param(cx, hl->b, pv, fty, hl_call_arg_ms(cx, hl->facts, hl->subst, t, call, fi));
       }
     }
+    for (uint32_t j = hl->inflight_len; j > 0; j--)
+      if (hl->inflight[j - 1].slot_ty != MIR_NONE)
+        mir_b_drop(hl->b, mir_b_take(hl->b, hl->inflight[j - 1].val, hl->inflight[j - 1].slot_ty));
     const uint32_t saved_inf = hl->inflight_len;
     hl->inflight_len = 0;
     hl_emit_unwind_exit(hl);
@@ -976,17 +979,18 @@ MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, cons
   const MirValue conv_err = hl_convert_result_alt(hl, err_res, dst_ty, true);
   hl_emit_conv_drops(hl, conv_drops, nconv_drops);
   for (uint32_t k = 0; k < dnbox; k++) {
-    if ((dwb == NULL || dwb[k] == MIR_NONE) && mir_needs_drop(hl->cx->module, dbtys[k])) {
+    if ((dwb == NULL || dwb[k] == MIR_NONE) && mir_needs_drop(hl->cx->module, dbtys[k]))
       mir_b_drop(hl->b, mir_b_take(hl->b, dbslots[k], dbtys[k]));
-    }
   }
   for (uint32_t k = param_idx; k > 0; k--) {
-    if (cf->params[k - 1].mode == MM_MOVE) {
+    if (cf->params[k - 1].mode == MM_MOVE)
       hl_release_moved_param(hl->cx, hl->b, args[k - 1], cf->params[k - 1].ty,
                              hl_call_arg_ms(hl->cx, hl->facts, hl->subst, t, call, k - 1));
-    }
   }
+  const uint32_t saved_inf = hl->inflight_len;
+  hl->inflight_len = 0;
   hl_emit_unwind_check_dropping(hl, conv_err);
+  hl->inflight_len = saved_inf;
   hl_store_place(hl, t->dst, conv_err);
   mir_b_jmp(hl->b, hl->mblocks[t->target]);
   mir_b_switch_to(hl->b, ok_bb);

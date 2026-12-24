@@ -763,7 +763,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         const MirInst *last_inst = cur_il->len > 0 && cur_il->ptr[cur_il->len - 1].res == val ? &cur_il->ptr[cur_il->len - 1] : NULL;
         const MirOp last_op = last_inst != NULL ? (MirOp)last_inst->op : MOP_Const;
         const bool is_const_view = rv.kind == HRV_REF && last_inst != NULL &&
-                                   (mir_lit_view(last_inst) || last_op == MOP_TypeGet);
+                                   (mir_lit_view(last_inst) || last_op == MOP_TypeGet ||
+                                    (last_op == MOP_AltNew && last_inst->imm.c == 1));
         const bool is_fresh_box = last_op == MOP_Clone ||
                                   (last_op == MOP_IfaceNew && !mir_iface_is_is(last_inst) && !mir_iface_is_view(last_inst));
         hl_store_place(&hl, s.dst, val);
@@ -847,7 +848,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
       if (inst != NULL && inst->target.place) {
         if (t.value.place == HIR_NO_PLACE) { mir_b_ret(&b, mir_b_ptr_null(&b)); break; }
         bool is_null = false;
-        const HirPlaceId src_pid = hl_place_ret_src(hfn, bb, t.value.place, &is_null);
+        const HirPlaceId src_pid = hl_place_ret_src(hl.facts, hfn, bb, t.value.place, &is_null);
         const HirPlace rp = hfn->places.ptr[src_pid];
         const MirTy pty = rp.proj_len == 0 ? local_tys[rp.root] : hl_place_mty(cx, subst, hfn, src_pid, recv_mty);
         const MirTyData *pd = pty != MIR_NONE ? mir_ty_data(cx->module, pty) : NULL;

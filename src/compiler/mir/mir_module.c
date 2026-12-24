@@ -537,9 +537,10 @@ static bool drop_ty_parks(const MirModule *module, MirTy ty, const bool *known, 
   }
 }
 
+static bool field_drops(const MirModule *m, MirField f) { return !f.borrowed || m->types.kinds.ptr[mir_ty_unscoped(f.ty)]->kind == MK_IFACE; }
 static bool drop_fields_park(const MirModule *module, const MirField *fields, uint32_t n, const bool *known, DropSeen *seen) {
   for (uint32_t i = 0; i < n; i++)
-    if (!fields[i].borrowed && drop_ty_parks(module, fields[i].ty, known, seen)) return true;
+    if (field_drops(module, fields[i]) && drop_ty_parks(module, fields[i].ty, known, seen)) return true;
   return false;
 }
 
@@ -596,13 +597,13 @@ static bool rc_inst_parks(const MirModule *module, const MirFunc *func, const bo
     if (!mir_owns(alt->borrowed, inst->imm.b)) {
       const MirCaseDef *def = &alt->cases[inst->imm.b];
       for (uint32_t f = 0; f < def->nfields && !res; f++)
-        if (!(f < 32 && ((inst->imm.c >> f) & 1) != 0) && !def->fields[f].borrowed)
+        if (!(f < 32 && ((inst->imm.c >> f) & 1) != 0) && field_drops(module, def->fields[f]))
           res = drop_ty_parks(module, def->fields[f].ty, known, &seen);
     }
   } else if (inst->op == MOP_Release && inst->imm.tag == MI_TYPEMASK) {
     const MirTypeDef *def = &module->type_defs.ptr[inst->imm.a];
     for (uint32_t f = 0; f < def->nfields && !res; f++)
-      if (!mir_type_mask_has(module, &inst->imm, f) && !def->fields[f].borrowed)
+      if (!mir_type_mask_has(module, &inst->imm, f) && field_drops(module, def->fields[f]))
         res = drop_ty_parks(module, def->fields[f].ty, known, &seen);
   }
   mir_tylist_free(&seen.spill);

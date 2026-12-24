@@ -446,6 +446,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
           MirValue bs = MIR_NONE, wb = MIR_NONE;
           MirTy bt = MIR_VOID;
           args[i] = hl_var_arg_pass(hl, op, &bs, &bt, &wb);
+          if (bs != MIR_NONE && wb == MIR_NONE) hl_inflight_push_slot(hl, bs, bt);
           if (bs != MIR_NONE && inbox < cap) { ibslots[inbox] = bs; ibtys[inbox] = bt; iwb[inbox++] = wb; }
         } else {
           const bool owned = (call->args[i].flags & MS_PARAM_MOVE) != 0;
@@ -604,6 +605,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
           MirValue bs = MIR_NONE, wb = MIR_NONE;
           MirTy bt = MIR_VOID;
           fargs[i + 1] = hl_var_arg_pass(hl, op, &bs, &bt, &wb);
+          if (bs != MIR_NONE && wb == MIR_NONE) hl_inflight_push_slot(hl, bs, bt);
           if (bs != MIR_NONE && nbox < box_cap) { bslots[nbox] = bs; btys[nbox] = bt; bwb[nbox++] = wb; }
         } else {
           const bool owned = mir_owns(fd->owned, i);
@@ -822,6 +824,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       MirTy bt = MIR_VOID;
       const MirValue va = hl_var_arg_pass(hl, op, &bs, &bt, &wb);
       if (va == MIR_NONE) { direct_ok = false; break; }
+      if (bs != MIR_NONE && wb == MIR_NONE) hl_inflight_push_slot(hl, bs, bt);
       if (bs != MIR_NONE && dnbox < dcap) { dbslots[dnbox] = bs; dbtys[dnbox] = bt; dwb[dnbox++] = wb; }
       args[i] = va;
       continue;

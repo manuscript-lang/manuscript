@@ -305,6 +305,11 @@ static bool def_has_cleanup_method(const MsCheckProgram *prog, const MsDef *def,
   return false;
 }
 
+static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t depth);
+static bool field_needs_drop(const MsCheckProgram *p, MsTy ty, const MsDef *def, MsTy raw, const MsTypeRef *tr, uint32_t d) {
+  const MsTy fty = ms_check_part_type((MsCheckProgram *)(uintptr_t)p, ty, def, raw);
+  return tr != NULL && tr->is_ref ? ms_ty_kind(&p->types, ms_ty_unref(&p->types, fty)) == MS_TY_CONTRACT : ty_needs_drop_depth(p, fty, d + 1);
+}
 static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t depth) {
   if (prog == NULL || ty == MS_TY_NONE) return false;
   const MsTyTable *t = &prog->types;
@@ -325,16 +330,12 @@ static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t de
       if (k == MS_TY_ALTERNATIVE) {
         for (size_t i = 0; i < def->cases.len; i++) {
           const MsCase *ac = decl != NULL && decl->kind == MS_D_ENUM && i < decl->u.enumeration.cases.len ? decl->u.enumeration.cases.ptr[i] : NULL;
-          for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++) {
-            if (ac != NULL && f < ac->fields.len && ac->fields.ptr[f]->ty != NULL && ac->fields.ptr[f]->ty->is_ref) continue;
-            if (ty_needs_drop_depth(prog, ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->cases.ptr[i].fields.ptr[f].ty), depth + 1)) return true;
-          }
+          for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++)
+            if (field_needs_drop(prog, ty, def, def->cases.ptr[i].fields.ptr[f].ty, ac != NULL && f < ac->fields.len ? ac->fields.ptr[f]->ty : NULL, depth)) return true;
         }
       } else {
-        for (size_t i = 0; i < def->fields.len; i++) {
-          if (decl != NULL && decl->kind == MS_D_TYPE && i < decl->u.type.fields.len && decl->u.type.fields.ptr[i]->ty != NULL && decl->u.type.fields.ptr[i]->ty->is_ref) continue;
-          if (ty_needs_drop_depth(prog, ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->fields.ptr[i].ty), depth + 1)) return true;
-        }
+        for (size_t i = 0; i < def->fields.len; i++)
+          if (field_needs_drop(prog, ty, def, def->fields.ptr[i].ty, decl != NULL && decl->kind == MS_D_TYPE && i < decl->u.type.fields.len ? decl->u.type.fields.ptr[i]->ty : NULL, depth)) return true;
       }
       return false;
     }

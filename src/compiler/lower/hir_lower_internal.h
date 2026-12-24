@@ -18,6 +18,7 @@ typedef struct HlUnwindPlan HlUnwindPlan;
 typedef struct HlInflightDrop {
   MirValue val;
   MsTy ms;
+  MirTy slot_ty;
   bool opt_box_only;
 } HlInflightDrop;
 
@@ -64,10 +65,7 @@ typedef struct HirLowerCtx {
   uint32_t inflight_len, inflight_cap;
 } HirLowerCtx;
 
-static inline void hl_inflight_push(HirLowerCtx *hl, MirValue val, MsTy ms, bool opt_box_only) {
-  if (val == MIR_NONE || hl->scratch == NULL) return;
-  if (!opt_box_only && !mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, val)) &&
-      (ms == MS_TY_NONE || !ms_check_holds_resource(hl->cx->program, ms))) return;
+static inline void hl_inflight_push_raw(HirLowerCtx *hl, HlInflightDrop item) {
   if (hl->inflight_len == hl->inflight_cap) {
     const uint32_t ncap = hl->inflight_cap == 0 ? 16u : hl->inflight_cap * 2u;
     HlInflightDrop *buf = MS_ARENA_NEW_ARRAY(hl->scratch, HlInflightDrop, ncap);
@@ -75,7 +73,19 @@ static inline void hl_inflight_push(HirLowerCtx *hl, MirValue val, MsTy ms, bool
     hl->inflight = buf;
     hl->inflight_cap = ncap;
   }
-  hl->inflight[hl->inflight_len++] = (HlInflightDrop){val, ms, opt_box_only};
+  hl->inflight[hl->inflight_len++] = item;
+}
+
+static inline void hl_inflight_push(HirLowerCtx *hl, MirValue val, MsTy ms, bool opt_box_only) {
+  if (val == MIR_NONE || hl->scratch == NULL) return;
+  if (!opt_box_only && !mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, val)) &&
+      (ms == MS_TY_NONE || !ms_check_holds_resource(hl->cx->program, ms))) return;
+  hl_inflight_push_raw(hl, (HlInflightDrop){val, ms, MIR_NONE, opt_box_only});
+}
+
+static inline void hl_inflight_push_slot(HirLowerCtx *hl, MirValue slot, MirTy slot_ty) {
+  if (slot == MIR_NONE || slot_ty == MIR_NONE || hl->scratch == NULL || !mir_needs_drop(hl->cx->module, slot_ty)) return;
+  hl_inflight_push_raw(hl, (HlInflightDrop){slot, MS_TY_NONE, slot_ty, false});
 }
 
 void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause);
@@ -188,7 +198,8 @@ bool hl_conv_is_non_allocating(const MsFacts *facts, MsNode node);
 void hl_premark_borrowed(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
                          const MirValue *slots, const MirTy *local_tys, const uint8_t *def_cnt,
                          uint8_t *borrowed_local, uint8_t *non_owning_local);
-HirPlaceId hl_place_ret_src(const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid, bool *is_null_out);
+HirPlaceId hl_place_ret_src(const MsFacts *facts, const HirFunc *hfn, const HirBlockData *bb, HirPlaceId pid,
+                            bool *is_null_out);
 MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool ret_owned);
