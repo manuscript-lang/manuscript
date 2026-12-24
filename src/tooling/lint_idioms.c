@@ -117,32 +117,6 @@ static const MsCallArg *find_call_arg(const MsCall *info, const MsExpr *expr) {
   return NULL;
 }
 
-/* Whether `call` mutably borrows (`var`) any argument (or receiver) that could alias `target`. */
-static bool call_may_mutate(const MsExpr *call, const MsCall *info, const MsExpr *target) {
-  const MsName root = path_root(target);
-  if (call->u.call.callee->kind == MS_E_MEMBER) {
-    const MsExpr *recv = call->u.call.callee->u.member.left;
-    const MsCallArg *rarg = find_call_arg(info, recv);
-    if (rarg != NULL && (rarg->flags & MS_PARAM_VAR) != 0) {
-      const MsName recv_root = path_root(recv);
-      if (root == 0 || recv_root == 0 || recv_root == root) {
-        return true;
-      }
-    }
-  }
-  for (uint32_t i = 0; i < call->u.call.args.len; i++) {
-    const MsExpr *arg = call->u.call.args.ptr[i].value;
-    const MsCallArg *matched = find_call_arg(info, arg);
-    if (matched != NULL && (matched->flags & MS_PARAM_VAR) != 0) {
-      const MsName arg_root = path_root(arg);
-      if (root == 0 || arg_root == 0 || arg_root == root) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 static void add_suffix_fix(const Scan *scan, const char *code, MsPos pos, MsSpan message, const MsExpr *recv,
                            const MsExpr *call, MsSpan replacement) {
   MsLintFinding *found = ms_lint_add(scan->findings, code, scan->file, pos, message);
@@ -208,7 +182,8 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
       continue;
     }
     const MsExpr *cloned = zero_arg_method(scan, arg, "clone");
-    if (cloned != NULL && !is_scalar_expr(scan, cloned) && !call_may_mutate(call, info, cloned)) {
+    if (cloned != NULL && !is_scalar_expr(scan, cloned) &&
+        !ms_lint_call_may_mutate(scan->module, call, info, cloned, arg)) {
       add_suffix_fix(scan, "MSL164", ms_expr_start(arg),
                      ms_span_of_text("`.clone()` copies a value passed to a read-only `&` parameter; pass it directly"),
                      cloned, arg, (MsSpan){0});
@@ -216,7 +191,7 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
     }
     const MsExpr *str = zero_arg_method(scan, arg, "to_bytes");
     if (str != NULL && ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, str->id), MS_BUILTIN_String) &&
-        !call_may_mutate(call, info, str)) {
+        !ms_lint_call_may_mutate(scan->module, call, info, str, arg)) {
       add_suffix_fix(scan, "MSL165", ms_expr_start(arg), bytes_msg, str, arg, view_fix);
     }
   }
@@ -225,7 +200,8 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
     const MsCallArg *rarg = find_call_arg(info, recv);
     if (rarg != NULL && (rarg->flags & keep_or_mut) == 0) {
       const MsExpr *cloned = zero_arg_method(scan, recv, "clone");
-      if (cloned != NULL && !is_scalar_expr(scan, cloned) && !call_may_mutate(call, info, cloned)) {
+      if (cloned != NULL && !is_scalar_expr(scan, cloned) &&
+          !ms_lint_call_may_mutate(scan->module, call, info, cloned, recv)) {
         add_suffix_fix(scan, "MSL164", ms_expr_start(recv),
                        ms_span_of_text("`.clone()` copies a value only to call a read-only method; drop `.clone()`"),
                        cloned, recv, (MsSpan){0});
@@ -233,7 +209,7 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
       const MsExpr *str = zero_arg_method(scan, recv, "to_bytes");
       if (str != NULL &&
           ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, str->id), MS_BUILTIN_String) &&
-          !call_may_mutate(call, info, str)) {
+          !ms_lint_call_may_mutate(scan->module, call, info, str, recv)) {
         add_suffix_fix(scan, "MSL165", ms_expr_start(recv), bytes_msg, str, recv, view_fix);
       }
     }

@@ -7,6 +7,7 @@
 #include "base/sort.h"
 #include "base/strbuild.h"
 #include "compiler/syntax/lex.h"
+#include "compiler/syntax/walk.h"
 #include "tooling/effects_reach.h"
 
 MsLintFinding *ms_lint_add(MsLintFindingList *findings, const char *code, MsSpan file, MsPos pos, MsSpan message) {
@@ -65,6 +66,149 @@ bool ms_lint_balance_parens(MsSpan source, size_t *from, size_t *to) {
     depth--;
   }
   return true;
+}
+
+static MsName lint_path_root(const MsExpr *expr) {
+  while (expr != NULL) {
+    MsExpr *left = NULL, *idx = NULL;
+    if (expr->kind == MS_E_MEMBER) {
+      expr = expr->u.member.left;
+    } else if (ms_expr_index(expr, &left, &idx)) {
+      expr = left;
+    } else {
+      break;
+    }
+  }
+  return expr != NULL && expr->kind == MS_E_NAME ? expr->u.sym : 0;
+}
+
+static bool lint_place_aliases(MsName root, MsName other) { return other != 0 && (root == 0 || other == root); }
+
+static bool lint_var_aliases(MsName root, MsName other) { return root == 0 || other == 0 || other == root; }
+
+static const MsCallArg *lint_find_arg(const MsCall *info, const MsExpr *expr) {
+  for (uint32_t k = 0; k < info->arg_count; k++) {
+    if (info->args[k].source == MS_ARG_WRITTEN && info->args[k].node.node == expr->id) return &info->args[k];
+  }
+  return NULL;
+}
+
+static bool arg_mutates_or_moves(uint8_t flags, bool is_ctor, MsName root, const MsExpr *arg) {
+  const MsName ar = lint_path_root(arg);
+  if ((flags & MS_PARAM_VAR) != 0 && lint_var_aliases(root, ar)) return true;
+  return ((flags & MS_PARAM_MOVE) != 0 || is_ctor) && lint_place_aliases(root, ar);
+}
+
+static bool direct_call_mutates(const MsExpr *call, const MsCall *info, MsName root, const MsExpr *skip_expr) {
+  if (call->u.call.callee->kind == MS_E_MEMBER) {
+    const MsExpr *recv = call->u.call.callee->u.member.left;
+    if (recv != skip_expr) {
+      const MsCallArg *rarg = lint_find_arg(info, recv);
+      if (rarg != NULL && arg_mutates_or_moves(rarg->flags, false, root, recv)) return true;
+    }
+  }
+  for (uint32_t i = 0; i < call->u.call.args.len; i++) {
+    const MsExpr *arg = call->u.call.args.ptr[i].value;
+    if (arg == skip_expr) continue;
+    const MsCallArg *matched = lint_find_arg(info, arg);
+    if (arg_mutates_or_moves(matched != NULL ? matched->flags : 0, info->constructor, root, arg)) return true;
+  }
+  return false;
+}
+
+typedef struct {
+  const MsModuleInfo *module;
+  MsName root;
+  uint32_t lambda_depth;
+  bool hit;
+} SiblingMutScan;
+
+static bool sibling_enter_expr(void *ctx, const MsExpr *expr) {
+  SiblingMutScan *s = ctx;
+  if (s->hit) return true;
+  if (expr->kind == MS_E_LAMBDA) {
+    if (s->root == 0) {
+      s->hit = true;
+      return true;
+    }
+    s->lambda_depth++;
+    return false;
+  }
+  if (s->lambda_depth > 0 && expr->kind == MS_E_NAME && expr->u.sym == s->root) {
+    s->hit = true;
+    return true;
+  }
+  if (expr->kind == MS_E_CALL) {
+    const MsCall *nested = ms_facts_call(&s->module->facts, expr->id);
+    if (nested != NULL && direct_call_mutates(expr, nested, s->root, NULL)) {
+      s->hit = true;
+      return true;
+    }
+  } else if (expr->kind == MS_E_LIST) {
+    for (uint32_t i = 0; i < expr->u.list.len; i++) {
+      if (lint_place_aliases(s->root, lint_path_root(expr->u.list.ptr[i]))) {
+        s->hit = true;
+        return true;
+      }
+    }
+  } else if (expr->kind == MS_E_MAP) {
+    for (uint32_t i = 0; i < expr->u.map.len; i++) {
+      if (lint_place_aliases(s->root, lint_path_root(expr->u.map.ptr[i].key)) ||
+          lint_place_aliases(s->root, lint_path_root(expr->u.map.ptr[i].value))) {
+        s->hit = true;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static void sibling_leave_expr(void *ctx, const MsExpr *expr) {
+  SiblingMutScan *s = ctx;
+  if (expr->kind == MS_E_LAMBDA && s->lambda_depth > 0) s->lambda_depth--;
+}
+
+static bool sibling_enter_stmt(void *ctx, const MsStmt *stmt) {
+  SiblingMutScan *s = ctx;
+  if (s->hit) return true;
+  if (stmt->kind == MS_S_ASSIGN) {
+    const MsName ar = stmt->u.assign.member_target ? lint_path_root(stmt->u.assign.target) : stmt->u.assign.name;
+    if (lint_var_aliases(s->root, ar)) {
+      s->hit = true;
+      return true;
+    }
+  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL) {
+    if (lint_place_aliases(s->root, lint_path_root(stmt->u.bind.value))) {
+      s->hit = true;
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool sibling_expr_mutates(const MsModuleInfo *module, MsName root, const MsExpr *expr) {
+  SiblingMutScan scan = {.module = module, .root = root};
+  const MsVisitor v = {
+      .ctx = &scan, .enter_expr = sibling_enter_expr, .leave_expr = sibling_leave_expr, .enter_stmt = sibling_enter_stmt};
+  ms_walk_expr(&v, expr);
+  return scan.hit;
+}
+
+bool ms_lint_call_may_mutate(const MsModuleInfo *module, const MsExpr *call, const MsCall *info, const MsExpr *target,
+                             const MsExpr *skip_expr) {
+  const MsName root = lint_path_root(target);
+  if (direct_call_mutates(call, info, root, skip_expr)) return true;
+  if (call->u.call.callee->kind == MS_E_MEMBER) {
+    const MsExpr *recv = call->u.call.callee->u.member.left;
+    if (recv != skip_expr && sibling_expr_mutates(module, root, recv)) return true;
+  } else if (call->u.call.callee != skip_expr && sibling_expr_mutates(module, root, call->u.call.callee)) {
+    return true;
+  }
+  for (uint32_t i = 0; i < call->u.call.args.len; i++) {
+    const MsExpr *arg = call->u.call.args.ptr[i].value;
+    if (arg != skip_expr && sibling_expr_mutates(module, root, arg)) return true;
+  }
+  return false;
 }
 
 /* ---- Lexical rules: MSL001, MSL002, MSL133, MSL143 ---- */

@@ -2,20 +2,8 @@
 // conform: phase=test
 import (
 	expect_equal, expect_false, expect_true, fail from "@std/test/test.ms",
-	CalendarDate,
-	TimeOfDay,
-	Timestamp,
-	from_calendar,
-	local_zone,
-	microseconds,
-	milliseconds,
-	minutes,
-	monotonic,
-	nanoseconds,
-	now,
-	parse_timestamp,
-	seconds,
-	sleep,
+	CalendarDate, TimeOfDay, Timestamp, from_calendar, local_zone, microseconds,
+	milliseconds, minutes, monotonic, nanoseconds, now, parse_timestamp, seconds, sleep,
 	timestamp from "@std/time.ms",
 )
 
@@ -132,10 +120,13 @@ test "format preserves Unicode literals and empty patterns across calendar edges
 	invalid String! := error(Error("unknown zone", kind: "EINVAL"))
 	expect_equal(moment.format("", "Nowhere/Land"), invalid)?
 
-	// Raw fields retain signed minimum-width formatting, without truncating wide
-	// values.
+	// Normalized fields retain signed minimum-width formatting, without truncating
+	// wide values.
 	raw := Timestamp(-62198755200, -9223372036854775807 - 1)
-	expect_equal((raw.format("YYYY SSS", "UTC")?), "-001 -9223372036854")?
+	expect_equal((raw.format("YYYY SSS", "UTC")?), "-294 145")?
+
+	neg_year := Timestamp(-62198755200, 0)
+	expect_equal((neg_year.format("YYYY SSS", "UTC")?), "-001 000")?
 }
 
 test "calendar rejects unknown zones and impossible dates" {

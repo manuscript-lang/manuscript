@@ -361,7 +361,7 @@ export fn syntax_error(seed Int) Generated {
 
 	start := body_start(lines)
 	at := start + index_below(rng, lines.length() - start)
-	lines[at] = mutate(rng, lines[at].clone(), below(rng, 9))
+	lines[at] = mutate(rng, lines[at], below(rng, 9))
 	return Generated(
 		source: lines.join("\n") + "\n",
 		tags: ["diagnostics", "fuzz", "layout", "parser"]

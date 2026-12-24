@@ -315,6 +315,66 @@ static void test_lint_idiom_soundness(void) {
                        "\treturn out.join(\"\")\n"
                        "}\n";
   CHECK(!has_lint_code(&arena, "findings_unit_172.ms", src172, "MSL172"));
+
+  /* MSL164/MSL165: sibling move, nested move/var calls, lambdas, and collection moves must suppress autofix. */
+  const char *src164_move = "fn read_and_consume(b &List[Int], a List[Int]) UInt {\n"
+                            "\treturn a.length() + b.length()\n"
+                            "}\n"
+                            "fn f() UInt {\n"
+                            "\txs := [1, 2]\n"
+                            "\treturn read_and_consume(xs.clone(), xs)\n"
+                            "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_164_move.ms", src164_move, "MSL164"));
+
+  const char *src165_move = "import Bytes from \"@std/bytes.ms\"\n"
+                            "fn read_and_consume_str(b &Bytes, a String) UInt {\n"
+                            "\treturn a.length() + b.length()\n"
+                            "}\n"
+                            "fn f() UInt {\n"
+                            "\ts := \"hello\"\n"
+                            "\treturn read_and_consume_str(s.to_bytes(), s)\n"
+                            "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_165_move.ms", src165_move, "MSL165"));
+
+  const char *src164_nested = "fn take_list(a List[Int]) UInt { return a.length() }\n"
+                              "fn pair(b &List[Int], n UInt) UInt { return n + b.length() }\n"
+                              "fn f() UInt {\n"
+                              "\txs := [1, 2]\n"
+                              "\treturn pair(xs.clone(), take_list(xs))\n"
+                              "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_164_nested.ms", src164_nested, "MSL164"));
+
+  const char *src164_lambda = "fn with_cb(b &List[Int], cb fn() Void) UInt {\n"
+                              "\tcb()\n"
+                              "\treturn b.length()\n"
+                              "}\n"
+                              "fn f() UInt {\n"
+                              "\tvar xs = [1, 2]\n"
+                              "\treturn with_cb(xs.clone(), fn() Void { xs.append(3) })\n"
+                              "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_164_lambda.ms", src164_lambda, "MSL164"));
+
+  const char *src164_list = "fn pair_list(b &List[Int], nested &List[List[Int]]) UInt {\n"
+                            "\treturn nested.length() + b.length()\n"
+                            "}\n"
+                            "fn f() UInt {\n"
+                            "\txs := [1, 2]\n"
+                            "\treturn pair_list(xs.clone(), [xs])\n"
+                            "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_164_list.ms", src164_list, "MSL164"));
+
+  const char *src164_ok = "fn read_two(a, b &List[Int]) UInt {\n"
+                          "\treturn a.length() + b.length()\n"
+                          "}\n"
+                          "fn f() UInt {\n"
+                          "\txs := [1, 2]\n"
+                          "\treturn read_two([3, 4], xs.clone())\n"
+                          "}\n";
+  MsStrBuild fixed164 = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "findings_unit_164_ok.ms", src164_ok, "MSL164", &fixed164));
+  CHECK(has_substr(ms_strbuild_span(&fixed164), "read_two([3, 4], xs)"));
+  CHECK(checks_cleanly(&arena, "findings_unit_164_ok_fixed.ms", ms_strbuild_span(&fixed164)));
+  ms_strbuild_free(&fixed164);
   ms_arena_free(&arena);
 }
 
