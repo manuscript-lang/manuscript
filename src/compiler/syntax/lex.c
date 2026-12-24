@@ -719,6 +719,12 @@ static void skip_one(Scanner *s, Continuations *c) {
   else if (at_block_comment(s)) {
     advance_n(s, 2);
     while (s->offset < s->n) { if (starts_with(s, s->offset, "*/")) { advance_n(s, 2); return; } advance(s); }
+  } else if (prefixes_text(s, "b'")) {
+    advance_n(s, 2);
+    while (s->offset < s->n && s->src[s->offset] != '\'' && s->src[s->offset] != '\n') {
+      if (advance(s) == '\\' && s->offset < s->n && s->src[s->offset] != '\n') advance(s);
+    }
+    if (s->offset < s->n && s->src[s->offset] == '\'') advance(s);
   } else if (prefixes_text(s, "f\"")) advance(s);
   else if (prefixes_text(s, "r\"") && !starts_with(s, s->offset + 2, "\"\"")) {
     advance_n(s, 2);
@@ -772,7 +778,7 @@ size_t ms_lex_skim(MsArena *arena, MsSpan source, MsSkimSpan **out) {
   while (s.offset < s.n) {
     const size_t start = s.offset; const uint32_t line = s.line;
     const bool prefix = prefixes_text(&s, "f\""), comment = at_line_comment(&s) || at_block_comment(&s);
-    const bool text_start = prefix || s.src[s.offset] == '"' || starts_with(&s, s.offset, "r\"");
+    const bool text_start = prefix || s.src[s.offset] == '"' || prefixes_text(&s, "r\"") || prefixes_text(&s, "b'");
     skip_one(&s, &c);
     if (prefix) skip_one(&s, &c);
     if (!comment && !text_start) continue;

@@ -509,6 +509,82 @@ static void signature_for(LspAnalysis *analysis, const LspDocList *docs, MsSpan 
 
 /* Where the interpolation holding `offset` starts (just after its `{`) when `token` is an f-string, else SIZE_MAX. An
  * unfinished literal reaches the end of the text. */
+static bool is_interp_ident(uint8_t b) {
+  return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z');
+}
+
+/* Scan an f-string body `[at, limit)` for the innermost interpolation holding `offset`. Sets `*from_out` to the offset
+ * just after its opening `{` (or `SIZE_MAX` if `offset` lies outside any interpolation or inside a nested non-f literal)
+ * and advances `*at_out` past the closing quote when `nested` is true. */
+static bool scan_fstring_interp(MsSpan source, size_t at, size_t limit, size_t offset, bool nested, int nest_depth,
+                                size_t *at_out, size_t *from_out) {
+  size_t depth = 0, from = SIZE_MAX;
+  while (at < limit) {
+    if (at >= offset) {
+      *at_out = at;
+      *from_out = depth > 0 ? from : SIZE_MAX;
+      return true;
+    }
+    const uint8_t ch = source.ptr[at];
+    if (depth == 0) {
+      if (ch == '\\') {
+        at += (at + 1 < limit) ? 2 : 1;
+      } else if (nested && ch == '"') {
+        *at_out = at + 1;
+        *from_out = SIZE_MAX;
+        return false;
+      } else if (ch == '{') {
+        depth = 1;
+        from = at + 1;
+        at++;
+      } else {
+        at++;
+      }
+      continue;
+    }
+    const bool after_word = at > 0 && is_interp_ident(source.ptr[at - 1]);
+    if (ch == '"') {
+      at++;
+      while (at < limit && source.ptr[at] != '"' && source.ptr[at] != '\n') {
+        at += (source.ptr[at] == '\\' && at + 1 < limit) ? 2 : 1;
+      }
+      if (at >= offset) { *at_out = at; *from_out = SIZE_MAX; return true; }
+      if (at < limit && source.ptr[at] == '"') at++;
+    } else if (!after_word && ch == 'r' && at + 1 < limit && source.ptr[at + 1] == '"') {
+      at += 2;
+      while (at < limit && source.ptr[at] != '"' && source.ptr[at] != '\n') at++;
+      if (at >= offset) { *at_out = at; *from_out = SIZE_MAX; return true; }
+      if (at < limit && source.ptr[at] == '"') at++;
+    } else if (!after_word && ch == 'b' && at + 1 < limit && source.ptr[at + 1] == '\'') {
+      at += 2;
+      while (at < limit && source.ptr[at] != '\'' && source.ptr[at] != '\n') {
+        at += (source.ptr[at] == '\\' && at + 1 < limit) ? 2 : 1;
+      }
+      if (at >= offset) { *at_out = at; *from_out = SIZE_MAX; return true; }
+      if (at < limit && source.ptr[at] == '\'') at++;
+    } else if (!after_word && ch == 'f' && at + 1 < limit && source.ptr[at + 1] == '"' && nest_depth < 16) {
+      size_t inner_at = at + 2, inner_from = SIZE_MAX;
+      if (scan_fstring_interp(source, at + 2, limit, offset, true, nest_depth + 1, &inner_at, &inner_from)) {
+        *at_out = inner_at;
+        *from_out = inner_from;
+        return true;
+      }
+      at = inner_at;
+    } else if (ch == '{') {
+      depth++;
+      at++;
+    } else if (ch == '}') {
+      if (--depth == 0) from = SIZE_MAX;
+      at++;
+    } else {
+      at++;
+    }
+  }
+  *at_out = at;
+  *from_out = depth > 0 ? from : SIZE_MAX;
+  return at >= offset;
+}
+
 static size_t interpolation_start(MsSpan source, const LspEditorToken *token, size_t offset, const char **tail) {
   if (tail != NULL) *tail = NULL;
   const size_t length = token->end - token->start;
@@ -519,23 +595,9 @@ static size_t interpolation_start(MsSpan source, const LspEditorToken *token, si
                              : length >= 3 && source.ptr[token->end - 1] == '"';
   if (tail != NULL && !closed) *tail = triple ? "}\n\"\"\"" : "}\"";
   if (offset <= token->start + open - 1 || offset > token->end || (offset == token->end && closed)) return SIZE_MAX;
-  size_t depth = 0, from = SIZE_MAX;
-  for (size_t at = token->start + open; at < offset && at < token->end;) {
-    const uint8_t ch = source.ptr[at];
-    if (depth == 0) {
-      if (ch == '\\') at += 2;
-      else if (ch == '{') {
-        depth = 1;
-        from = at + 1;
-        at++;
-      } else at++;
-    } else {
-      if (ch == '{') depth++;
-      else if (ch == '}' && --depth == 0) from = SIZE_MAX;
-      at++;
-    }
-  }
-  return depth > 0 ? from : SIZE_MAX;
+  size_t at = token->start + open, from = SIZE_MAX;
+  (void)scan_fstring_interp(source, token->start + open, token->end, offset, false, 0, &at, &from);
+  return from;
 }
 
 void lsp_signature_help(const LspDocList *docs, const LspDoc *doc, LspPosition position, MsStrBuild *out) {

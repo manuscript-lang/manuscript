@@ -444,6 +444,14 @@ static void forwarding_wrapper(const Scan *scan, const MsDecl *decl) {
 
 typedef enum ContainerKind { CK_NONE, CK_LIST, CK_MAP, CK_SET, CK_BYTES_BUILDER } ContainerKind;
 
+static bool is_type_ctor_call(const Scan *scan, const MsExpr *expr) {
+  if (expr->kind != MS_E_CALL) {
+    return false;
+  }
+  const MsCall *call = ms_facts_call(&scan->module->facts, expr->id);
+  return call != NULL && call->callee.kind == MS_REF_TYPE;
+}
+
 static ContainerKind fresh_container(const Scan *scan, const MsExpr *value) {
   const MsTy ty = ms_facts_type(&scan->module->facts, value->id);
   if (ty == MS_TY_NONE) {
@@ -451,10 +459,10 @@ static ContainerKind fresh_container(const Scan *scan, const MsExpr *value) {
   }
   if (ms_ty_is(&scan->program->types, ty, MS_BUILTIN_List)) {
     const bool empty_lit = value->kind == MS_E_LIST && value->u.list.len == 0;
-    const bool empty_ctor = value->kind == MS_E_CALL && value->u.call.args.len == 0;
+    const bool empty_ctor = is_type_ctor_call(scan, value) && value->u.call.args.len == 0;
     return empty_lit || empty_ctor ? CK_LIST : CK_NONE;
   }
-  if (value->kind != MS_E_CALL || value->u.call.args.len != 0) {
+  if (!is_type_ctor_call(scan, value) || value->u.call.args.len != 0) {
     return CK_NONE;
   }
   if (ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Map)) {
@@ -543,6 +551,18 @@ static bool is_small_number(const Scan *scan, const MsExpr *expr, uint64_t limit
   return v <= limit;
 }
 
+static bool is_pure_range_bound(const Scan *scan, const MsExpr *hi) {
+  if (hi->kind == MS_E_NUMBER || path_root(hi) != 0) {
+    return true;
+  }
+  if (hi->kind == MS_E_CALL && hi->u.call.args.len == 0 && hi->u.call.callee->kind == MS_E_MEMBER &&
+      path_root(hi->u.call.callee->u.member.left) != 0) {
+    const MsSpan m = ms_names_span(scan->program->names, hi->u.call.callee->u.member.name);
+    return ms_span_is_text(m, "length");
+  }
+  return false;
+}
+
 /* Known iteration count for `for x in iter`: returns size expression text (e.g. `xs.length()` or `n`) or empty. */
 static MsSpan known_loop_size(const Scan *scan, const MsExpr *iter, bool *is_uint, bool *is_lit) {
   *is_uint = false;
@@ -553,7 +573,7 @@ static MsSpan known_loop_size(const Scan *scan, const MsExpr *iter, bool *is_uin
     const MsExpr *lo = iter->u.call.args.ptr[0].value;
     const MsExpr *hi = iter->u.call.args.ptr[1].value;
     if (lo->kind == MS_E_NUMBER && ms_span_is_text(ms_names_span(scan->program->names, lo->u.sym), "0") &&
-        !is_small_number(scan, hi, 8)) {
+        is_pure_range_bound(scan, hi) && !is_small_number(scan, hi, 8)) {
       const MsTy hty = ms_facts_type(&scan->module->facts, hi->id);
       *is_lit = hi->kind == MS_E_NUMBER;
       *is_uint = *is_lit || (hty != MS_TY_NONE && ms_ty_is(&scan->program->types, hty, MS_BUILTIN_UInt64));
@@ -903,7 +923,7 @@ static void list_join_empty(const Scan *scan, MsStmts body, size_t at) {
     return;
   }
   const bool empty_lit = val->kind == MS_E_LIST && val->u.list.len == 0;
-  const bool list_ctor = val->kind == MS_E_CALL &&
+  const bool list_ctor = is_type_ctor_call(scan, val) &&
                          (val->u.call.args.len == 0 ||
                           (val->u.call.args.len == 1 && val->u.call.args.ptr[0].has_name &&
                            ms_span_is_text(ms_names_span(scan->program->names, val->u.call.args.ptr[0].name),
