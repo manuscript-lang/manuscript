@@ -958,7 +958,8 @@ bool hir_result_has_live_borrow(const MsCheckProgram *prog, const HirProgram *hi
         const HirLocal dr = fn->places.ptr[t->dst].root;
         const MsTy dty = fn->places.ptr[t->dst].ty;
         const uint16_t dfl = dr < nl ? fn->locals.ptr[dr].flags : 0;
-        const bool is_clone = call != NULL && hir_call_is_clone(prog, call, t->expr, dty);
+        const bool is_clone = call != NULL && hir_call_is_clone(prog, call, t->expr, dty) &&
+                              (dty == MS_TY_NONE || ms_ty_kind(&prog->types, ms_ty_unref(&prog->types, dty)) != MS_TY_FUNCTION);
         const bool can_ret_bor =
             !is_clone && ((dfl & (HIR_LF_ALIAS | HIR_LF_BY_REF)) != 0 || call == NULL || call->constructor ||
                           ms_ty_result_ref(&prog->types, call->callee_ty) || hir_is_look_or_ref(mp, dty) ||
