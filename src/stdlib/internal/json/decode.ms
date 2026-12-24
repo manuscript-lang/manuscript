@@ -352,7 +352,9 @@ fn map_entry(var dc &Dec, mc &MapCtx, kn &String, child &JsonValue) Bool {
 		return false
 	}
 
-	// Data maps have String keys, already unique in the parsed object.
+	// Public parse[T Data] and json_reader[T Data] admit only String keys.
+	// The parser already rejected duplicates after unescaping. If the bound
+	// widens, check for collisions after key conversion before running defaults.
 	if dc.checking {
 		data_abi.msstd_jr_drop_slot(dc.table, mc.key.idx, mc.k_sl)
 		return true

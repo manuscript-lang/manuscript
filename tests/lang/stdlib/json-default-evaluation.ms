@@ -32,6 +32,7 @@ fn invalid_inputs() Void {
 	strict := JsonOptions(ignore_unknown_fields: false)
 	print(parse[Item]("{\"extra\":true}", strict).err().kind or "")
 	print(parse[Map[String, Item]]("{\"0\":{},\"1\":false}").err().kind or "")
+	print(parse[Map[String, Item]]("{\"0\":{},\"\\u0030\":{}}").err().kind or "")
 }
 
 fn main() Void! {
@@ -42,11 +43,13 @@ fn main() Void! {
 	// A later unknown field must not cause a second call to the nested default.
 	print(parse[Payload]("{\"item\":{},\"extra\":true}")?.item.label)
 	print(parse[List[Item]]("[{},{\"label\":\"explicit\"},{}]")?.length())
+	print(parse[Map[String, Item]]("{\"0\":{},\"-0\":{}}")?.length())
 }
 // expect-exit: 0
 // expect-stdout: EBADMSG
 // expect-stdout: EBADMSG
 // expect-stdout: EOVERFLOW
+// expect-stdout: EBADMSG
 // expect-stdout: EBADMSG
 // expect-stdout: EBADMSG
 // expect-stdout: EBADMSG
@@ -59,3 +62,6 @@ fn main() Void! {
 // expect-stdout: evaluated
 // expect-stdout: evaluated
 // expect-stdout: 3
+// expect-stdout: evaluated
+// expect-stdout: evaluated
+// expect-stdout: 2
