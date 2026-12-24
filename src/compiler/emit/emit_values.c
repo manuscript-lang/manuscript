@@ -237,6 +237,13 @@ bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled) {
       ms_strbuild_printf(cx->out, "  %%v%u = icmp eq i64 %s, %s\n", inst->res, table, want);
       return true;
     }
+    if (mir_iface_is_view(inst)) {
+      if (!vtable_word(cx, inst->imm.a, table, sizeof table)) return false;
+      emit_pointer(cx, inst->args[0], object, sizeof object);
+      ms_strbuild_printf(cx->out, "  %%v%u = ptrtoint ptr %s to i64\n  %%v%u.1 = add i64 %s, %u\n",
+                         inst->res, object, inst->res, table, MIR_IFACE_TAG_VIEW);
+      return true;
+    }
     MirTy type = emit_value_type(cx, inst->args[0]);
     bool borrow = mir_iface_is_borrow(inst);
     bool framed = borrow && cx->borrowed != NULL && cx->borrowed[inst->res];

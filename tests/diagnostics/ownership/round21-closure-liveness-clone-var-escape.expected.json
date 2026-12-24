@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate `owner` while a borrow of it is still live; finish using the borrow first, or clone before mutating",
+        "position": {
+          "file": "round21-closure-liveness-clone-var-escape.ms",
+          "line": 8,
+          "column": 5,
+          "offset": 253
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter",
+        "position": {
+          "file": "round21-closure-liveness-clone-var-escape.ms",
+          "line": 26,
+          "column": 5,
+          "offset": 597
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate `v` while a borrow of it is still live; finish using the borrow first, or clone before mutating",
+        "position": {
+          "file": "round21-closure-liveness-clone-var-escape.ms",
+          "line": 32,
+          "column": 5,
+          "offset": 736
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "escaping closure cannot mutate captured `var s`; keep the closure local or bind a copy",
+        "position": {
+          "file": "round21-closure-liveness-clone-var-escape.ms",
+          "line": 40,
+          "column": 5,
+          "offset": 972
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "escaping closure cannot mutate captured `var xs`; keep the closure local or bind a copy",
+        "position": {
+          "file": "round21-closure-liveness-clone-var-escape.ms",
+          "line": 49,
+          "column": 5,
+          "offset": 1086
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/round21-closure-liveness-clone-var-escape.ms:8:5: type: cannot mutate `owner` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n   |\n 8 |     owner = \"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\"\n   |     ^\n<DIR>/round21-closure-liveness-clone-var-escape.ms:26:5: type: returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter\n    |\n 26 |     return v.clone()\n    |     ^\n<DIR>/round21-closure-liveness-clone-var-escape.ms:32:5: type: cannot mutate `v` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 32 |     v = Vault(s: \"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\")\n    |     ^\n<DIR>/round21-closure-liveness-clone-var-escape.ms:40:5: type: escaping closure cannot mutate captured `var s`; keep the closure local or bind a copy\n    |\n 40 |     return () => {\n    |     ^\n<DIR>/round21-closure-liveness-clone-var-escape.ms:49:5: type: escaping closure cannot mutate captured `var xs`; keep the closure local or bind a copy\n    |\n 49 |     return () => {\n    |     ^\n5 errors; fix them and re-run\n"
+    }
+  }
+}

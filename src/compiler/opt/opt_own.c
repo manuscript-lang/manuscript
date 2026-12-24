@@ -166,6 +166,18 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
       const MirInst *inst = &b->insts.ptr[i];
       if ((inst->op == MOP_TypeGet || (inst->op == MOP_AltGet && !mir_alt_is_tag(inst) && !mir_alt_is_take(inst)) || inst->op == MOP_PtrAdd || (inst->op == MOP_Load && !mir_load_is_take(inst))) &&
           inst->res != MIR_NONE && root[inst->args[0]] != MIR_NONE) {
+        if (inst->op == MOP_TypeGet && inst->imm.tag == MI_FIELD && inst->imm.a < m->type_defs.len &&
+            inst->imm.b < m->type_defs.ptr[inst->imm.a].nfields && m->type_defs.ptr[inst->imm.a].fields[inst->imm.b].borrowed) {
+          continue;
+        }
+        if (inst->op == MOP_AltGet && inst->imm.tag == MI_ALTFIELD && inst->imm.a < m->alts.len) {
+          const MirAltDef *ad = &m->alts.ptr[inst->imm.a];
+          if (mir_owns(ad->borrowed, inst->imm.b) ||
+              (inst->imm.b < ad->ncases && inst->imm.c < ad->cases[inst->imm.b].nfields &&
+               ad->cases[inst->imm.b].fields[inst->imm.c].borrowed)) {
+            continue;
+          }
+        }
         root[inst->res] = root[inst->args[0]];
       }
     }
@@ -681,7 +693,9 @@ static bool lu_candidate(LuCtx *x, MirValue v, uint32_t db, uint32_t di) {
       if (!lu_live(x, bi, ii)) continue;
       const MirInst *i = &x->f->blocks.ptr[bi].insts.ptr[ii];
       if (i->op == MOP_Store && (w == v || !lu_store_view(x, i, w)) && i->nargs > 1 && i->args[1] == w && (w != v || !mir_store_is_put(i))) { leaks = true; break; }
-      if (mir_drop_cond(i) || i->op == MOP_ClosureNew || (i->op == MOP_IfaceNew && !mir_iface_is_borrow(i) && !mir_iface_is_own(i) && !mir_iface_is_is(i))) { leaks = true; break; }
+      if (mir_drop_cond(i) || i->op == MOP_ClosureNew ||
+          (i->op == MOP_IfaceNew && !mir_iface_is_borrow(i) && !mir_iface_is_own(i) && !mir_iface_is_is(i) &&
+           !mir_iface_is_view(i))) { leaks = true; break; }
     }
   }
   if (!leaks) {

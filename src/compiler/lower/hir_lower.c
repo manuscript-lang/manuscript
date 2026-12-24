@@ -286,7 +286,8 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
   const MirValue addr = hl_place_addr(hl, pid, &ty);
   if (ty == MIR_VOID || addr == MIR_NONE) return;
   const bool owns = mir_needs_drop(hl->cx->module, ty) &&
-                    (p.proj_len > 0 || hl->borrowed_local == NULL || hl->borrowed_local[p.root] == 0);
+                    (p.proj_len > 0 || hl->borrowed_local == NULL || hl->borrowed_local[p.root] == 0 ||
+                     hl->borrowed_local[p.root] == 3);
   mir_b_store_or_put(hl->b, addr, val, owns);
 }
 
@@ -451,7 +452,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         vars[il] = MIR_NONE;
         borrowed_local[il] = (hfn->locals.ptr[il].flags & HIR_LF_VAR) != 0 ? 3 : 1;
       } else {
-        borrowed_local[il] = 1;
+        borrowed_local[il] = (hfn->locals.ptr[il].flags & HIR_LF_VAR) != 0 ? 3 : 1;
         if (slots[il] != MIR_NONE) {
           slots[il] = mir_b_emit1(&b, MOP_PtrField, pvals[0], mir_imm_idx(k), MIR_PTR);
         } else if (vars[il] != MIR_NONE) {
@@ -757,7 +758,8 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
         const MirInst *last_inst = cur_il->len > 0 && cur_il->ptr[cur_il->len - 1].res == val ? &cur_il->ptr[cur_il->len - 1] : NULL;
         const MirOp last_op = last_inst != NULL ? (MirOp)last_inst->op : MOP_Const;
         const bool is_const_view = rv.kind == HRV_REF && last_inst != NULL && mir_lit_view(last_inst);
-        const bool is_fresh_box = last_op == MOP_Clone || (last_op == MOP_IfaceNew && !mir_iface_is_is(last_inst));
+        const bool is_fresh_box = last_op == MOP_Clone ||
+                                  (last_op == MOP_IfaceNew && !mir_iface_is_is(last_inst) && !mir_iface_is_view(last_inst));
         hl_store_place(&hl, s.dst, val);
         if (rv.kind == HRV_ADDR_OF && rv.a.place < hfn->places.len && s.dst < hfn->places.len &&
             hfn->places.ptr[s.dst].proj_len == 0 && hl_place_is_c_view(&hl, rv.a.place)) {

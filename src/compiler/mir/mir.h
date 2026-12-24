@@ -176,6 +176,7 @@ static inline bool mir_conv_alt_plain(const MirInst *i) { return i->op == MOP_Co
 static inline bool mir_conv_alt_borrow(const MirInst *i) { return i->op == MOP_Conv && i->imm.tag == MI_KIND && i->imm.a == MCA_ALT_BORROW; }
 static inline bool mir_iface_is_borrow(const MirInst *i) { return i->op == MOP_IfaceNew && i->imm.tag == MI_VTABLE && i->imm.b == 1; }
 static inline bool mir_iface_is_is(const MirInst *i) { return i->op == MOP_IfaceNew && i->imm.tag == MI_VTABLE && i->imm.b == 2; }
+static inline bool mir_iface_is_view(const MirInst *i) { return i->op == MOP_IfaceNew && i->imm.tag == MI_VTABLE && i->imm.b == 3; }
 static inline bool mir_iface_is_own(const MirInst *i) { return i->op == MOP_IfaceNew && i->imm.tag == MI_NONE; }
 static inline bool mir_load_is_take(const MirInst *i) { return i->op == MOP_Load && i->imm.c != 0; }
 static inline bool mir_store_is_put(const MirInst *i) { return i->op == MOP_Store && i->imm.c != 0; }
@@ -185,7 +186,7 @@ static inline uint8_t mir_inst_effects(const MirInst *i) {
   if (mir_alt_is_take(i)) return MIR_E_WRITES | MIR_E_OWNERSHIP;
   if (mir_load_is_take(i)) return MIR_E_READS | MIR_E_WRITES;
   if (mir_iface_is_own(i)) return MIR_E_ALLOC | MIR_E_READS;
-  if (mir_iface_is_is(i)) return 0;
+  if (mir_iface_is_is(i) || mir_iface_is_view(i)) return 0;
   if (i->op == MOP_IfaceNew && i->imm.b == 0) return 0;
   if (mir_release_is_iface_destroy(i)) return MIR_E_READS | MIR_E_WRITES | MIR_E_OWNERSHIP;
   return mir_op_info[i->op].effects;
@@ -251,7 +252,7 @@ MS_LIST_DEFINE(MirAltDefList, mir_alt_def_list, MirAltDef)
 typedef struct MirObjHook { MirTy ty; uint32_t text_fn1, json_fn1; } MirObjHook;
 MS_LIST_DEFINE(MirObjHookList, mir_obj_hook_list, MirObjHook)
 
-typedef struct MirMethodSig { MsName name; MirTy *params; uint32_t nparams; uint64_t owned; bool consumes, ret_borrowed; MirTy ret; } MirMethodSig;
+typedef struct MirMethodSig { MsName name; MirTy *params; uint32_t nparams; uint64_t owned; bool consumes, ret_borrowed, ret_view; MirTy ret; } MirMethodSig;
 typedef struct MirIfaceDef { MsName name; uint8_t std; MirMethodSig *methods; uint32_t nmethods; } MirIfaceDef;
 MS_LIST_DEFINE(MirIfaceDefList, mir_iface_def_list, MirIfaceDef)
 

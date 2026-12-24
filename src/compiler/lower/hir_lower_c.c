@@ -702,6 +702,6 @@ void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty, Ms
 MirValue hl_ensure_fresh_iface_box(HirLowerCtx *hl, MirValue v, MirTy ty) {
   const MirInstList *il = &hl->b->func.blocks.ptr[hl->b->cur].insts;
   const MirInst *last = il->len > 0 && il->ptr[il->len - 1].res == v ? &il->ptr[il->len - 1] : NULL;
-  const bool fresh = last != NULL && last->op == MOP_IfaceNew && !mir_iface_is_is(last);
+  const bool fresh = last != NULL && last->op == MOP_IfaceNew && !mir_iface_is_is(last) && !mir_iface_is_view(last);
   return fresh ? v : mir_b_emit1(hl->b, MOP_IfaceNew, v, mir_imm_none(), ty);
 }

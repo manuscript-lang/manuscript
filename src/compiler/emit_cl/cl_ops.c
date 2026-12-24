@@ -631,6 +631,12 @@ bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled) {
       cl_val want = {0}; if (!vtable_word(cx, inst->imm.a, &want)) return false;
       clx_set(cx, inst->res, 0, cl_icmp(cx->fb, CL_EQ, untag(cx, inst->args[0]), want)); return true;
     }
+    if (mir_iface_is_view(inst)) {
+      cl_val table = {0}; if (!vtable_word(cx, inst->imm.a, &table)) return false;
+      clx_set(cx, inst->res, 0, clx_get(cx, inst->args[0], 0));
+      clx_set(cx, inst->res, 1, cl_iadd(cx->fb, table, clx_const(cx, MIR_IFACE_TAG_VIEW)));
+      return true;
+    }
     const MirTy type = clx_value_type(cx, inst->args[0]); const bool borrow = mir_iface_is_borrow(inst);
     const bool framed = borrow && cx->borrowed != NULL && cx->borrowed[inst->res];
     cl_val table = {0}; if (!vtable_word(cx, inst->imm.a, &table)) return false;

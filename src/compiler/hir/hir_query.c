@@ -303,40 +303,6 @@ void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, con
   ms_check_report(prog, mod, pos, code, ms_strbuild_finish(&text));
 }
 
-bool hir_is_non_escaping_text_dst(const MsCheckProgram *prog, const HirFunc *fn, HirLocal dst, MsTy ty) {
-  if (fn->is_lambda || dst < fn->nparams || dst >= fn->locals.len || ty == MS_TY_NONE) return false;
-  const MsTy u = ms_ty_unref(&prog->types, ty);
-  const bool text_or_list = ms_ty_ref_is_itself(&prog->types, u) ||
-                            (ms_ty_is(&prog->types, u, MS_BUILTIN_List) &&
-                             ms_ty_arg_count(&prog->types, u) == 1 &&
-                             ms_ty_ref_is_itself(&prog->types, ms_ty_args(&prog->types, u)[0]));
-  if (!text_or_list) return false;
-  const size_t np = fn->places.len;
-  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
-    const HirBlockData *bb = &fn->blocks.ptr[bi];
-    if (bb->term.kind == HT_RETURN && bb->term.value.place < np) {
-      const HirLocal rl = fn->places.ptr[bb->term.value.place].root;
-      if (rl == dst) return false;
-      for (size_t si = 0; si < bb->stmts.len; si++) {
-        const HirStmt s = bb->stmts.ptr[si];
-        if (s.kind == HS_ASSIGN && s.dst < np && s.rvalue.a.place < np && fn->places.ptr[s.dst].root == rl &&
-            fn->places.ptr[s.rvalue.a.place].root == dst) {
-          return false;
-        }
-      }
-    }
-    for (size_t si = 0; si < bb->stmts.len; si++) {
-      const HirStmt s = bb->stmts.ptr[si];
-      if (s.kind == HS_ASSIGN && s.dst < np && s.rvalue.a.place < np &&
-          fn->places.ptr[s.rvalue.a.place].root == dst &&
-          (fn->places.ptr[s.dst].proj_len > 0 || fn->places.ptr[s.dst].root < fn->nparams)) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
 bool hir_var_is_view_only(const HirFunc *fn, HirLocal dr, const uint8_t *borrowed) {
   const size_t np = fn->places.len;
   for (size_t bi = 0; bi < fn->blocks.len; bi++) {
@@ -376,7 +342,7 @@ static bool is_alias_init(HirRvalue rv) {
   return rv.kind == HRV_ADDR_OF || (rv.kind == HRV_USE && rv.flag);
 }
 
-void hir_live_assign_step(const HirFunc *fn, HirStmt s, const uint32_t *slot, uint64_t *cur) {
+void hir_live_assign_step(const HirProgram *hir, const HirFunc *fn, HirStmt s, const uint32_t *slot, uint64_t *cur) {
   if (s.dst < fn->places.len) {
     const HirPlace dp = fn->places.ptr[s.dst];
     const HirLocal dr = dp.root;
@@ -402,6 +368,13 @@ void hir_live_assign_step(const HirFunc *fn, HirStmt s, const uint32_t *slot, ui
       }
     }
   }
+  if (s.rvalue.kind == HRV_MAKE_CLOSURE && hir != NULL && s.rvalue.ref_id < hir->funcs.len) {
+    const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];
+    for (size_t ci = 0; ci < ch->captures.len; ci++) {
+      const HirLocal ol = ch->captures.ptr[ci].outer_local;
+      if (ol < fn->locals.len && slot[ol] != UINT32_MAX) cur[slot[ol] / 64] |= UINT64_C(1) << (slot[ol] % 64);
+    }
+  }
   hir_add_op_live(fn, s.rvalue.a, slot, cur);
   hir_add_op_live(fn, s.rvalue.b, slot, cur);
   for (uint32_t k = 0; k < s.rvalue.nargs; k++) hir_add_op_live(fn, s.rvalue.args[k], slot, cur);
@@ -414,7 +387,7 @@ static void mark_op_upward(const HirFunc *fn, HirOperand op, uint32_t bi1, const
   }
 }
 
-void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, const uint8_t *extra_track, HirLiveSet *out) {
+void hir_compute_liveness(MsArena *scratch, const HirProgram *hir, const HirFunc *fn, const uint8_t *extra_track, HirLiveSet *out) {
   const uint32_t nl = (uint32_t)fn->locals.len, nb = (uint32_t)fn->blocks.len, np = (uint32_t)fn->places.len;
   uint32_t *slot = MS_ARENA_NEW_ARRAY_UNINIT(scratch, uint32_t, nl + 1);
   uint8_t *upward = MS_ARENA_NEW_ARRAY(scratch, uint8_t, nl + 1);
@@ -425,6 +398,13 @@ void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, const uint8_t *ex
     for (size_t si = 0; si < bb->stmts.len; si++) {
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind != HS_ASSIGN) continue;
+      if (s.rvalue.kind == HRV_MAKE_CLOSURE && hir != NULL && s.rvalue.ref_id < hir->funcs.len) {
+        const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];
+        for (size_t ci = 0; ci < ch->captures.len; ci++) {
+          const HirLocal ol = ch->captures.ptr[ci].outer_local;
+          if (ol < nl && killed[ol] != bi1) upward[ol] = 1;
+        }
+      }
       mark_op_upward(fn, s.rvalue.a, bi1, killed, upward);
       mark_op_upward(fn, s.rvalue.b, bi1, killed, upward);
       for (uint32_t k = 0; k < s.rvalue.nargs; k++) mark_op_upward(fn, s.rvalue.args[k], bi1, killed, upward);
@@ -487,7 +467,7 @@ void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, const uint8_t *ex
       hir_add_op_live(fn, t.value, slot, cur);
       for (uint32_t k = 0; k < t.nargs; k++) hir_add_op_live(fn, t.args[k], slot, cur);
       for (size_t si = bb->stmts.len; si-- > 0;) {
-        if (bb->stmts.ptr[si].kind == HS_ASSIGN) hir_live_assign_step(fn, bb->stmts.ptr[si], slot, cur);
+        if (bb->stmts.ptr[si].kind == HS_ASSIGN) hir_live_assign_step(hir, fn, bb->stmts.ptr[si], slot, cur);
       }
       uint64_t *li = live_in + (size_t)bi * nw;
       for (uint32_t w = 0; w < nw; w++) {

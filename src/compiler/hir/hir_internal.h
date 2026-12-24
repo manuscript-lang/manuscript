@@ -81,8 +81,8 @@ static inline bool hir_live_bit(const uint64_t *bits, uint32_t slot) {
   return ((bits[slot / 64] >> (slot % 64)) & 1u) != 0;
 }
 void hir_add_op_live(const HirFunc *fn, HirOperand op, const uint32_t *slot, uint64_t *bits);
-void hir_live_assign_step(const HirFunc *fn, HirStmt s, const uint32_t *slot, uint64_t *cur);
-void hir_compute_liveness(MsArena *scratch, const HirFunc *fn, const uint8_t *extra_track, HirLiveSet *out);
+void hir_live_assign_step(const HirProgram *hir, const HirFunc *fn, HirStmt s, const uint32_t *slot, uint64_t *cur);
+void hir_compute_liveness(MsArena *scratch, const HirProgram *hir, const HirFunc *fn, const uint8_t *extra_track, HirLiveSet *out);
 bool hir_closure_mutates_local(const MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn, HirLocal target, uint32_t depth);
 bool hir_ref_stores_hold_borrow(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
 bool hir_call_mutates_index_key(const MsFacts *facts, const HirFunc *fn, const HirTerm *t, HirLocal ar);
@@ -92,7 +92,7 @@ bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const 
                               const HirTerm *t, uint32_t k, MsTy dst_ty, bool is_ok_in_borrow);
 bool hir_type_ref_has_ref(const MsTypeRef *t);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
-bool hir_call_is_clone(const MsCheckProgram *prog, const MsExpr *expr);
+bool hir_call_is_clone(const MsCheckProgram *prog, const MsCall *call, const MsExpr *expr, MsTy dst_ty);
 bool hir_ref_is_mutating(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy recv_ty);
 void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn);
 

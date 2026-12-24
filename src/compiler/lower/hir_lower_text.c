@@ -429,6 +429,31 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
   return val;
 }
 
+MirValue hl_apply_conv_op(HirLowerCtx *hl, HirOperand op, MirValue val, bool want_owned) {
+  if (!want_owned && op.place != HIR_NO_PLACE && op.ast != 0) {
+    const MsConversion *ic = NULL;
+    size_t nconvs = 0;
+    for (size_t i = 0; i < hl->facts->conversions.len; i++) {
+      const MsConversion *c = &hl->facts->conversions.ptr[i];
+      if (c->node != op.ast) continue;
+      nconvs++;
+      if (c->kind == MS_CONV_INTERFACE_VIEW) ic = c;
+    }
+    if (nconvs == 1 && ic != NULL) {
+      const MirTy from = lower_type(hl->cx, hl->subst, ic->from);
+      const MirTy to = lower_type(hl->cx, hl->subst, ic->to);
+      if (from != MIR_NONE && to != MIR_NONE && mir_b_ty(hl->b, val) == from && from != to) {
+        const MirValue addr = hl_var_arg_addr(hl, op.place);
+        if (addr != MIR_NONE) {
+          const uint32_t vt = lower_vtable(hl->cx, hl->subst, ic->from, ic->to);
+          return mir_b_emit1(hl->b, MOP_IfaceNew, addr, (MirImm){.tag = MI_VTABLE, .a = vt, .b = 3u}, to);
+        }
+      }
+    }
+  }
+  return hl_apply_conv(hl, op.ast, val, want_owned);
+}
+
 void hl_emit_default_branch(HirLowerCtx *hl, const HirTerm *t, const MirValue *opt_params, uint8_t *mir_reachable) {
   const HirLocal root = hl->hfn->places.ptr[t->value.place].root;
   if (root >= hl->hfn->nparams || opt_params == NULL || opt_params[root] == MIR_NONE) {

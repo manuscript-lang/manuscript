@@ -5,10 +5,55 @@
 #include "compiler/check/properties.h"
 #include <string.h>
 
-bool hir_call_is_clone(const MsCheckProgram *prog, const MsExpr *expr) {
-  return expr != NULL && expr->kind == MS_E_CALL && expr->u.call.callee != NULL &&
-         expr->u.call.callee->kind == MS_E_MEMBER &&
-         ms_span_is_text(ms_names_span(prog->names, expr->u.call.callee->u.member.name), "clone");
+bool hir_call_is_clone(const MsCheckProgram *prog, const MsCall *call, const MsExpr *expr, MsTy dst_ty) {
+  if (expr == NULL || expr->kind != MS_E_CALL || expr->u.call.callee == NULL ||
+      expr->u.call.callee->kind != MS_E_MEMBER ||
+      !ms_span_is_text(ms_names_span(prog->names, expr->u.call.callee->u.member.name), "clone")) {
+    return false;
+  }
+  if (call == NULL || call->callee.kind == MS_REF_NATIVE) return true;
+  if (call->arg_count != 1 || (call->args[0].flags & MS_PARAM_HOLD) != 0) return false;
+  if (hir_declared_ref_result(prog, &call->callee) || hir_declared_view_result(prog, &call->callee)) return false;
+  if ((call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_METHOD) &&
+      (hir_result_borrow_mask((MsCheckProgram *)(uintptr_t)prog, call->callee.decl.module, call->callee.decl.node) &
+       HIR_RESULT_BORROWED) != 0) {
+    return false;
+  }
+  return dst_ty == MS_TY_NONE || !hir_is_look_or_ref((MsCheckProgram *)(uintptr_t)prog, dst_ty);
+}
+
+bool hir_is_non_escaping_text_dst(const MsCheckProgram *prog, const HirFunc *fn, HirLocal dst, MsTy ty) {
+  if (fn->is_lambda || dst < fn->nparams || dst >= fn->locals.len || ty == MS_TY_NONE) return false;
+  const MsTy u = ms_ty_unref(&prog->types, ty);
+  const bool text_or_list = ms_ty_ref_is_itself(&prog->types, u) ||
+                            (ms_ty_is(&prog->types, u, MS_BUILTIN_List) &&
+                             ms_ty_arg_count(&prog->types, u) == 1 &&
+                             ms_ty_ref_is_itself(&prog->types, ms_ty_args(&prog->types, u)[0]));
+  if (!text_or_list) return false;
+  const size_t np = fn->places.len;
+  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+    const HirBlockData *bb = &fn->blocks.ptr[bi];
+    if (bb->term.kind == HT_RETURN && bb->term.value.place < np) {
+      const HirLocal rl = fn->places.ptr[bb->term.value.place].root;
+      if (rl == dst) return false;
+      for (size_t si = 0; si < bb->stmts.len; si++) {
+        const HirStmt s = bb->stmts.ptr[si];
+        if (s.kind == HS_ASSIGN && s.dst < np && s.rvalue.a.place < np && fn->places.ptr[s.dst].root == rl &&
+            fn->places.ptr[s.rvalue.a.place].root == dst) {
+          return false;
+        }
+      }
+    }
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind == HS_ASSIGN && s.dst < np && s.rvalue.a.place < np &&
+          fn->places.ptr[s.rvalue.a.place].root == dst &&
+          (fn->places.ptr[s.dst].proj_len > 0 || fn->places.ptr[s.dst].root < fn->nparams)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 void hir_check_fn_param_escape(MsCheckProgram *prog, const HirFunc *fn, HirLocal loc, MsPos pos, const char *how,
@@ -217,8 +262,9 @@ static bool op_moves_param_res(MsCheckProgram *prog, const HirFunc *root_fn, con
 
 static uint64_t call_borrow_arg_mask(MsCheckProgram *prog, const MsCall *call, const HirFunc *fn, const HirTerm *t) {
   uint64_t cm = 0;
-  if (call == NULL || t->dst >= fn->places.len || hir_call_is_clone(prog, t->expr)) return 0;
+  if (call == NULL || t->dst >= fn->places.len) return 0;
   const MsTy dty = fn->places.ptr[t->dst].ty;
+  if (hir_call_is_clone(prog, call, t->expr, dty)) return 0;
   if (call->constructor && ms_check_look_record(prog, dty)) {
     for (uint32_t k = 0; k < call->arg_count && k < 63; k++) cm |= UINT64_C(1) << k;
     return cm;
@@ -478,7 +524,8 @@ void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, con
     const HirTerm t = bb->term;
     if (t.kind == HT_CALL) {
       const MsCall *call = ms_facts_call(facts, t.ast);
-      if (hir_call_is_clone(prog, t.expr) && t.nargs > 0 && t.args[0].place < np &&
+      const MsTy dty = t.dst < np ? fn->places.ptr[t.dst].ty : MS_TY_NONE;
+      if (hir_call_is_clone(prog, call, t.expr, dty) && t.nargs > 0 && t.args[0].place < np &&
           res_fn[fn->places.ptr[t.args[0].place].root]) {
         hir_reportf(prog, fn->module, t.pos, MS_CHECK_TYPE, "closure owns a resource and cannot be cloned");
       } else if (call != NULL) {
@@ -777,7 +824,7 @@ void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, con
           for (uint32_t k = 0; k < s.rvalue.nargs; k++)
             fz_check_move_op(prog, fn, st, lv, cur, carriers, ncarriers, s.rvalue.args[k], dr, s.pos, reported);
         }
-        hir_live_assign_step(fn, s, lv->slot, cur);
+        hir_live_assign_step(hir, fn, s, lv->slot, cur);
       }
     }
   }
