@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating",
+        "position": {
+          "file": "round26-ownership-soundness.ms",
+          "line": 21,
+          "column": 12,
+          "offset": 412
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot return an immutable borrow through a `var hold` `&` result; remove `var` from `hold` or return a mutable borrow",
+        "position": {
+          "file": "round26-ownership-soundness.ms",
+          "line": 30,
+          "column": 5,
+          "offset": 594
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a `&` result must borrow from a `hold` parameter; remove `&` or return a part of a `hold` argument",
+        "position": {
+          "file": "round26-ownership-soundness.ms",
+          "line": 37,
+          "column": 5,
+          "offset": 755
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a `&` result must borrow from a `hold` parameter; remove `&` or return a part of a `hold` argument",
+        "position": {
+          "file": "round26-ownership-soundness.ms",
+          "line": 43,
+          "column": 5,
+          "offset": 844
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot return an immutable borrow through a `var hold` `&` result; remove `var` from `hold` or return a mutable borrow",
+        "position": {
+          "file": "round26-ownership-soundness.ms",
+          "line": 47,
+          "column": 15,
+          "offset": 919
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot mutate or move `f` while it is borrowed (at 76:5); finish using the borrow first, or clone before mutating",
+        "position": {
+          "file": "round26-ownership-soundness.ms",
+          "line": 77,
+          "column": 11,
+          "offset": 1439
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "closure owns a resource and cannot be copied; move it at its last use",
+        "position": {
+          "file": "round26-ownership-soundness.ms",
+          "line": 76,
+          "column": 5,
+          "offset": 1425
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/round26-ownership-soundness.ms:21:12: type: cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating\n    |\n 21 |         xs.clear()\n    |            ^\n<DIR>/round26-ownership-soundness.ms:30:5: type: cannot return an immutable borrow through a `var hold` `&` result; remove `var` from `hold` or return a mutable borrow\n    |\n 30 |     return b\n    |     ^\n<DIR>/round26-ownership-soundness.ms:37:5: type: a `&` result must borrow from a `hold` parameter; remove `&` or return a part of a `hold` argument\n    |\n 37 |     return c\n    |     ^\n<DIR>/round26-ownership-soundness.ms:43:5: type: a `&` result must borrow from a `hold` parameter; remove `&` or return a part of a `hold` argument\n    |\n 43 |     return c\n    |     ^\n<DIR>/round26-ownership-soundness.ms:47:15: type: cannot return an immutable borrow through a `var hold` `&` result; remove `var` from `hold` or return a mutable borrow\n    |\n 47 |     if flag { return 42 }\n    |               ^\n<DIR>/round26-ownership-soundness.ms:77:11: type: cannot mutate or move `f` while it is borrowed (at 76:5); finish using the borrow first, or clone before mutating\n    |\n 77 |     b1 := FnBox(cb: f)\n    |           ^\n<DIR>/round26-ownership-soundness.ms:76:5: type: closure owns a resource and cannot be copied; move it at its last use\n    |\n 76 |     g := f\n    |     ^\n7 errors; fix them and re-run\n"
+    }
+  }
+}

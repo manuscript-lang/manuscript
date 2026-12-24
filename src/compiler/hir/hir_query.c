@@ -157,7 +157,11 @@ static bool expr_returns_non_place(const MsFacts *f, const MsExpr *e) {
       if (expr_returns_non_place(f, e->u.match.arms.ptr[i]->value) || stmts_return_non_place(f, e->u.match.arms.ptr[i]->body)) return true;
     return false;
   }
-  if (e->kind == MS_E_NAME) { const MsRef *r = ms_facts_ref(f, e->id); return r != NULL && r->kind == MS_REF_CONSTANT; }
+  if (e->kind == MS_E_UNARY) return expr_returns_non_place(f, e->u.bin.left);
+  if (e->kind == MS_E_NAME || e->kind == MS_E_MEMBER) {
+    const MsRef *r = ms_facts_ref(f, e->id);
+    if (r != NULL && r->kind == MS_REF_CONSTANT) return true;
+  }
   return e->kind == MS_E_NUMBER || e->kind == MS_E_BOOL || e->kind == MS_E_TEXT || e->kind == MS_E_LIST || e->kind == MS_E_MAP;
 }
 static bool stmts_return_non_place(const MsFacts *f, MsStmts stmts) {
@@ -232,10 +236,11 @@ uint8_t hir_call_arg_mode(const MsCheckProgram *prog, const MsFacts *facts, cons
 }
 
 uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, bool *has_hold_param,
-                                bool *has_ref_result, bool *ret_wrapped) {
+                                bool *has_ref_result, bool *ret_wrapped, bool *ret_place) {
   *has_hold_param = false;
   *has_ref_result = false;
   *ret_wrapped = false;
+  if (ret_place != NULL) *ret_place = false;
   if (fn->module >= prog->modules.len) return 0;
   if (fn->is_lambda) {
     const MsTy fty = ms_facts_type(&prog->modules.ptr[fn->module].facts, fn->node);
@@ -275,6 +280,7 @@ uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, b
     }
   }
   if (f->result != NULL && !f->result->is_ref) *ret_wrapped = true;
+  if (ret_place != NULL) *ret_place = hir_place_result(prog, fn->module, fn->node, f) != HIR_PLACE_NONE;
   if (hir_type_ref_has_ref(f->result)) {
     *has_ref_result = true;
     if (me != NULL && mask == 0) mask |= UINT64_C(1);

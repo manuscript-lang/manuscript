@@ -352,6 +352,10 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
           ce != NULL ? lower_constant_view(hl->cx, hl->b, &hl->cx->program->modules.ptr[ref->decl.module].facts, ce)
                      : MIR_NONE;
       out = view != MIR_NONE ? view : hl_emit_default_val(hl, ref->decl.module, ce, dst_ty);
+      const MirTyData *dd = dst_ty != MIR_NONE ? mir_ty_data(hl->cx->module, dst_ty) : NULL;
+      if (out != MIR_NONE && dd != NULL && dd->is_opt && mir_b_ty(hl->b, out) == dd->elem) {
+        out = view != MIR_NONE ? mir_b_opt_view(hl->b, out, dst_ty) : mir_b_opt_some(hl->b, out, dst_ty);
+      }
     } else if (ref != NULL && (ref->kind == MS_REF_FUNCTION || (ref->kind == MS_REF_NATIVE && rv->a.place == HIR_NO_PLACE))) {
       out = hl_emit_fn_val(hl, rv, ref, dst_ty);
     } else if (ref != NULL && (ref->kind == MS_REF_METHOD || ref->kind == MS_REF_NATIVE || ref->kind == MS_REF_OPERATION)) {
@@ -630,8 +634,17 @@ void hl_emit_map_insert(HirLowerCtx *hl, HirPlaceId dst, const HirRvalue *rv, Mi
   (void)ms_names_find(hl->cx->program->names, ms_span_of_text("add"), &add);
   const uint32_t add_fn = lower_operation_method(hl->cx, src, add, NULL, 0, MS_TY_NONE, false);
   const MirFunc *af = &hl->cx->module->funcs.ptr[add_fn];
-  const MirValue a[3] = {hl_place_addr(hl, dst, NULL), hl_eval_op(hl, rv->a, af->params[1].ty, true),
-                         hl_eval_op(hl, rv->b, af->params[2].ty, true)};
+  const MirTy kty = af->params[1].ty, vty = af->params[2].ty;
+  const MirValue dst_addr = hl_place_addr(hl, dst, NULL);
+  const MirValue k = hl_eval_op(hl, rv->a, kty, true);
+  const uint32_t imark = hl->inflight_len;
+  const MsTy kms = rv->a.place < hl->hfn->places.len
+                       ? lower_apply_subst(hl->cx, hl->subst, hl->hfn->places.ptr[rv->a.place].ty)
+                       : MS_TY_NONE;
+  hl_inflight_push(hl, k, kms, false);
+  const MirValue v = hl_eval_op(hl, rv->b, vty, true);
+  hl->inflight_len = imark;
+  const MirValue a[3] = {dst_addr, k, v};
   (void)mir_b_call(hl->b, add_fn, a, 3);
   hl_emit_unwind_check(hl);
 }

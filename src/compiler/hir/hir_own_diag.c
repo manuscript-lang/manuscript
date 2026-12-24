@@ -320,7 +320,7 @@ static void hir_compute_result_borrows(MsCheckProgram *prog, HirProgram *hir) {
       }
       uint64_t rmask = facts->result_borrows[fn->node];
       bool has_hold = false, has_ref = false, ret_wrap = false;
-      const uint64_t dmask = hir_declared_hold_mask(prog, fn, &has_hold, &has_ref, &ret_wrap);
+      const uint64_t dmask = hir_declared_hold_mask(prog, fn, &has_hold, &has_ref, &ret_wrap, NULL);
       if (has_ref && dmask != 0) rmask |= HIR_RESULT_BORROWED | dmask;
       const bool declared_ref = (rmask & HIR_RESULT_BORROWED) != 0 || has_ref;
       for (size_t bi = 0; bi < fn->blocks.len; bi++) {

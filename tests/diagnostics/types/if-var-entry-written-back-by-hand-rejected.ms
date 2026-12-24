@@ -15,4 +15,5 @@ test "an if var entry cannot be written back by hand while it borrows the place"
 		l[0] = x
 	}
 }
-// expect-exit: 0
+// expect-error: MS3000 8:9 argument overlaps with mutated `m` in the same call; avoid borrowing and mutating `m` together
+// expect-error: MS3000 15:9 argument overlaps with mutated `l` in the same call; avoid borrowing and mutating `l` together

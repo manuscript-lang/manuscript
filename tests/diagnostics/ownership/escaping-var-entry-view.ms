@@ -58,4 +58,5 @@ fn bad_return_if_var_map_get() Box {
 }
 // expect-error: MS3000 15:5 returned borrow outlives its owner; return an owned `.clone()` instead
 // expect-error: MS3000 21:5 cannot move borrowed value `b` into a new owner; call `.clone()` to copy it, or mark the parameter `move`
+// expect-error: MS3000 35:9 returned borrow outlives its owner; return an owned `.clone()` instead
 // expect-error: MS3000 55:9 returned borrow outlives its owner; return an owned `.clone()` instead

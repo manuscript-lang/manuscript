@@ -69,4 +69,10 @@ fn bad_writeback_after_last_use() Void {
 		void xs.pop()
 	}
 }
-// expect-exit: 0
+// expect-error: MS3000 13:9 cannot invoke mutating callable while `v` still borrows the mutated value; finish using `v` first
+// expect-error: MS3000 12:5 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 22:16 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 30:17 cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 39:16 cannot mutate `xs` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 49:13 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 59:13 cannot mutate `m` while a borrow of it is still live; finish using the borrow first, or clone before mutating
