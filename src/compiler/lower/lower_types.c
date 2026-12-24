@@ -189,6 +189,8 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   MirTypeDef *td = &cx->module->type_defs.ptr[id];
   td->opaque = ms_check_def_opaque(cx->program, def);
   td->bytes = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Bytes);
+  td->ip = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_IpAddress);
+  td->cidr = ms_ty_is(&cx->program->types, ty, MS_BUILTIN_Cidr);
   td->seq_elem1 = is_list ? 1 + seq_elem : 0;
   td->map_key1 = (is_map || is_set) ? 1 + map_key : 0;
   td->map_val1 = is_map ? 1 + map_val : 0;

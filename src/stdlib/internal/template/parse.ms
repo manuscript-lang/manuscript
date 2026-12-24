@@ -164,7 +164,7 @@ fn tokenize(source &String) List[Token]! {
 		close := find_action_close(source, open + 2)
 		if close == null {
 			return error(syntax_error(
-				line: line + text.count("\n"), reason: "unterminated action"
+				line: line + literal.count("\n"), reason: "unterminated action"
 			))
 		}
 
@@ -583,8 +583,18 @@ fn closing_kind(word, rest &String) Closing {
 }
 
 fn valid_loop_name(name &String) Bool {
-	if name.is_empty() or name.contains(".") { return false }
-	return is_word_start(name.view_bytes()[0])
+	bytes := name.view_bytes()
+	if bytes.is_empty() or not is_word_start(bytes[0]) { return false }
+
+	var i UInt = 1
+
+	while i < bytes.length() {
+		if not (is_word_start(bytes[i]) or is_digit(bytes[i])) { return false }
+
+		i += 1
+	}
+
+	return true
 }
 
 type Builder {

@@ -76,13 +76,14 @@ export fn parse_address(text &String) Address! {
 	}
 
 	if name.starts_with("\"") {
-		if name.length() < 2 or not name.ends_with("\"") {
+		unquoted := unquote_display_name(name)
+		if unquoted == null {
 			return error(mail_error("mail: invalid address"))
 		}
 
-		name = name.view(
-			1, name.length() - 1
-		).replace_each({"\\\"": "\"", "\\\\": "\\"})
+		name = unquoted
+	} else if name.contains("\"") {
+		return error(mail_error("mail: invalid address"))
 	}
 
 	if not valid_address(address) {
@@ -92,6 +93,40 @@ export fn parse_address(text &String) Address! {
 	return ok(Address(
 		name: if name.is_empty() { null } else { decode_words(name) }, address: address
 	))
+}
+
+fn unquote_display_name(raw &String) String? {
+	bytes := raw.view_bytes()
+	n := bytes.length()
+	if n < 2 or bytes[0] != b'"' { return null }
+
+	var out = BytesBuilder()
+	var i UInt = 1
+	var closed = false
+
+	while i < n {
+		b := bytes[i]
+
+		if b == b'\\' {
+			if i + 1 >= n { return null }
+
+			out.append(bytes[i + 1])
+			i += 2
+			continue
+		}
+
+		if b == b'"' {
+			closed = i + 1 == n
+			break
+		}
+
+		out.append(b)
+		i += 1
+	}
+
+	if not closed { return null }
+
+	return out.build().decode_utf8()
 }
 
 fn valid_address(address &String) Bool {

@@ -227,11 +227,15 @@ static MsExpr *type_value(Parser *p, const MsTypeRef *t) {
   if (t->kind != MS_TYPE_NAMED) return NULL;
   MsSpan full = ms_names_span(p->names, t->name); size_t i = 0, lo = 0, hi = p->ntokens;
   while (i < full.len && full.ptr[i] != '.') i++;
-  MsExpr *e = parse_mk_name(p, t->pos, ms_names_intern(p->names, ms_span_of(full.ptr, i)));
   while (lo < hi) { size_t mid = (lo + hi) / 2; if (p->tokens[mid].pos.offset < t->pos.offset) lo = mid + 1; else hi = mid; }
+  MsExpr *e = parse_mk_name(p, t->pos, ms_names_intern(p->names, ms_span_of(full.ptr, i)));
+  if (lo < p->ntokens) e->end = p->tokens[lo].end;
   for (size_t idx = 0; i < full.len; idx++) {
     size_t j = ++i; while (j < full.len && full.ptr[j] != '.') j++;
-    e = parse_mk_member(p, p->tokens[lo + 2 * (idx + 1)].pos, e, ms_names_intern(p->names, ms_span_of(full.ptr + i, j - i))); i = j;
+    const size_t tok = lo + 2 * (idx + 1);
+    e = parse_mk_member(p, p->tokens[tok].pos, e, ms_names_intern(p->names, ms_span_of(full.ptr + i, j - i)));
+    if (tok < p->ntokens) e->end = p->tokens[tok].end;
+    i = j;
   }
   if (t->args.len != 0) {
     MsTypeRefs types = parse_copy_types(p, t->args); MsExpr *value = t->args.len == 1 ? type_value(p, t->args.ptr[0]) : NULL;

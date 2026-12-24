@@ -147,18 +147,40 @@ static void map_update(const TerseScan *scan, const MsStmt *s) {
   static const char *const SYMBOLS[] = {[MS_B_ADD] = "+=", [MS_B_SUB] = "-=", [MS_B_MUL] = "*=", [MS_B_DIV] = "/=",
                                         [MS_B_REM] = "%="};
   if (value->kind != MS_E_BINARY || value->op < MS_B_ADD || value->op > MS_B_REM) return;
-  const MsExpr *lookup = member_call(scan, value->u.bin.left, "get", 0);
-  const MsExpr *again = lookup == NULL ? NULL : member_call(scan, lookup, "get", 1);
-  if (again == NULL || lookup->u.call.args.ptr[0].has_name || !is_path(lookup->u.call.args.ptr[0].value)) return;
+  const MsExpr *again = NULL, *key_expr = NULL;
+  MsExpr *idx_left = NULL, *idx_key = NULL;
+  if (ms_expr_index(value->u.bin.left, &idx_left, &idx_key) &&
+      value->u.bin.left->pos.offset > map->end.offset) {
+    again = idx_left;
+    key_expr = idx_key;
+  } else {
+    const MsExpr *lookup = member_call(scan, value->u.bin.left, "get", 0);
+    again = lookup == NULL ? NULL : member_call(scan, lookup, "get", 1);
+    if (again != NULL && !lookup->u.call.args.ptr[0].has_name) key_expr = lookup->u.call.args.ptr[0].value;
+  }
+  if (again == NULL || key_expr == NULL || !is_path(key_expr)) return;
   MsSpan map_text = {0}, again_text = {0}, key_text = {0}, index_text = {0}, rest = {0}, whole = {0};
+  const MsSpan source = scan->module->source;
+  const size_t op_after = value->u.bin.left->end.offset;
+  size_t rfrom = ms_expr_start(value->u.bin.right).offset, rto = value->u.bin.right->end.offset;
+  if (!ms_lint_balance_parens(source, &rfrom, &rto)) return;
+  for (;;) {
+    size_t lp = rfrom, rp = rto;
+    while (lp > op_after && (source.ptr[lp - 1] == ' ' || source.ptr[lp - 1] == '\t')) lp--;
+    while (rp < source.len && (source.ptr[rp] == ' ' || source.ptr[rp] == '\t')) rp++;
+    if (lp <= op_after || source.ptr[lp - 1] != '(' || rp >= source.len || source.ptr[rp] != ')') break;
+    rfrom = lp - 1;
+    rto = rp + 1;
+  }
   if (!expr_text(scan, map, &map_text) || !expr_text(scan, again, &again_text) ||
-      !expr_text(scan, lookup->u.call.args.ptr[0].value, &key_text) ||
-      !expr_text(scan, call->u.call.args.ptr[0].value, &index_text) || !expr_text(scan, value->u.bin.right, &rest)) {
+      !expr_text(scan, key_expr, &key_text) || !expr_text(scan, call->u.call.args.ptr[0].value, &index_text) ||
+      !span_of(scan, rfrom, rto, &rest)) {
     return;
   }
   const MsSpan cloned = ms_message_format(scan->arena, "%S.clone()", key_text);
   const bool same_index = ms_span_equal(index_text, key_text) || ms_span_equal(index_text, cloned);
-  const size_t from = s->pos.offset, to = value->u.bin.right->end.offset;
+  size_t from = s->pos.offset, to = rto;
+  if (!ms_lint_balance_parens(source, &from, &to) || from != s->pos.offset) return;
   if (!ms_span_equal(map_text, again_text) || !same_index || !span_of(scan, from, to, &whole) ||
       contains_text(whole, "//") || contains_text(whole, "\n")) {
     return;
@@ -175,9 +197,32 @@ typedef struct Uses {
   size_t reads, writes;
 } Uses;
 
+static MsName path_root(const MsExpr *e) {
+  while (e != NULL) {
+    if (e->kind == MS_E_NAME) return e->u.sym;
+    if (e->kind == MS_E_MEMBER) e = e->u.member.left;
+    else return 0;
+  }
+  return 0;
+}
+
 static void uses_stmt(void *context, const MsStmt *s) {
   Uses *uses = context;
-  if (s->kind == MS_S_ASSIGN && !s->u.assign.member_target && s->u.assign.name == uses->name) uses->writes++;
+  if (s->kind == MS_S_ASSIGN) {
+    const MsName root = s->u.assign.member_target ? path_root(s->u.assign.target) : s->u.assign.name;
+    if (root == uses->name) uses->writes++;
+  }
+}
+
+static void check_var_arg(Uses *uses, const MsCall *call, const MsExpr *value) {
+  if (path_root(value) != uses->name) return;
+  for (uint32_t k = 0; k < call->arg_count; k++) {
+    if (call->args[k].source == MS_ARG_WRITTEN && call->args[k].node.node == value->id &&
+        (call->args[k].flags & MS_PARAM_VAR) != 0) {
+      uses->writes++;
+      return;
+    }
+  }
 }
 
 static void uses_expr(void *context, const MsExpr *e) {
@@ -186,14 +231,12 @@ static void uses_expr(void *context, const MsExpr *e) {
     uses->reads++;
   } else if (e->kind == MS_E_CALL) {
     const MsCall *call = ms_facts_call(&uses->scan->module->facts, e->id);
-    for (uint32_t i = 0; call != NULL && i < e->u.call.args.len; i++) {
-      const MsExpr *value = e->u.call.args.ptr[i].value;
-      for (uint32_t k = 0; k < call->arg_count; k++) {
-        if (call->args[k].source == MS_ARG_WRITTEN && call->args[k].node.node == value->id &&
-            (call->args[k].flags & MS_PARAM_VAR) != 0 && value->kind == MS_E_NAME && value->u.sym == uses->name) {
-          uses->writes++;
-        }
-      }
+    if (call == NULL) return;
+    if (e->u.call.callee->kind == MS_E_MEMBER) {
+      check_var_arg(uses, call, e->u.call.callee->u.member.left);
+    }
+    for (uint32_t i = 0; i < e->u.call.args.len; i++) {
+      check_var_arg(uses, call, e->u.call.args.ptr[i].value);
     }
   }
 }

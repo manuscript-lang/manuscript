@@ -4,6 +4,7 @@
 
 #include <stdlib.h>
 
+#include "compiler/syntax/lex.h"
 #include "compiler/syntax/token.h"
 #include "compiler/syntax/walk.h"
 #include "tooling/decl_header.h"
@@ -354,7 +355,17 @@ static bool declared_label(const LspAnalysis *analysis, MsStrBuild *label, MsStr
       if (from == line_start) continue; /* fields sharing a declaration line (`x, y Int`) are written once */
       line_start = from;
       size_t to = from;
-      while (to < source.len && source.ptr[to] != '\n' && !(source.ptr[to] == '/' && to + 1 < source.len && source.ptr[to + 1] == '/')) to++;
+      while (to < source.len && source.ptr[to] != '\n') to++;
+      const MsSpan line_span = ms_span_of(source.ptr + from, to - from);
+      MsSkimSpan *skims = NULL;
+      const size_t nskims = ms_lex_skim(&scratch, line_span, &skims);
+      for (size_t k = 0; k < nskims; k++) {
+        if (skims[k].kind == MS_SKIM_COMMENT && skims[k].start + 1 < line_span.len &&
+            line_span.ptr[skims[k].start] == '/' && line_span.ptr[skims[k].start + 1] == '/') {
+          to = from + skims[k].start;
+          break;
+        }
+      }
       while (from < to && (source.ptr[from] == ' ' || source.ptr[from] == '\t')) from++;
       while (to > from && (source.ptr[to - 1] == ' ' || source.ptr[to - 1] == '\t' || source.ptr[to - 1] == '\r')) to--;
       if (!first) ms_strbuild_append_text(&raw, ", ");
