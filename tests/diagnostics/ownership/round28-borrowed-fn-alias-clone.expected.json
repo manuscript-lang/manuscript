@@ -5,6 +5,6 @@
   "expected": {
     "exit_code": 1,
     "stdout": "",
-    "stderr": "<DIR>/round28-borrowed-fn-alias-clone.ms:7:5: type: cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`\n   |\n 7 |     return g.clone()\n   |     ^\n<DIR>/round28-borrowed-fn-alias-clone.ms:12:9: type: cannot move a borrowed value into a new owner; call `.clone()` to copy it\n    |\n 12 |     out.append(g.clone())\n    |         ^\n<DIR>/round28-borrowed-fn-alias-clone.ms:16:5: type: cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`\n    |\n 16 |     return opt.clone()\n    |     ^\n3 errors; fix them and re-run\n"
+    "stderr": "<DIR>/round28-borrowed-fn-alias-clone.ms:11:5: type: cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`\n    |\n 11 |     return g.clone()\n    |     ^\n<DIR>/round28-borrowed-fn-alias-clone.ms:16:9: type: cannot move a borrowed value into a new owner; call `.clone()` to copy it\n    |\n 16 |     out.append(g.clone())\n    |         ^\n<DIR>/round28-borrowed-fn-alias-clone.ms:20:5: type: cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`\n    |\n 20 |     return v.item.clone()\n    |     ^\n<DIR>/round28-borrowed-fn-alias-clone.ms:27:5: type: escaping closure cannot mutate captured `var x`; keep the closure local or bind a copy\n    |\n 27 |     f := () => {\n    |     ^\n4 errors; fix them and re-run\n"
   }
 }

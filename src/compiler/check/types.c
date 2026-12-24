@@ -544,9 +544,6 @@ static bool can_borrow_fn_within(MsCheckProgram *program, MsTy ty, MsTyList *see
   if (ty == MS_TY_NONE) return false;
   const MsTy u = ms_ty_unref(&program->types, ty);
   if (ms_ty_kind(&program->types, u) == MS_TY_FUNCTION) return true;
-  if (ms_ty_is(&program->types, u, MS_BUILTIN_Nullable) || ms_ty_is(&program->types, u, MS_BUILTIN_Result)) {
-    return ms_ty_arg_count(&program->types, u) >= 1 && can_borrow_fn_within(program, ms_ty_args(&program->types, u)[0], seen);
-  }
   if (!ms_check_look_record(program, u)) return false;
   for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == u) return false;
   const MsTyRow *row = ms_ty_row(&program->types, u);
