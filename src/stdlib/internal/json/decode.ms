@@ -1,22 +1,15 @@
 // ms: allow_effect ffi
 
 import (
-	ConstPtr, Ptr, c_fn, const_pointer_to, pointer_to from "@std/c.ms",
+	ConstPtr, Ptr, const_pointer_to, pointer_to from "@std/c.ms",
 	base64_decode from "@std/data/encoding.ms",
 	JsonValue from "@std/data/json.ms",
 
-	memcpy, ms_free, to_u8 from "@std/internal/abi/c.ms",
+	memcpy, ms_free from "@std/internal/abi/c.ms",
 	* as data_abi from "@std/internal/abi/data.ms",
-	msstd_json_read_register, msstd_sh_read_str,
-	msstd_sh_set_err from "@std/internal/abi/data.ms",
-	MS_STATUS_INVALID_DATA, MS_STATUS_OK from "@std/internal/abi/status.ms",
-	parse_json_value from "@std/internal/json/doc.ms",
 	parse_i64_span, parse_u64_span, valid_float_text from "@std/internal/json/lex.ms",
 	* as jshape from "@std/internal/json/shape.ms",
-	Shape, jr_zero, sh_cptr_field, sh_i64, sh_members_base, sh_opt_ptr_field,
-	sh_ptr_field, sh_root, sh_shapes_base, sh_u32,
-	sh_u32_raw from "@std/internal/json/shape.ms",
-	cb_parse_tree, check_limits, try_stream_decode from "@std/internal/json/stream.ms",
+	Shape, jr_zero, sh_u32, sh_u32_raw from "@std/internal/json/shape.ms",
 	member_offset from "@std/internal/json/write.ms",
 	ptr_byte_add, ptr_init from "@std/internal/runtime/mem.ms",
 )
@@ -38,6 +31,9 @@ export type Dec {
 	path List[String] = []
 	err String = "invalid data"
 	unwound Bool = false
+	// On the first omitted default, unwind the partial result. Check the whole
+	// tree without constructing aggregates before enabling user code.
+	pending, checking Bool = false
 }
 
 // A run of `cnt` members starting at `first`, decoded into `base`.
@@ -179,7 +175,7 @@ fn decode_string(var dc &Dec, val &JsonValue, slot Ptr[Void]) Bool {
 	text := val.as_string()
 	if text == null { return expected_kind(dc, "string", val) }
 
-	data_abi.msstd_sh_set_str(slot, text)
+	if not dc.checking { data_abi.msstd_sh_set_str(slot, text) }
 	return true
 }
 
@@ -189,7 +185,7 @@ fn decode_bytes(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
 	if text == null { return expected_kind(dc, "string", val) }
 
 	if bs := base64_decode(text) {
-		data_abi.msstd_sh_set_bytes(slot, bs)
+		if not dc.checking { data_abi.msstd_sh_set_bytes(slot, bs) }
 		return true
 	}
 
@@ -209,10 +205,31 @@ fn decode_scalar(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
 	return misfit(dc, sp, val)
 }
 
+// While checking, children consume their own temporary values. Never put an
+// incomplete record into a container or drop it as a fully initialized value.
+fn check_items(var dc &Dec, elem UInt, items &List[JsonValue], depth Int) Bool {
+	size := load_shape(dc, elem).size
+	slot := jshape.jr_alloc(size)
+
+	for i in 0..items.length() {
+		jr_zero(slot, size)
+
+		if not decode_with(dc, elem, items[i], slot, depth + 1) {
+			dc.path.append(f"[{i}]")
+			ms_free(slot)
+			return false
+		}
+	}
+
+	ms_free(slot)
+	return true
+}
+
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn decode_list(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void], depth Int) Bool {
 	items := val.as_list()
 	if items == null { return expected_kind(dc, "array", val) }
+	if dc.checking { return check_items(dc, sp.elem, items, depth) }
 
 	cnt := items.length()
 	var el_sz UInt = 0
@@ -238,6 +255,7 @@ fn decode_list(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void], depth Int
 fn decode_set(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void], depth Int) Bool {
 	items := val.as_list()
 	if items == null { return expected_kind(dc, "array", val) }
+	if dc.checking { return check_items(dc, sp.elem, items, depth) }
 
 	cnt := items.length()
 	k_sz := load_shape(dc, sp.elem).size
@@ -334,6 +352,12 @@ fn map_entry(var dc &Dec, mc &MapCtx, kn &String, child &JsonValue) Bool {
 		return false
 	}
 
+	// Data maps have String keys, already unique in the parsed object.
+	if dc.checking {
+		data_abi.msstd_jr_drop_slot(dc.table, mc.key.idx, mc.k_sl)
+		return true
+	}
+
 	added := data_abi.msstd_jr_map_op(
 		1, mc.slot, dc.table, mc.key.idx, mc.v_idx, 0, mc.k_sl, mc.v_sl
 	)
@@ -376,10 +400,10 @@ fn decode_map(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void], depth Int)
 
 	ms_free(k_sl)
 	ms_free(v_sl)
-	if ok { return true }
+	if ok and not dc.checking { return true }
 
 	void data_abi.msstd_jr_map_op(2, slot, dc.table, sp.elem, sp.value, 0, null, null)
-	return false
+	return ok
 }
 
 fn decode_container(
@@ -396,7 +420,7 @@ fn decode_container(
 	return decode_map(dc, sp, val, slot, depth)
 }
 
-fn decode_heap_optional(
+fn decode_indirect(
 	var dc &Dec,
 	sp &Shape,
 	val &JsonValue,
@@ -405,10 +429,11 @@ fn decode_heap_optional(
 	depth Int
 ) Bool {
 	blk := jshape.jr_alloc(load_shape(dc, sp.elem).size)
+	ok := decode_with(dc, sp.elem, val, blk, depth)
 
-	if not decode_with(dc, sp.elem, val, blk, depth + 1) {
+	if not ok or dc.checking {
 		ms_free(blk)
-		return false
+		return ok
 	}
 
 	jshape.jr_write_ptr(slot, blk)
@@ -425,7 +450,7 @@ fn decode_optional(
 ) Bool {
 	if val.is_null() { return jshape.jr_write_none(sp.flags, slot) }
 	if (sp.flags & jshape.SH_FLAG_HEAP_PAYLOAD) != 0 {
-		return decode_heap_optional(dc, sp, val, slot, depth)
+		return decode_indirect(dc, sp, val, slot, depth + 1)
 	}
 
 	nullable := (sp.flags & jshape.SH_FLAG_NULLABLE) != 0
@@ -439,6 +464,8 @@ fn decode_optional(
 
 // Drops the first `upto` fields of `fl` that were already decoded.
 fn drop_fields(var dc &Dec, fl &Fields, upto UInt) Void {
+	if dc.checking { return }
+
 	for done in 0..upto {
 		mp := jshape.sh_at(dc.members, (fl.first + done) * 32).as_const()
 		slot := ptr_byte_add(fl.base.as_const(), member_offset(sh_u32_raw(mp, 8)))
@@ -451,6 +478,13 @@ fn decode_absent_field(var dc &Dec, fl &Fields, i, f_shape, name_off UInt) Int {
 	slot := ptr_byte_add(fl.base.as_const(), member_offset(sh_u32_raw(mp, 8)))
 
 	if (sh_u32_raw(mp, 24).to_int() & jshape.SH_MEMBER_DEFAULT) != 0 {
+		if dc.checking { return 1 }
+
+		if not dc.pending {
+			dc.pending = true
+			return 0
+		}
+
 		rc := data_abi.msstd_jr_run_default(
 			dc.table, fl.first + i, slot, fl.base.as_const()
 		)
@@ -617,9 +651,9 @@ fn decode_aggregate(
 	}
 	if not boxed { return ok }
 
-	if not ok {
+	if not ok or dc.checking {
 		ms_free(base)
-		return false
+		return ok
 	}
 
 	jshape.jr_write_ptr(slot, base)
@@ -641,6 +675,7 @@ fn decode_array(
 			dc, f"expected array of length {sp.count}, found {items.length()}"
 		)
 	}
+	if dc.checking { return check_items(dc, sp.elem, items, depth) }
 
 	boxed := (sp.flags & jshape.SH_FLAG_BOXED) != 0
 	base := if boxed { jshape.jr_alloc(sp.value) } else { slot }
@@ -685,8 +720,12 @@ fn decode_special(
 	if sp.kind == jshape.SH_DECIMAL or sp.kind == jshape.SH_BIGINT {
 		text := number_text(val)
 		if text == null { return expected_kind(dc, "number", val) }
+		if not jshape.jr_decode_num(sp.kind, text, slot) {
+			return misfit(dc, sp, val)
+		}
 
-		return jshape.jr_decode_num(sp.kind, text, slot) or misfit(dc, sp, val)
+		if dc.checking { data_abi.msstd_jr_drop_slot(dc.table, sp.idx, slot) }
+		return true
 	}
 
 	return decode_extra(dc, sp, val, slot, depth)
@@ -703,6 +742,8 @@ fn decode_extra(
 	if sp.kind == jshape.SH_ARRAY { return decode_array(dc, sp, val, slot, depth) }
 
 	if sp.kind == jshape.SH_SHARED {
+		if dc.checking { return decode_indirect(dc, sp, val, slot, depth) }
+
 		cell := data_abi.msstd_jr_shared_alloc(dc.table, sp.elem)
 		return jshape.jr_shared_finish(
 			slot, cell, decode_with(dc, sp.elem, val, cell, depth)
@@ -712,18 +753,29 @@ fn decode_extra(
 	return misfit(dc, sp, val)
 }
 
-// Decodes `val` into `slot` as shape `idx`; on failure `dc.err` records where.
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn decode_with(var dc &Dec, idx UInt, val &JsonValue, slot Ptr[Void], depth Int) Bool {
+fn decode_document(dc &Dec, val &JsonValue, slot Ptr[Void]) Bool {
+	if dc.checking { return true }
+
+	dst Ptr[JsonValue] := slot
+	ptr_init[JsonValue](dst, val.clone())
+	return true
+}
+
+// Decodes `val` into `slot` as shape `idx`; on failure `dc.err` records where.
+export fn decode_with(
+	var dc &Dec,
+	idx UInt,
+	val &JsonValue,
+	// ms: allow MSL143 the shape walker reads erased memory by byte offset
+	slot Ptr[Void],
+	depth Int
+) Bool {
 	sp := load_shape(dc, idx)
 	if depth >= jshape.MAX_DECODE_DEPTH { return misfit(dc, sp, val) }
-
 	if jshape.sh_is_json_tree(sp.kind, sp.flags) {
-		dst Ptr[JsonValue] := slot
-		ptr_init[JsonValue](dst, val.clone())
-		return true
+		return decode_document(dc, val, slot)
 	}
-
 	if sp.kind == jshape.SH_IP or sp.kind == jshape.SH_CIDR {
 		return decode_special(dc, sp, val, slot, depth)
 	}
@@ -740,48 +792,4 @@ fn decode_with(var dc &Dec, idx UInt, val &JsonValue, slot Ptr[Void], depth Int)
 	}
 
 	return decode_special(dc, sp, val, slot, depth)
-}
-
-// The fields of the C `JsonReadReq` (shape.c), 8 bytes apiece: the text, the three
-// optional bounds, then the typed-decode or tree-build inputs and the outputs.
-READ_TEXT := 0
-READ_TABLE := 56
-READ_IGNORE_UNKNOWN := 80
-READ_OUT := 88
-READ_ERR := 96
-
-// ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn cb_decode(req ConstPtr[Void]) UInt8 {
-	text := msstd_sh_read_str(sh_cptr_field(req, READ_TEXT))
-	lim := check_limits(text.length(), req)
-	if lim.status != MS_STATUS_OK { return to_u8(lim.status) }
-
-	sr := try_stream_decode(req, text, lim.max_depth, lim.max_values)
-	if sr != 0 { return if sr == 1 { 0 } else { 255 } }
-
-	err := sh_opt_ptr_field(req, READ_ERR)
-	res := parse_json_value(text, lim.max_depth, lim.max_values, err)
-	if res.status != MS_STATUS_OK { return to_u8(res.status) }
-
-	table := sh_cptr_field(req, READ_TABLE)
-	var dc = Dec(
-		table: table, shapes: sh_shapes_base(table), members: sh_members_base(table),
-		strict: sh_i64(req, READ_IGNORE_UNKNOWN) == 0
-	)
-	root := sh_root(table)
-	out := sh_ptr_field(req, READ_OUT)
-	jr_zero(out, load_shape(dc, root).size)
-	if decode_with(dc, root, res.value, out, 0) { return 0 }
-	if dc.unwound { return 255 }
-
-	if err != null {
-		msstd_sh_set_err(
-			err, f"invalid data: at ${dc.path.reversed().join("")}: {dc.err}"
-		)
-	}
-	return to_u8(MS_STATUS_INVALID_DATA)
-}
-
-export fn json_read_register() Void {
-	msstd_json_read_register(c_fn(cb_parse_tree), c_fn(cb_decode))
 }
