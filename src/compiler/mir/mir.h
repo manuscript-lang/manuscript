@@ -317,6 +317,7 @@ MirTy mir_ty_intern(MirModule *module, const MirTyData *data);
 MS_NODISCARD MS_NONNULL bool mir_ty_find(const MirModule *module, const MirTyData *data, MirTy *out);
 MirTy mir_ty_ref(MirModule *module, MirTy elem);
 bool mir_ty_holds_ref(const MirModule *module, MirTy ty);
+bool mir_ty_holds_borrow_or_ref(const MirModule *module, MirTy ty);
 MirTy mir_ty_opt(MirModule *module, MirTy elem);
 MS_NODISCARD MS_NONNULL bool mir_ty_opt_find(const MirModule *module, MirTy elem, MirTy *out);
 MirTy mir_ty_array(MirModule *module, MirTy elem, uint32_t len);

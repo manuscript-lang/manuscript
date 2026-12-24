@@ -75,6 +75,9 @@ MirTy hl_place_mty(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, HirPl
 
 MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_owned);
 MirValue hl_apply_conv_op(HirLowerCtx *hl, HirOperand op, MirValue val, bool want_owned);
+MirValue hl_box_borrowed_ret_view(HirLowerCtx *hl, MirValue raw_rv, MirValue rv, MirTy rty);
+bool hl_bound_resolve_op(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirRvalue *rv,
+                         uint32_t *callee_out, bool *mutating_out, const MsMethodEntry **entry_out);
 
 MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty);
 MirValue hl_var_arg_addr(HirLowerCtx *hl, HirPlaceId pid);
