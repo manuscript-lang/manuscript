@@ -274,7 +274,7 @@ bool fmt_group_names(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens,
     const MsTok k = (MsTok)tokens[i].kind;
     if (k == MS_T_Fn) {
       const size_t open = find_decl_open(&c, i, MS_T_LParen);
-      if (open != FMT_NONE && open > i + 1) join_list(&c, open);
+      if (open != FMT_NONE) join_list(&c, open);
     } else if ((k == MS_T_Type || k == MS_T_Enum) && at_statement_start(&c, i)) {
       const size_t open = find_decl_open(&c, i, MS_T_BlockOpen);
       if (open != FMT_NONE) join_block(&c, open, k == MS_T_Enum);

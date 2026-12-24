@@ -636,6 +636,13 @@ static void test_round24_lint_and_fmt_soundness(void) {
   CHECK(ms_span_equal(ms_strbuild_span(&fmt_out), ms_span_of_text(src_fn_var)));
   ms_strbuild_free(&fmt_out);
 
+  const char *src_lambda_in = "fn sub() fn(Int, Int) Int => fn(left Int, right Int) Int => left - right\n";
+  const char *src_lambda_want = "fn sub() fn(Int, Int) Int => fn(left, right Int) Int => left - right\n";
+  fmt_out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_lambda_in), &fmt_out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&fmt_out), ms_span_of_text(src_lambda_want)));
+  ms_strbuild_free(&fmt_out);
+
   ms_arena_free(&arena);
 }
 
