@@ -300,15 +300,19 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     methods[i].consumes = declared != NULL && declared->consuming;
     const MsTy ret_ms = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, fn), subst.vars, subst.args, subst.count);
     methods[i].ret = lower_type(cx, &subst, ms_ty_result(&cx->program->types, fn));
-    methods[i].ret_borrowed =
+    const bool iface_ret = lower_is_iface_or_opt(cx->module, methods[i].ret);
+    const bool decl_ref_ret =
         declared != NULL && declared->func.result != NULL && declared->func.result->is_ref &&
         (mir_needs_clone(cx->module, methods[i].ret) || (ret_ms != MS_TY_NONE && ms_check_holds_resource(cx->program, ret_ms)));
+    methods[i].ret_borrowed = decl_ref_ret && !iface_ret;
+    methods[i].ret_view = decl_ref_ret && iface_ret;
     const MsTypeRef *written = declared != NULL ? declared->func.result : NULL;
     if (!lower_ty_is_view(cx->module, methods[i].ret) && hir_written_place(cx->program, fn, written) != HIR_PLACE_NONE) {
       /* The operation returns the address of a part: like the function behind it, it takes every parameter it does
        * not consume by address. */
       methods[i].ret = MIR_PTR;
       methods[i].ret_borrowed = false;
+      methods[i].ret_view = false;
       /* An interface value already holds the address of what is behind it. */
       const MsTyParam *iparams = ms_ty_params(&cx->program->types, instance);
       for (size_t p = 0; p < count; p++) {

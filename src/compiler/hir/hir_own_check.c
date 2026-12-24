@@ -306,7 +306,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
             }
           }
         }
-        if (t.dst < np && call != NULL && hir_call_is_clone(prog, t.expr)) {
+        if (t.dst < np && call != NULL && hir_call_is_clone(prog, call, t.expr, fn->places.ptr[t.dst].ty)) {
           const HirLocal dr = fn->places.ptr[t.dst].root;
           const MsTy dty = fn->places.ptr[t.dst].ty;
           if (t.nargs > 0 && t.args[0].place < np && dty != MS_TY_NONE &&
@@ -446,7 +446,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
 
   /* ---- Single-pass diagnostic checks (sharing live_in / live_out with freeze check) ---- */
   HirLiveSet lv = {0};
-  hir_compute_liveness(&scratch, fn, track_extra, &lv);
+  hir_compute_liveness(&scratch, hir, fn, track_extra, &lv);
   const bool decl_ret_borrow = has_hold_param || has_ref_result;
   const bool ret_allows_borrow = has_ref_result || is_look_or_ref(prog, fn->ret);
   bool saw_return = false, any_return_borrows = false, fn_returns_fn = fn->is_lambda;
@@ -601,6 +601,11 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           }
           if (((fn->locals.ptr[ol].flags & HIR_LF_VAR) != 0 || mut_mask[ol] != NULL) &&
               hir_closure_mutates_local(prog, hir, ch, ch->captures.ptr[ci].inner_local, 0)) {
+            if (ch_esc && !(moves && ms_check_holds_resource(prog, oty))) {
+              own_reportf(prog, fn->module, s.pos,
+                          "escaping closure cannot mutate captured `var %N`; keep the closure local or bind a copy",
+                          local_display_name(fn, ol));
+            }
             if (mut_mask[ol] != NULL) bits_or_into(&scratch, mut_mask, dr, mut_mask[ol], st_nw);
             else (void)bit_set(ensure_bits_row(&scratch, mut_mask, dr, st_nw), ol);
           }
@@ -642,7 +647,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
         if_var_own[fn->places.ptr[t.dst].root] = fn->places.ptr[t.args[0].place].root;
       }
       const MsCall *call = ms_facts_call(facts, t.ast);
-      if (hir_call_is_clone(prog, t.expr) && t.nargs > 0 && t.args[0].place < np) {
+      const MsTy call_dst_ty = t.dst < np ? fn->places.ptr[t.dst].ty : MS_TY_NONE;
+      if (hir_call_is_clone(prog, call, t.expr, call_dst_ty) && t.nargs > 0 && t.args[0].place < np) {
         const HirLocal ar = fn->places.ptr[t.args[0].place].root;
         if (t.dst < np && mut_mask[ar] != NULL) bits_or_into(&scratch, mut_mask, fn->places.ptr[t.dst].root, mut_mask[ar], st_nw);
         const MsTy rty = ms_ty_unref(&prog->types, fn->places.ptr[t.args[0].place].ty);

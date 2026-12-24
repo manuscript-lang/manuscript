@@ -171,7 +171,7 @@ static void mark_escaping_func(MsCheckProgram *prog, HirProgram *hir, const HirF
       if (t.kind == HT_CALL && t.dst < np && esc[fn->places.ptr[t.dst].root]) {
         const MsCall *call = ms_facts_call(facts, t.ast);
         const MsTy dst_ty = fn->places.ptr[t.dst].ty;
-        if (hir_call_is_clone(prog, t.expr) && t.nargs > 0 && t.args[0].place < np) {
+        if (hir_call_is_clone(prog, call, t.expr, dst_ty) && t.nargs > 0 && t.args[0].place < np) {
           const HirLocal sr = fn->places.ptr[t.args[0].place].root;
           if (!esc[sr]) { esc[sr] = 1; changed = true; }
         }

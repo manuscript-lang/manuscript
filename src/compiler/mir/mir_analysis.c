@@ -8,6 +8,7 @@
 static bool result_is_borrow(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
   case MOP_TypeGet: return true;
+  case MOP_IfaceNew: return mir_iface_is_view(inst);
   case MOP_Const: return !mir_const_is_undef_owned(inst);
   case MOP_Load: return !mir_load_is_take(inst);
   case MOP_AltGet: return !mir_alt_is_take(inst);
@@ -68,7 +69,7 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
         if (c->fields[f].borrowed && mir_ty_data(module, c->fields[f].ty)->kind != MK_IFACE) out[f] = MM_BORROW;
     }
     return;
-  case MOP_IfaceNew: if (mir_iface_is_borrow(inst) || mir_iface_is_own(inst) || mir_iface_is_is(inst)) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
+  case MOP_IfaceNew: if (mir_iface_is_borrow(inst) || mir_iface_is_own(inst) || mir_iface_is_is(inst) || mir_iface_is_view(inst)) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
   case MOP_Drop: one_moved(out, count, count > 1 ? 1u : 0u); return;
   case MOP_Release: if (mir_release_is_iface_destroy(inst)) fill_modes(out, count, MM_BORROW); else one_moved(out, count, 0); return;
   case MOP_Store: if (mir_store_is_put(inst)) one_moved(out, count, 1); else fill_modes(out, count, MM_BORROW); return;
@@ -94,10 +95,15 @@ void mir_arg_modes(const MirModule *module, const MirFunc *func, const MirInst *
 
 bool mir_result_views(const MirModule *module, const MirFunc *func, const MirInst *inst) {
   switch ((MirOp)inst->op) {
-  case MOP_IfaceNew: return mir_iface_is_borrow(inst);
+  case MOP_IfaceNew: return mir_iface_is_borrow(inst) || mir_iface_is_view(inst);
   case MOP_Call:
     if (mir_call_fn(inst) && module->funcs.ptr[inst->imm.a].ret_view) return true;
     if (mir_call_ext(inst) && module->externs.ptr[inst->imm.a].role == MR_VIEW_RESULT) return true;
+    if (mir_call_method(inst) && inst->imm.a < module->ifaces.len &&
+        inst->imm.b < module->ifaces.ptr[inst->imm.a].nmethods &&
+        module->ifaces.ptr[inst->imm.a].methods[inst->imm.b].ret_view) {
+      return true;
+    }
     break;
   case MOP_AltNew: if (!mir_alt_is_view(inst)) return false; break;
   case MOP_Conv: if (!mir_conv_alt_borrow(inst)) return false; break;
@@ -316,6 +322,34 @@ static bool borrows_argument(const MirModule *module, const MirInst *inst, uint3
   return mir_call_ind(inst) && index == 0;
 }
 
+static bool call_may_return_borrow(const MirModule *m, const MirFunc *f, const MirInst *in) {
+  if (in->res == MIR_NONE) return false;
+  if (mir_result_views(m, f, in)) return true;
+  MirMode mode = MM_MOVE;
+  if (mir_result_mode(m, f, in, &mode) && mode == MM_BORROW) return true;
+  const MirTy rty = mir_value_ty(f, in->res);
+  if (rty == MIR_PTR) return true;
+  const MirTyData *d = mir_ty_data(m, rty);
+  if (d->kind == MK_REF || (d->is_opt && (d->elem == MIR_PTR || mir_ty_data(m, d->elem)->kind == MK_REF))) return true;
+  if (d->kind == MK_TYPE && d->id < m->type_defs.len) {
+    const MirTypeDef *td = &m->type_defs.ptr[d->id];
+    for (uint32_t fi = 0; fi < td->nfields; fi++) if (td->fields[fi].borrowed) return true;
+  }
+  if (d->kind == MK_ALTERNATIVE && d->id < m->alts.len) {
+    const MirAltDef *ad = &m->alts.ptr[d->id];
+    if (ad->borrowed != 0) return true;
+    for (uint32_t ci = 0; ci < ad->ncases; ci++)
+      for (uint32_t fi = 0; fi < ad->cases[ci].nfields; fi++)
+        if (ad->cases[ci].fields[fi].borrowed) return true;
+  }
+  if (mir_call_fn(in)) return m->funcs.ptr[in->imm.a].ret_borrowed || m->funcs.ptr[in->imm.a].ret_view;
+  if (mir_call_method(in) && in->imm.a < m->ifaces.len && in->imm.b < m->ifaces.ptr[in->imm.a].nmethods) {
+    const MirMethodSig *ms = &m->ifaces.ptr[in->imm.a].methods[in->imm.b];
+    return ms->ret_borrowed || ms->ret == MIR_PTR;
+  }
+  return false;
+}
+
 static bool *framed_values(MsArena *arena, const MirModule *module, const MirFunc *func, bool closures) {
   bool *framed = MS_ARENA_NEW_ARRAY(arena, bool, func->values.len + 1), any = false;
   for (size_t b = 0; b < func->blocks.len; b++)
@@ -331,7 +365,7 @@ static bool *framed_values(MsArena *arena, const MirModule *module, const MirFun
       const MirInst *in = &data->insts.ptr[i];
       if (in->op == MOP_Drop) continue;
       const bool call = closures ? (mir_call_fn(in) || mir_call_ext(in) || mir_call_ind(in)) : (mir_call_fn(in) || mir_call_method(in));
-      const bool plain_call = call && !mir_result_views(module, func, in);
+      const bool plain_call = call && !call_may_return_borrow(module, func, in);
       for (uint32_t a = 0; a < in->nargs; a++) if (!(plain_call && (!closures || borrows_argument(module, in, a)))) framed[in->args[a]] = false;
     }
     const MirTerm *term = &data->term;
@@ -719,6 +753,7 @@ static void put_block(PrintCx *c, size_t bi) {
     else if (mir_alt_is_tag(in)) put(c->out, "alt.tag");
     else if (mir_alt_is_take(in)) put(c->out, "alt.take");
     else if (mir_iface_is_borrow(in)) put(c->out, "iface.borrow");
+    else if (mir_iface_is_view(in)) put(c->out, "iface.view");
     else if (mir_iface_is_is(in)) put(c->out, "iface.is");
     else if (mir_iface_is_own(in)) put(c->out, "iface.own");
     else if (mir_release_is_forget(in)) put(c->out, "forget");

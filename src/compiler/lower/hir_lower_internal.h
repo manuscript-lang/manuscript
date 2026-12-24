@@ -74,6 +74,7 @@ bool hl_param_by_addr(Lower *cx, const LowerInstance *inst, const MirFunc *stub,
 MirTy hl_place_mty(Lower *cx, const LowerSubst *subst, const HirFunc *hfn, HirPlaceId pid, MirTy recv_mty);
 
 MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_owned);
+MirValue hl_apply_conv_op(HirLowerCtx *hl, HirOperand op, MirValue val, bool want_owned);
 
 MirValue hl_place_addr(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty);
 MirValue hl_var_arg_addr(HirLowerCtx *hl, HirPlaceId pid);
