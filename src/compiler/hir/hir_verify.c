@@ -316,26 +316,24 @@ static bool ty_needs_drop_depth(const MsCheckProgram *prog, MsTy ty, uint32_t de
   if (ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(t, ty, MS_BUILTIN_Simd)) return false;
   if (depth > 8) return true;
   if (ms_ty_is(t, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(t, ty) > 0) return ty_needs_drop_depth(prog, ms_ty_args(t, ty)[0], depth + 1);
-  if (k == MS_TY_ALTERNATIVE) {
+  if (k == MS_TY_ALTERNATIVE || k == MS_TY_TYPE) {
     const MsDef *def = ms_check_def_of(prog, ty);
-    if (def != NULL) {
+    if (def != NULL && (k == MS_TY_ALTERNATIVE || ms_ty_builtin(t, ty) == MS_BUILTIN_NONE || def->fields.len > 0)) {
       if (def_has_cleanup_method(prog, def, ty)) return true;
-      for (size_t i = 0; i < def->cases.len; i++) {
-        for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++) {
-          const MsTy ft = ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->cases.ptr[i].fields.ptr[f].ty);
-          if (ty_needs_drop_depth(prog, ft, depth + 1)) return true;
+      const MsDecl *decl = prog->symbols.ptr[def->symbol].decl;
+      if (k == MS_TY_ALTERNATIVE) {
+        for (size_t i = 0; i < def->cases.len; i++) {
+          const MsCase *ac = decl != NULL && decl->kind == MS_D_ENUM && i < decl->u.enumeration.cases.len ? decl->u.enumeration.cases.ptr[i] : NULL;
+          for (size_t f = 0; f < def->cases.ptr[i].fields.len; f++) {
+            if (ac != NULL && f < ac->fields.len && ac->fields.ptr[f]->ty != NULL && ac->fields.ptr[f]->ty->is_ref) continue;
+            if (ty_needs_drop_depth(prog, ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->cases.ptr[i].fields.ptr[f].ty), depth + 1)) return true;
+          }
         }
-      }
-      return false;
-    }
-  }
-  if (k == MS_TY_TYPE) {
-    const MsDef *def = ms_check_def_of(prog, ty);
-    if (def != NULL && (ms_ty_builtin(t, ty) == MS_BUILTIN_NONE || def->fields.len > 0)) {
-      if (def_has_cleanup_method(prog, def, ty)) return true;
-      for (size_t i = 0; i < def->fields.len; i++) {
-        const MsTy ft = ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->fields.ptr[i].ty);
-        if (ty_needs_drop_depth(prog, ft, depth + 1)) return true;
+      } else {
+        for (size_t i = 0; i < def->fields.len; i++) {
+          if (decl != NULL && decl->kind == MS_D_TYPE && i < decl->u.type.fields.len && decl->u.type.fields.ptr[i]->ty != NULL && decl->u.type.fields.ptr[i]->ty->is_ref) continue;
+          if (ty_needs_drop_depth(prog, ms_check_part_type((MsCheckProgram *)(uintptr_t)prog, ty, def, def->fields.ptr[i].ty), depth + 1)) return true;
+        }
       }
       return false;
     }

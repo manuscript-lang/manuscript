@@ -272,7 +272,7 @@ static bool op_moves_param_res(MsCheckProgram *prog, const HirFunc *root_fn, con
   return true;
 }
 
-static uint64_t call_borrow_arg_mask(MsCheckProgram *prog, const MsCall *call, const HirFunc *fn, const HirTerm *t) {
+uint64_t hir_call_borrow_arg_mask(MsCheckProgram *prog, const MsCall *call, const HirFunc *fn, const HirTerm *t) {
   uint64_t cm = 0;
   if (call == NULL || t->dst >= fn->places.len) return 0;
   const MsTy dty = fn->places.ptr[t->dst].ty;
@@ -314,7 +314,7 @@ static bool func_moves_bfrom(MsCheckProgram *prog, const HirProgram *hir, const 
       const HirTerm t = bb->term;
       if (t.kind == HT_CALL && t.dst < np) {
         const MsCall *call = ms_facts_call(facts, t.ast);
-        const uint64_t cm = call_borrow_arg_mask(prog, call, fn, &t);
+        const uint64_t cm = hir_call_borrow_arg_mask(prog, call, fn, &t);
         const HirLocal dr = fn->places.ptr[t.dst].root;
         for (uint32_t k = 0; cm != 0 && k < t.nargs && bfrom[dr] == HIR_NO_LOCAL; k++) {
           const uint32_t pi = hir_call_param_index(call, t.args[k], k);
@@ -731,7 +731,15 @@ void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, con
         const HirLocal ar = ap.root;
         const uint32_t pk = hir_call_param_index(call, t.args[k], k);
         const bool mutates = call != NULL && pk < call->arg_count && (call->args[pk].flags & MS_PARAM_VAR) != 0 && (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0;
-        const bool consumes = call != NULL && pk < call->arg_count && ((call->args[pk].flags & MS_PARAM_MOVE) != 0 || (call->constructor && !hir_is_look_or_ref(prog, dst_ty)));
+        const MsMethodEntry *rme =
+            k == 0 && call != NULL && call->callee.kind == MS_REF_METHOD
+                ? ms_check_method_at(prog, call->callee.decl.module, call->callee.decl.node)
+                : NULL;
+        const bool res_take = rme != NULL && ms_ty_result_ref(&prog->types, rme->ty) &&
+                              ms_ty_is(&prog->types, ap.ty, MS_BUILTIN_Result);
+        const bool consumes = call != NULL && pk < call->arg_count &&
+                              ((call->args[pk].flags & MS_PARAM_MOVE) != 0 ||
+                               (call->constructor && !hir_is_look_or_ref(prog, dst_ty)) || res_take);
         const bool moves = !mutates && consumes && t.args[k].mode == HIR_MOVE && !hir_is_copy_ty(prog, ap.ty);
         const bool map_val_only = mutates && ap.proj_len > 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[ar].ty), MS_BUILTIN_Map);
         const uint8_t fmode = (uint8_t)((mutates ? (ap.proj_len > 0 ? FZ_FIELD_OK : 0) : moves ? FZ_MOVE : FZ_ONLY_VAR_ALIAS) | (map_val_only ? FZ_MAP_VAL_ONLY : 0));

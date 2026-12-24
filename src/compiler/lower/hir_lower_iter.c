@@ -587,8 +587,9 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
                                              !(p.proj_len > 0 && op.mode == HIR_MOVE && (rfl & HIR_LF_VAR) != 0));
   MirTy ty = MIR_VOID;
   MirValue v = MIR_NONE;
-  bool whole_case = want_owned && !is_borrowed && op.mode == HIR_MOVE && p.proj_len >= 2 && (p.proj_len % 2u) == 0 &&
-                    hl->local_tys[p.root] != MIR_NONE && hl->local_tys[p.root] != MIR_PTR;
+  const bool iface_view_local = hl->borrowed_local != NULL && hl->borrowed_local[p.root] == 4;
+  bool whole_case = want_owned && (!is_borrowed || iface_view_local) && op.mode == HIR_MOVE && p.proj_len >= 2 &&
+                    (p.proj_len % 2u) == 0 && hl->local_tys[p.root] != MIR_NONE && hl->local_tys[p.root] != MIR_PTR;
   MirTy step_ty = whole_case ? hl->local_tys[p.root] : MIR_NONE;
   for (uint32_t k = 0; whole_case && k < p.proj_len; k += 2) {
     const HirProj cp = hl->hfn->projs.ptr[p.proj_at + k], fp = hl->hfn->projs.ptr[p.proj_at + k + 1];
@@ -654,7 +655,8 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
     }
   }
   if (want_owned && (op.mode != HIR_MOVE || is_borrowed) && mir_needs_clone(hl->cx->module, ty)) {
-    return hl_emit_clone(hl, v, ty);
+    return (iface_view_local && op.mode == HIR_MOVE && (p.proj_len == 0 || whole_case))
+               ? hl_clone_drop_view(hl, v, ty, NULL, 0) : hl_emit_clone(hl, v, ty);
   }
   return v;
 }
