@@ -514,8 +514,8 @@ static HirPlaceId hb_expr(HirBuilder *b, const MsExpr *expr) {
                                       ref->kind == MS_REF_FUNCTION || ref->kind == MS_REF_TYPE || ref->kind == MS_REF_MODULE);
     const HirPlaceId p = stat ? HIR_NO_PLACE : hb_expr(b, expr->u.member.left);
     HirOperand o = hb_op(p, expr->u.member.left->id);
-    if (p < b->fn->places.len && ((b->fn->locals.ptr[b->fn->places.ptr[p].root].flags & HIR_LF_TEMP) != 0 ||
-                                  ms_facts_use(b->facts, expr->u.member.left->id) == MS_USE_MOVE)) o.mode = HIR_MOVE;
+    if (ref != NULL && ref->kind != MS_REF_NONE && p < b->fn->places.len &&
+        ((b->fn->locals.ptr[b->fn->places.ptr[p].root].flags & HIR_LF_TEMP) != 0 || ms_facts_use(b->facts, expr->u.member.left->id) == MS_USE_MOVE)) o.mode = HIR_MOVE;
     return hb_assign_temp(b, (HirRvalue){.kind = HRV_REF, .ty = ty, .ref_id = expr->id, .expr = expr, .a = o}, ty, expr->pos, expr->id);
   }
   case MS_E_APPLY: {

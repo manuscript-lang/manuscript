@@ -459,6 +459,13 @@ uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
   mir_b_init(&b, cx->module, mir_name(cx->module, ms_span_of_text("main.entry")), NULL, 0, MIR_INT);
   const MirValue result = mir_b_call(&b, main_func, NULL, 0);
   if (is_result) {
+    const uint32_t unw_ext =
+        mir_extern_get(cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
+    const MirBlock unw_bb = mir_b_new_block(&b), ok_call = mir_b_new_block(&b);
+    mir_b_cond_seal(&b, mir_b_call_rt(&b, unw_ext, NULL, 0), unw_bb, ok_call);
+    mir_b_switch_to(&b, unw_bb);
+    mir_b_ret(&b, mir_b_iconst(&b, 0));
+    mir_b_switch_to(&b, ok_call);
     const MirAltDef *def = &cx->module->alts.ptr[alt];
     const MirBlock fail = mir_b_new_block(&b), done = mir_b_new_block(&b);
     mir_b_cond_seal(&b, mir_b_icmp(&b, MCC_NE, mir_b_alt_tag(&b, result), mir_b_iconst(&b, ENTRY_OK_CASE)), fail, done);

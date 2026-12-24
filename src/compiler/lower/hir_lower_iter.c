@@ -632,32 +632,25 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
     v = hl_load_place(hl, op.place, &ty);
   }
   if (out_ty != NULL) *out_ty = ty;
-  if (want_owned && !is_borrowed && hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE &&
-      op.mode == HIR_MOVE) {
+  const bool needs_cl = mir_needs_clone(hl->cx->module, ty);
+  const bool drop_view = iface_view_local && op.mode == HIR_MOVE && (p.proj_len == 0 || whole_case) && needs_cl;
+  if (want_owned && (!is_borrowed || drop_view) && hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE && op.mode == HIR_MOVE) {
     if (p.proj_len == 0 || whole_case) {
       mir_b_store(hl->b, hl->res_live[p.root], mir_b_bconst(hl->b, false));
-      if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE) {
+      if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE)
         mir_b_store(hl->b, hl->res_field_mask[p.root], mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64));
-      }
-    } else if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE) {
-      hl_res_field_mask_update(hl, op.place, false);
-    }
+    } else if (hl->res_field_mask != NULL && hl->res_field_mask[p.root] != MIR_NONE) hl_res_field_mask_update(hl, op.place, false);
   }
   if (want_owned && !is_borrowed && p.proj_len == 0 && op.mode != HIR_MOVE) {
-    const MsTy raw = p.ty;
-    const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count) : MS_TY_NONE;
+    const MsTy ct = p.ty != MS_TY_NONE ? ms_ty_subst(&hl->cx->program->types, p.ty, hl->subst->vars, hl->subst->args, hl->subst->count) : MS_TY_NONE;
     if (ct != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, ct)) {
       if (hl->borrowed_local != NULL) hl->borrowed_local[p.root] = 1;
-      if (hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE) {
-        mir_b_store(hl->b, hl->res_live[p.root], mir_b_bconst(hl->b, false));
-      }
+      if (hl->res_live != NULL && hl->res_live[p.root] != MIR_NONE) mir_b_store(hl->b, hl->res_live[p.root], mir_b_bconst(hl->b, false));
       return v;
     }
   }
-  if (want_owned && (op.mode != HIR_MOVE || is_borrowed) && mir_needs_clone(hl->cx->module, ty)) {
-    return (iface_view_local && op.mode == HIR_MOVE && (p.proj_len == 0 || whole_case))
-               ? hl_clone_drop_view(hl, v, ty, NULL, 0) : hl_emit_clone(hl, v, ty);
-  }
+  if (want_owned && (op.mode != HIR_MOVE || is_borrowed) && needs_cl)
+    return drop_view ? hl_clone_drop_view(hl, v, ty, NULL, 0) : hl_emit_clone(hl, v, ty);
   return v;
 }
 

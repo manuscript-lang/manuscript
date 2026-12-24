@@ -172,8 +172,11 @@ static void rvalue_step_backward(const MsCheckProgram *prog, HirProgram *hir, co
     if (rv->kind == HRV_USE) mark_op_if_dead(prog, fn, pix, &rv->a, lw, nplaces, stats);
     if (rv->kind == HRV_REF && rv->a.place < nplaces && rv->ref_id != 0 &&
         ms_facts_use(&prog->modules.ptr[fn->module].facts, rv->ref_id) == MS_USE_MOVE) {
-      if (rv->a.mode == HIR_BORROW) rv->a.mode = HIR_COPY;
-      mark_op_if_dead(prog, fn, pix, &rv->a, lw, nplaces, stats);
+      const MsRef *rr = ms_facts_ref(&prog->modules.ptr[fn->module].facts, rv->ref_id);
+      if (rr != NULL && rr->kind != MS_REF_NONE) {
+        if (rv->a.mode == HIR_BORROW) rv->a.mode = HIR_COPY;
+        mark_op_if_dead(prog, fn, pix, &rv->a, lw, nplaces, stats);
+      }
     }
     if (rv->kind != HRV_MAKE_TEXT) {
       for (uint32_t i = 0; i < rv->nargs; i++) mark_op_if_dead(prog, fn, pix, &rv->args[i], lw, nplaces, stats);
@@ -773,8 +776,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
     }
   }
   if (emit && hir != NULL && (t->kind == HT_RETURN || t->kind == HT_SWITCH || t->kind == HT_BRANCH) &&
-      t->value.place < nplaces &&
-      (fn->places.ptr[t->value.place].proj_len > 0 || (t->kind == HT_RETURN && t->value.mode != HIR_MOVE)))
+      t->value.place < nplaces && (fn->places.ptr[t->value.place].proj_len > 0 || t->kind == HT_RETURN))
     hir_collect_unwind_drops(hir, fn, pix->unwind_cand, ms->st, ms->active, ms->n_active, HIR_NO_PLACE, &bb->term.unwind_drops, &bb->term.nunwind_drops);
   if (emit) { hir_stmt_list_free(&bb->stmts); bb->stmts = out; }
 }

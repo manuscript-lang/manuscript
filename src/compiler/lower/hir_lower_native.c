@@ -506,10 +506,7 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
   if (mir_ty_is_map_or_set(hl->cx->module, dst_ty)) {
     if (t->nargs == 1 && mir_ty_is_list(hl->cx->module, hl_place_mty(hl->cx, hl->subst, hl->hfn, t->args[0].place, hl->receiver_mty), &elem)) {
       const MirValue list_v = hl_eval_op(hl, t->args[0], MIR_NONE, false);
-      const MirTy lty = mir_b_ty(hl->b, list_v);
-      const MirValue built = hl_emit_map_from_entries(hl, list_v, dst_ty, false);
-      if (t->args[0].mode == HIR_MOVE && mir_needs_drop(hl->cx->module, lty)) mir_b_drop(hl->b, list_v);
-      return built;
+      return hl_emit_map_from_entries(hl, list_v, dst_ty, false);
     }
     return hl_emit_empty_map(hl, dst_ty);
   }
@@ -526,7 +523,6 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
     const MirParam bp[2] = {{vty, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
     const MirValue ba[2] = {vals, slot};
     (void)mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, rt, bp, 2, MIR_VOID, false), ba, 2);
-    if (t->args[0].mode == HIR_MOVE && mir_needs_drop(hl->cx->module, vty)) mir_b_drop(hl->b, vals);
     return mir_b_take(hl->b, slot, dst_ty);
   }
   return lower_build_list(hl->cx, hl->b, dst_ty, MIR_VOID, NULL, 0);

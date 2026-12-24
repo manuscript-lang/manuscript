@@ -332,8 +332,12 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
       if (bd != NULL && bd->is_opt) { bty = bd->elem; base = mir_b_opt_get(hl->b, base, bty); bd = mir_ty_data(hl->cx->module, bty); }
       const uint32_t fi = hl_member_field_index(hl->cx, bty, rv->expr->u.member.name);
       const MirTy fty = hl->cx->module->type_defs.ptr[bd->id].fields[fi].ty;
+      const MsTy fms = rv->ty != MS_TY_NONE
+                           ? ms_ty_subst(&hl->cx->program->types, rv->ty, hl->subst->vars, hl->subst->args, hl->subst->count)
+                           : MS_TY_NONE;
+      const bool field_is_res = fms != MS_TY_NONE && ms_check_holds_resource(hl->cx->program, fms);
       out = mir_b_type_get(hl->b, base, bd->id, fi, fty);
-      if (mir_needs_clone(hl->cx->module, fty)) {
+      if (!field_is_res && mir_needs_clone(hl->cx->module, fty)) {
         const MirValue bd_val = moves ? raw_base : MIR_NONE;
         out = hl_emit_clone_dropping(hl, out, fty, &bd_val, NULL, bd_val != MIR_NONE ? 1u : 0u);
       }
