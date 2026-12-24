@@ -184,7 +184,9 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
       continue;
     }
     const MsExpr *cloned = zero_arg_method(scan, arg, "clone");
-    if (cloned != NULL && !is_scalar_expr(scan, cloned) &&
+    const MsTy arg_ty = ms_ty_unref(&scan->program->types, ms_facts_type(&scan->module->facts, arg->id));
+    if (cloned != NULL && !is_scalar_expr(scan, cloned) && arg_ty != MS_TY_NONE &&
+        ms_ty_unref(&scan->program->types, ms_facts_type(&scan->module->facts, cloned->id)) == arg_ty &&
         !ms_lint_call_may_mutate(scan->module, call, info, cloned, arg)) {
       add_suffix_fix(scan, "MSL164", ms_expr_start(arg),
                      ms_span_of_text("`.clone()` copies a value passed to a read-only `&` parameter; pass it directly"),
@@ -202,7 +204,9 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
     const MsCallArg *rarg = find_call_arg(info, recv);
     if (rarg != NULL && (rarg->flags & keep_or_mut) == 0) {
       const MsExpr *cloned = zero_arg_method(scan, recv, "clone");
-      if (cloned != NULL && !is_scalar_expr(scan, cloned) &&
+      const MsTy recv_ty = ms_ty_unref(&scan->program->types, ms_facts_type(&scan->module->facts, recv->id));
+      if (cloned != NULL && !is_scalar_expr(scan, cloned) && recv_ty != MS_TY_NONE &&
+          ms_ty_unref(&scan->program->types, ms_facts_type(&scan->module->facts, cloned->id)) == recv_ty &&
           !ms_lint_call_may_mutate(scan->module, call, info, cloned, recv)) {
         add_suffix_fix(scan, "MSL164", ms_expr_start(recv),
                        ms_span_of_text("`.clone()` copies a value only to call a read-only method; drop `.clone()`"),
@@ -663,60 +667,69 @@ static bool pattern_affects_expr(const MsPattern *pat, const MsExpr *expr) {
   return false;
 }
 
-static bool stmt_affects_expr(const Scan *scan, const MsStmt *s, const MsExpr *expr) {
-  if (s->kind == MS_S_BIND) {
-    return pattern_affects_expr(s->u.bind.pattern, expr);
-  }
-  if (s->kind == MS_S_ASSIGN) {
-    const MsName root = s->u.assign.member_target ? path_root(s->u.assign.target) : s->u.assign.name;
-    return expr_mentions(expr, root);
-  }
-  if (s->kind == MS_S_CALL && s->u.expr != NULL && s->u.expr->kind == MS_E_CALL) {
-    const MsExpr *call = s->u.expr;
-    const MsCall *info = ms_facts_call(&scan->module->facts, call->id);
-    if (info != NULL) {
-      if (call->u.call.callee->kind == MS_E_MEMBER) {
-        const MsExpr *recv = call->u.call.callee->u.member.left;
-        const MsCallArg *rarg = find_call_arg(info, recv);
-        if (rarg != NULL && (rarg->flags & MS_PARAM_VAR) != 0 && expr_mentions(expr, path_root(recv))) {
-          return true;
-        }
-      }
-      for (uint32_t i = 0; i < call->u.call.args.len; i++) {
-        const MsExpr *arg = call->u.call.args.ptr[i].value;
-        const MsCallArg *a = find_call_arg(info, arg);
-        if (a != NULL && (a->flags & MS_PARAM_VAR) != 0 && expr_mentions(expr, path_root(arg))) {
-          return true;
-        }
-      }
+typedef struct AffectsWalk {
+  const Scan *scan;
+  const MsExpr *expr;
+  bool found;
+} AffectsWalk;
+
+static void check_affects_expr(void *ctx, const MsExpr *e) {
+  AffectsWalk *w = ctx;
+  if (w->found) return;
+  if (e->kind == MS_E_PROBE || (e->kind == MS_E_UNARY && e->op == MS_U_TRY)) { w->found = true; return; }
+  if (e->kind != MS_E_CALL) return;
+  const MsCall *info = ms_facts_call(&w->scan->module->facts, e->id);
+  if (info == NULL) return;
+  if (e->u.call.callee->kind == MS_E_MEMBER) {
+    const MsExpr *recv = e->u.call.callee->u.member.left;
+    const MsCallArg *rarg = find_call_arg(info, recv);
+    if (rarg != NULL && (rarg->flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) != 0 && expr_mentions(w->expr, path_root(recv))) {
+      w->found = true;
+      return;
     }
   }
-  return false;
+  for (uint32_t i = 0; i < e->u.call.args.len; i++) {
+    const MsExpr *arg = e->u.call.args.ptr[i].value;
+    const MsCallArg *a = find_call_arg(info, arg);
+    if (a != NULL && (a->flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) != 0 && expr_mentions(w->expr, path_root(arg))) {
+      w->found = true;
+      return;
+    }
+  }
+}
+
+static void check_affects_stmt(void *ctx, const MsStmt *s) {
+  AffectsWalk *w = ctx;
+  if (w->found) return;
+  if (s->kind == MS_S_ASSIGN &&
+      expr_mentions(w->expr, s->u.assign.member_target ? path_root(s->u.assign.target) : s->u.assign.name)) {
+    w->found = true;
+  } else if (s->kind == MS_S_RETURN) {
+    w->found = true;
+  }
+}
+
+static bool stmt_affects_expr(const Scan *scan, const MsStmt *s, const MsExpr *expr) {
+  if (s->kind == MS_S_BIND && pattern_affects_expr(s->u.bind.pattern, expr)) return true;
+  AffectsWalk w = {scan, expr, false};
+  ms_walk_stmt(&(const MsVisitor){.ctx = &w, .expr = check_affects_expr, .stmt = check_affects_stmt}, s);
+  return w.found;
 }
 
 static void reserve_before_append(const Scan *scan, MsStmts body, size_t at) {
   const MsStmt *first = body.ptr[at];
   if (first->kind != MS_S_BIND || !first->u.bind.is_mutable || first->u.bind.pattern->kind != MS_P_NAME ||
-      first->u.bind.has_group || first->u.bind.value == NULL) {
-    return;
-  }
+      first->u.bind.has_group || first->u.bind.value == NULL) return;
   const MsName name = first->u.bind.pattern->u.name;
   const ContainerKind kind = fresh_container(scan, first->u.bind.value);
-  if (kind == CK_NONE) {
-    return;
-  }
+  if (kind == CK_NONE) return;
   const MsStmt *loop = NULL;
   size_t loop_at = 0;
   for (size_t j = at + 1; j < body.len; j++) {
     const MsStmt *s = body.ptr[j];
-    if (s->kind == MS_S_FOR) {
-      loop = s;
-      loop_at = j;
-      break;
-    }
-    if (s->kind == MS_S_IF || s->kind == MS_S_WHILE || s->kind == MS_S_RETURN || stmt_mentions(s, name)) {
-      return;
-    }
+    if (s->kind == MS_S_FOR) { loop = s; loop_at = j; break; }
+    if (s->kind == MS_S_IF || s->kind == MS_S_WHILE || s->kind == MS_S_RETURN ||
+        (s->kind == MS_S_CALL && s->u.expr != NULL && s->u.expr->kind == MS_E_MATCH) || stmt_mentions(s, name)) return;
   }
   if (loop == NULL || loop->u.each.body.len == 0) {
     return;

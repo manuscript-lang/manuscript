@@ -419,9 +419,10 @@ uint8_t ms_h2_submit_head(H2Session *s, int64_t stream, const MsList *fields, ui
   }
   ms_spin_lock(&s->lock);
   nghttp2_data_provider2 provider = {.source.ptr = NULL, .read_callback = read_body};
-  if (has_body) stream_open(s, (int32_t)stream);
+  const bool existed = has_body && stream_find(s, (int32_t)stream) != NULL;
+  if (has_body && !existed) stream_open(s, (int32_t)stream);
   const int rc = nghttp2_submit_response2(s->ng, (int32_t)stream, nva, fields->len, has_body ? &provider : NULL);
-  if (rc != 0 && has_body) stream_close(s, (int32_t)stream);
+  if (rc != 0 && has_body && !existed) stream_close(s, (int32_t)stream);
   ms_spin_unlock(&s->lock);
   if (nva != stack_nva) ms_free(nva);
   return rc == 0 ? 1 : 0;
