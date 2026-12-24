@@ -3,11 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 	FetchBody, FetchOptions, FetcherOptions, fetcher from "@std/net/fetch.ms",
-	HttpExchange,
-	HttpMethod,
-	HttpServerOptions,
-	read_body,
-	reply,
+	HttpExchange, HttpMethod, HttpServerOptions, read_body, reply,
 	text from "@std/net/http.ms",
 	serve from "@std/net/net.ms",
 	TlsOptions from "@std/net/tls.ms",
@@ -17,11 +13,11 @@ import (
 )
 
 fn handler(var exchange &HttpExchange) Void! {
-	body := exchange.body(null)?
+	body_len := exchange.body(null)?.length()
 	again := exchange.body(null)?
-	if again.length() != body.length() { return error(Error("body changed")) }
+	if again.length() != body_len { return error(Error("body changed")) }
 
-	return reply(exchange, text(200, f"{body.length()}:{"x".repeat(300000)}"))
+	return reply(exchange, text(200, f"{body_len}:{"x".repeat(300000)}"))
 }
 
 test "HTTP/2 carries a large request body and a large response body" {
