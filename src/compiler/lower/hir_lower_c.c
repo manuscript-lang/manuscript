@@ -640,6 +640,7 @@ static bool hl_is_lifted_opt(Lower *cx, MirTy ty, MsTy src_ms, MirTy *elem_out) 
 bool hl_type_has_closer(Lower *cx, MirTy ty, MsTy src_ms) {
   MirTy elem = MIR_NONE;
   if (hl_is_lifted_opt(cx, ty, src_ms, &elem)) return hl_type_has_closer(cx, elem, src_ms);
+  if (src_ms != MS_TY_NONE && lower_type(cx, NULL, src_ms) != ty) src_ms = MS_TY_NONE;
   if (src_ms != MS_TY_NONE) return lower_resource_closer(cx, src_ms, ty) != MIR_NONE;
   const MsTy src = lower_source_type(cx, ty);
   if (src != MS_TY_NONE && lower_resource_closer(cx, src, ty) != MIR_NONE) return true;
@@ -672,6 +673,7 @@ void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty, Ms
     if (mir_needs_drop(cx->module, ty)) mir_b_drop(b, val);
     return;
   }
+  if (src_ms != MS_TY_NONE && lower_type(cx, NULL, src_ms) != ty) src_ms = MS_TY_NONE;
   const MsTy src = src_ms != MS_TY_NONE ? src_ms : lower_source_type(cx, ty);
   const uint32_t closer = src != MS_TY_NONE ? lower_resource_closer(cx, src, ty) : MIR_NONE;
   if (closer != MIR_NONE) {

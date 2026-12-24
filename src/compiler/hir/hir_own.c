@@ -494,7 +494,10 @@ static void consume_op(const MsCheckProgram *prog, const HirProgram *hir, const 
     check_place_indices(fn, pix, op.place, ms, nplaces, pos, op.ast, stats, diags);
   }
   if (op.mode != HIR_MOVE || !pix->needs_drop[op.place]) return;
-  for (uint32_t k = 0; k < p.proj_len; k++) if (fn->projs.ptr[p.proj_at + k].kind == HP_INDEX) return;
+  for (uint32_t k = 0; k < p.proj_len; k++) {
+    const uint8_t pk = fn->projs.ptr[p.proj_at + k].kind;
+    if (pk == HP_INDEX || pk == HP_SET_FIELD) return;
+  }
   if (emit) {
     check_borrow_conflict(hir, fn, pix, sites, cur_borrows, bi, si, live_out_bi, pslot, nplaces, op.place, false, pos,
                           op.ast, stats, diags);

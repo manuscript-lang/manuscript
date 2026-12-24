@@ -344,6 +344,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       const MirField *fields = is_case ? hl->cx->module->alts.ptr[d->id].cases[call->callee.index].fields
                                        : hl->cx->module->type_defs.ptr[d->id].fields;
       uint64_t ctor_owned = 0;
+      const uint32_t imark = hl->inflight_len;
       for (uint32_t i = 0; i < total; i++) {
         const bool fbor = fields[i].borrowed || case_borrowed;
         if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
@@ -356,8 +357,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
           args[i] = v;
         }
         const bool iface_box = fields[i].borrowed && mir_ty_data(hl->cx->module, fields[i].ty)->kind == MK_IFACE;
-        if ((!fbor || iface_box) && i < 64) ctor_owned |= UINT64_C(1) << i;
+        if (!fbor || iface_box) hl_inflight_push_arg(hl, &ctor_owned, i, args[i], t, call, iface_box);
       }
+      hl->inflight_len = imark;
       made = mir_b_emit(hl->b, is_case ? MOP_AltNew : MOP_TypeNew, args, total,
                         is_case ? mir_imm_case(d->id, call->callee.index) : mir_imm_type(d->id), dst_ty);
     }
@@ -422,7 +424,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       uint32_t inbox = 0, nconv_drops = 0;
       bool any_hold_conv = false, any_hold_temp = false;
       args[0] = recv;
-      uint64_t iface_owned = consumes ? UINT64_C(1) : 0;
+      uint64_t iface_owned = 0;
+      const uint32_t imark = hl->inflight_len;
+      if (consumes) hl_inflight_push_arg(hl, &iface_owned, 0, recv, t, call, false);
       for (uint32_t i = 1; i < total; i++) {
         const bool is_hold = (call->args[i].flags & MS_PARAM_HOLD) != 0;
         if (call->args[i].source == MS_ARG_DEFAULT || call->args[i].source == MS_ARG_OMITTED) {
@@ -432,9 +436,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
           if ((call->args[i].flags & MS_PARAM_MOVE) == 0 && dv != MIR_NONE &&
               mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, dv)) && nconv_drops < cap) {
             conv_drops[nconv_drops++] = (HlConvDrop){dv, false};
-          } else if ((call->args[i].flags & MS_PARAM_MOVE) != 0 && i < 64) {
-            iface_owned |= UINT64_C(1) << i;
-          }
+            hl_inflight_push(hl, dv, MS_TY_NONE, false);
+          } else if ((call->args[i].flags & MS_PARAM_MOVE) != 0) hl_inflight_push_arg(hl, &iface_owned, i, dv, t, call, false);
           args[i] = dv;
           continue;
         }
@@ -451,12 +454,14 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
           const MirValue val = hl_apply_conv_op(hl, op, raw, owned);
           const uint32_t before_cd = nconv_drops;
           hl_record_conv_drop(hl, op, raw, val, owned, conv_drops, &nconv_drops, cap);
+          hl_inflight_push_conv(hl, conv_drops, before_cd, nconv_drops);
           if (is_hold && nconv_drops > before_cd) any_hold_conv = true;
           if (is_hold && hl_local_is_temp(hl, hl_root_local(hl, op.place))) any_hold_temp = true;
           args[i] = want != MIR_NONE ? hl_coerce_ref(hl, val, want, owned) : val;
-          if (owned && i < 64) iface_owned |= UINT64_C(1) << i;
+          if (owned) hl_inflight_push_arg(hl, &iface_owned, i, args[i], t, call, false);
         }
       }
+      hl->inflight_len = imark;
       const bool dst_is_ref = dst_ty != MIR_NONE && mir_ty_data(hl->cx->module, dst_ty)->kind == MK_REF;
       bool iface_ok = true;
       MirValue res = MIR_NONE;
@@ -586,6 +591,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       uint32_t nbox = 0, nconv_drops = 0;
       bool any_hold_conv = false, any_hold_temp = false;
       fargs[0] = fn_val;
+      const uint32_t imark = hl->inflight_len;
       for (uint32_t i = 0; i < total; i++) {
         const bool is_hold = (call->args[i].flags & MS_PARAM_HOLD) != 0;
         if (call->args[i].source != MS_ARG_WRITTEN) {
@@ -612,11 +618,14 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
             av = owned ? mir_b_opt_some(hl->b, av, fd->args[i]) : mir_b_opt_view(hl->b, av, fd->args[i]);
             if (!owned && nconv_drops < conv_cap) conv_drops[nconv_drops++] = (HlConvDrop){av, true};
           }
+          hl_inflight_push_conv(hl, conv_drops, before_cd, nconv_drops);
           if (is_hold && nconv_drops > before_cd) any_hold_conv = true;
           if (is_hold && hl_local_is_temp(hl, hl_root_local(hl, op.place))) any_hold_temp = true;
           fargs[i + 1] = av;
+          if (owned) hl_inflight_push(hl, av, hl_call_arg_ms(hl->cx, hl->facts, hl->subst, t, call, i), false);
         }
       }
+      hl->inflight_len = imark;
       const bool defer_conv = nconv_drops > 0 && fd->elem != MIR_VOID && fd->ret_borrowed;
       MirValue res = mir_b_emit(hl->b, MOP_Call, fargs, total + 1, (MirImm){0}, fd->elem);
       if (defer_conv) {
@@ -783,6 +792,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
   uint64_t direct_owned = 0;
   bool any_hold_conv = false;
   bool direct_ok = true;
+  const uint32_t imark = hl->inflight_len;
   for (uint32_t i = 0; i < total; i++) {
     cf = &hl->cx->module->funcs.ptr[callee];
     const bool is_hold = (call->args[i].flags & MS_PARAM_HOLD) != 0;
@@ -799,9 +809,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       }
       if (cf->params[i].mode != MM_MOVE && mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, dv)) && nconv_drops < dcap) {
         conv_drops[nconv_drops++] = (HlConvDrop){dv, false};
-      } else if (cf->params[i].mode == MM_MOVE && i < 64) {
-        direct_owned |= UINT64_C(1) << i;
-      }
+        hl_inflight_push(hl, dv, MS_TY_NONE, false);
+      } else if (cf->params[i].mode == MM_MOVE) hl_inflight_push_arg(hl, &direct_owned, i, dv, t, call, false);
       args[i] = dv;
       continue;
     }
@@ -826,6 +835,7 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
     const MirTyData *vd = mir_ty_data(hl->cx->module, vty);
     const uint32_t before_cd = nconv_drops;
     hl_record_conv_drop(hl, op, raw, val, want_owned, conv_drops, &nconv_drops, dcap);
+    hl_inflight_push_conv(hl, conv_drops, before_cd, nconv_drops);
     if (is_hold && nconv_drops > before_cd) any_hold_conv = true;
     if (cf->params[i].ty == MIR_PTR && vd != NULL && vd->kind == MK_REF) {
       val = mir_b_emit1(hl->b, MOP_Conv, val, mir_imm_none(), MIR_PTR);
@@ -836,8 +846,9 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       val = hl_coerce_ref(hl, val, cf->params[i].ty, want_owned);
     }
     args[i] = val;
-    if (want_owned && i < 64) direct_owned |= UINT64_C(1) << i;
+    if (want_owned) hl_inflight_push_arg(hl, &direct_owned, i, val, t, call, false);
   }
+  hl->inflight_len = imark;
   if (!direct_ok) {
     if (dbslots != s_dbslots) ms_free(dbslots);
     if (dwb != s_dwb) ms_free(dwb);

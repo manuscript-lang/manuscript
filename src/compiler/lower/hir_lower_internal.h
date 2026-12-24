@@ -15,6 +15,12 @@ typedef struct HlUnwindPad {
 
 typedef struct HlUnwindPlan HlUnwindPlan;
 
+typedef struct HlInflightDrop {
+  MirValue val;
+  MsTy ms;
+  bool opt_box_only;
+} HlInflightDrop;
+
 typedef struct HirLowerCtx {
   Lower *cx;
   const MsFacts *facts;
@@ -54,7 +60,23 @@ typedef struct HirLowerCtx {
   uint32_t unwind_pad_len, unwind_pad_cap;
   uint32_t *unwind_pad_head;
   const MirValue *def_drop_flags;
+  HlInflightDrop *inflight;
+  uint32_t inflight_len, inflight_cap;
 } HirLowerCtx;
+
+static inline void hl_inflight_push(HirLowerCtx *hl, MirValue val, MsTy ms, bool opt_box_only) {
+  if (val == MIR_NONE || hl->scratch == NULL) return;
+  if (!opt_box_only && !mir_needs_drop(hl->cx->module, mir_b_ty(hl->b, val)) &&
+      (ms == MS_TY_NONE || !ms_check_holds_resource(hl->cx->program, ms))) return;
+  if (hl->inflight_len == hl->inflight_cap) {
+    const uint32_t ncap = hl->inflight_cap == 0 ? 16u : hl->inflight_cap * 2u;
+    HlInflightDrop *buf = MS_ARENA_NEW_ARRAY(hl->scratch, HlInflightDrop, ncap);
+    if (hl->inflight_len > 0) __builtin_memcpy(buf, hl->inflight, hl->inflight_len * sizeof *buf);
+    hl->inflight = buf;
+    hl->inflight_cap = ncap;
+  }
+  hl->inflight[hl->inflight_len++] = (HlInflightDrop){val, ms, opt_box_only};
+}
 
 void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause);
 void hl_emit_cur_ssa_drops(HirLowerCtx *hl);
@@ -240,6 +262,19 @@ static inline void hl_emit_conv_drops(HirLowerCtx *hl, const HlConvDrop *drops, 
       mir_b_drop(hl->b, drops[i].val);
     }
   }
+}
+
+static inline void hl_inflight_push_conv(HirLowerCtx *hl, const HlConvDrop *drops, uint32_t from, uint32_t to) {
+  for (uint32_t i = from; i < to; i++) hl_inflight_push(hl, drops[i].val, MS_TY_NONE, drops[i].opt_box_only);
+}
+
+MsTy hl_call_arg_ms(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t, const MsCall *call,
+                    uint32_t fi);
+
+static inline void hl_inflight_push_arg(HirLowerCtx *hl, uint64_t *mask, uint32_t i, MirValue val,
+                                        const HirTerm *t, const MsCall *call, bool no_ms) {
+  if (mask != NULL && i < 64) *mask |= UINT64_C(1) << i;
+  hl_inflight_push(hl, val, no_ms ? MS_TY_NONE : hl_call_arg_ms(hl->cx, hl->facts, hl->subst, t, call, i), false);
 }
 void hl_emit_unwind_check_conv_drops(HirLowerCtx *hl, const HlConvDrop *drops, uint32_t n);
 MirValue hl_emit_clone_conv_drops(HirLowerCtx *hl, MirValue v, MirTy ty, const HlConvDrop *drops, uint32_t n);

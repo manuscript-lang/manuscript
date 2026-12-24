@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "round25-lower-safety.ms::C2 type-set nested mutation updates in place and closes resource once",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "round25-lower-safety.ms::C4 conditional move into fixed-size C-struct Array closes each element exactly once",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "round25-lower-safety.ms::C5 in-flight owned arguments drop cleanly when a later argument clone unwinds",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "round25-lower-safety.ms::C7 interface mismatch thunk drops moved strings and closes moved resources",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 4,
+        "selected": 4,
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "4 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

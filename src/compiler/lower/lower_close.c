@@ -487,23 +487,24 @@ static bool hl_norm_place_projs(const HirLowerCtx *hl, HirPlaceId pid, HirProj *
       if (len + 1u > HL_UNWIND_MAX_DEPTH) return false;
       out[len++] = pr;
       cur_case = pr.idx;
-    } else if (pr.kind == HP_FIELD) {
+    } else if (pr.kind == HP_FIELD || pr.kind == HP_SET_FIELD) {
       if (len + 1u > HL_UNWIND_MAX_DEPTH) return false;
-      out[len++] = pr;
+      const uint32_t fi = pr.kind == HP_SET_FIELD ? hl_member_field_index(hl->cx, cur, pr.idx) : pr.idx;
+      out[len++] = (HirProj){.kind = HP_FIELD, .idx = fi};
       if (cur_case != UINT32_MAX) {
         if (d->kind != MK_ALTERNATIVE) return false;
         if (d->is_opt) {
           cur = d->elem;
         } else {
           const MirAltDef *alt = &hl->cx->module->alts.ptr[d->id];
-          if (cur_case >= alt->ncases || pr.idx >= alt->cases[cur_case].nfields) return false;
-          cur = alt->cases[cur_case].fields[pr.idx].ty;
+          if (cur_case >= alt->ncases || fi >= alt->cases[cur_case].nfields) return false;
+          cur = alt->cases[cur_case].fields[fi].ty;
         }
         cur_case = UINT32_MAX;
       } else if (d->kind == MK_TYPE && !hl->cx->module->type_defs.ptr[d->id].c_union) {
         const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[d->id];
-        if (pr.idx >= tdef->nfields) return false;
-        cur = tdef->fields[pr.idx].ty;
+        if (fi >= tdef->nfields) return false;
+        cur = tdef->fields[fi].ty;
       } else {
         return false;
       }

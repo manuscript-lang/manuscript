@@ -933,7 +933,10 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
         hl_release_moved_param(cx, hl->b, pv, fty, hl_call_arg_ms(cx, hl->facts, hl->subst, t, call, fi));
       }
     }
+    const uint32_t saved_inf = hl->inflight_len;
+    hl->inflight_len = 0;
     hl_emit_unwind_exit(hl);
+    hl->inflight_len = saved_inf;
     mir_b_switch_to(hl->b, cont_bb);
   } else {
     hl_emit_unwind_check(hl);
@@ -941,7 +944,11 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
   /* Write back any record field mutated in place by a field default (e.g. `mark(counter, 3)`). */
   for (uint32_t k = 0; k < nparams; k++) {
     if (mut_slots[k] != MIR_NONE) {
-      ((MirValue *)(uintptr_t)prev_args)[k] = mir_b_load(hl->b, mut_slots[k], mut_tys[k]);
+      const MirValue old_v = prev_args[k], new_v = mir_b_load(hl->b, mut_slots[k], mut_tys[k]);
+      ((MirValue *)(uintptr_t)prev_args)[k] = new_v;
+      for (uint32_t j = 0; j < hl->inflight_len; j++) {
+        if (hl->inflight[j].val == old_v) hl->inflight[j].val = new_v;
+      }
     }
   }
   if (cargs != scargs) ms_free(cargs);
