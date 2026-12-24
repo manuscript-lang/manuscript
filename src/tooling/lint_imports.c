@@ -157,6 +157,14 @@ static void scan_expr(void *ctx, const MsExpr *expr) {
     scan_params(scan, expr->u.lambda.params);
     scan_type(scan, expr->u.lambda.result);
     break;
+  case MS_E_MATCH:
+    for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
+      const MsExpr *p = expr->u.match.arms.ptr[i]->path;
+      if (p == NULL) continue;
+      if (p->kind == MS_E_MEMBER) p = p->u.member.left;
+      if (p->kind == MS_E_APPLY) scan_type_list(scan, p->u.apply.types);
+    }
+    break;
   default:
     break;
   }

@@ -196,6 +196,7 @@ static void substitute(MsStrBuild *out, MsSpan raw, size_t rel, MsSpan name, con
     size_t from, to;
     if (index < types->count && types->params[index].len > 0 && parameter_type(segment, &from, &to)) {
       ms_strbuild_append(out, ms_span_of(segment.ptr, from));
+      if (segment.ptr[from] == '&' && types->params[index].ptr[0] != '&') ms_strbuild_append_byte(out, '&');
       ms_strbuild_append(out, types->params[index]);
       ms_strbuild_append(out, ms_span_of(segment.ptr + to, segment.len - to));
     } else {

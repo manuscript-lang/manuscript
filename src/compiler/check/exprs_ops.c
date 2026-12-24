@@ -677,6 +677,7 @@ static MsTy resolve_contract_arm_target(Body *body, const MsArm *arm, bool repor
   const MsExpr *named = applied ? path->u.apply.left : path;
   const MsSymbol *sym = named != NULL && named->kind == MS_E_NAME && body_find_local(body, named->u.sym) == NULL ? body_find_symbol(body, named->u.sym) : NULL;
   if (sym == NULL || sym->kind != MS_SYMBOL_TYPE) return MS_TY_NONE;
+  body_set_ref(body, named->id, body_symbol_ref(body, sym));
   MsTy target = sym->ty;
   const MsTyKind kind = ms_ty_kind(&p->types, target);
   if (kind != MS_TY_TYPE && kind != MS_TY_ALTERNATIVE) return MS_TY_NONE;

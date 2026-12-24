@@ -114,7 +114,8 @@ static bool read_item(const NameGrouper *c, size_t a, size_t b, Item *item) {
       item->mod_lo = c->tok[a].lo;
       item->mod_hi = c->tok[a].hi;
       i = a + 1;
-    } else if (a + 1 <= b && (c->tok[a + 1].kind == MS_T_Amp || c->tok[a + 1].kind == MS_T_Fn)) {
+    } else if (a + 1 <= b && (c->tok[a + 1].kind == MS_T_Amp || c->tok[a + 1].kind == MS_T_Fn ||
+                              c->tok[a + 1].kind == MS_T_LParen)) {
       return false;
     }
   }
@@ -300,7 +301,11 @@ static size_t find_decl_open(const NameGrouper *c, size_t i, MsTok target) {
   return FMT_NONE;
 }
 
-static bool is_anon_fn_type(const NameGrouper *c, size_t open) {
+static bool is_anon_fn_type(const NameGrouper *c, size_t fn_i, size_t open) {
+  if (fn_i > 0 && (c->tok[fn_i - 1].kind == MS_T_RParen ||
+                   (c->tok[fn_i - 1].kind == MS_T_Amp && fn_i > 1 && c->tok[fn_i - 2].kind == MS_T_RParen))) {
+    return true;
+  }
   size_t depth = 0, i = open;
   for (; i < c->ntok; i++) {
     const MsTok k = (MsTok)c->tok[i].kind;
@@ -327,7 +332,7 @@ bool fmt_group_names(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens,
     const MsTok k = (MsTok)tokens[i].kind;
     if (k == MS_T_Fn) {
       const size_t open = find_decl_open(&c, i, MS_T_LParen);
-      if (open != FMT_NONE && (open > i + 1 || !is_anon_fn_type(&c, open))) join_list(&c, open);
+      if (open != FMT_NONE && (open > i + 1 || !is_anon_fn_type(&c, i, open))) join_list(&c, open);
     } else if ((k == MS_T_Type || k == MS_T_Enum) && at_statement_start(&c, i)) {
       const size_t open = find_decl_open(&c, i, MS_T_BlockOpen);
       if (open != FMT_NONE) join_block(&c, open, k == MS_T_Enum);

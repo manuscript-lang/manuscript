@@ -512,15 +512,15 @@ static void use_call(Builder *b, const MsExpr *expr, const MsCall *call, MsTy ty
 static void match_path(Builder *b, MsTy ty, const MsExpr *path, bool test_type) {
   const MsModuleInfo *info = &b->program->modules.ptr[b->module];
   const MsTyKind kind = ty == MS_TY_NONE ? MS_TY_INVALID : ms_ty_kind(&b->program->types, ty);
-  const MsExpr *named = path->kind == MS_E_MEMBER ? peel_apply(path->u.member.left) : path;
+  const MsExpr *named = path->kind == MS_E_MEMBER ? peel_apply(path->u.member.left) : peel_apply(path);
   if (named->kind != MS_E_NAME) {
     return;
   }
   const MsSymbolId *scoped = ms_scope_get(&info->scope, named->u.sym);
   scoped = scoped != NULL ? scoped : ms_scope_get(&info->imports, named->u.sym);
-  if (kind == MS_TY_CONTRACT && test_type && path->kind == MS_E_NAME) {
+  if (kind == MS_TY_CONTRACT && test_type && (path->kind == MS_E_NAME || path->kind == MS_E_APPLY)) {
     if (scoped != NULL && *scoped != 0 && b->program->symbols.ptr[*scoped].kind == MS_SYMBOL_TYPE) {
-      add(b, symbol_id(b, *scoped), path->u.sym, b->module, path->pos.offset, false, false, b->program->symbols.ptr[*scoped].ty, *scoped);
+      add(b, symbol_id(b, *scoped), named->u.sym, b->module, named->pos.offset, false, false, b->program->symbols.ptr[*scoped].ty, *scoped);
     }
     return;
   }
