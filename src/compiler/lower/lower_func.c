@@ -223,7 +223,7 @@ static void note_body_closes(void *ctx, const MsStmt *stmt) {
   BodyCloses *cl = ctx;
   if (cl->found || stmt->kind != MS_S_BIND || stmt->u.bind.pattern->kind != MS_P_NAME) return;
   const MsExpr *val = stmt->u.bind.value;
-  if (!stmt->u.bind.is_mutable && val != NULL && val->kind == MS_E_CALL) {
+  if (!stmt->u.bind.is_mutable && val != NULL && (val->kind == MS_E_CALL || val->kind == MS_E_INDEX)) {
     const HirNativeGet ng = hir_native_get(cl->cx->program, cl->facts, val);
     if (ng == HIR_NATIVE_GET_LIST || ng == HIR_NATIVE_GET_MAP) return;
     const MsCall *call = ms_facts_call(cl->facts, val->id);
@@ -244,11 +244,13 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
   const MirTyData *rd = mir_ty_data(cx->module, ret);
   const MsTypeRef *written = target->func != NULL ? target->func->result : NULL;
   if (target->entry || (mir_ty_is_list(cx->module, ret, NULL) && written != NULL && !written->is_ref)) return false;
+  const MsTy result = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), subst->vars, subst->args, subst->count);
+  const bool holds_res = result != MS_TY_NONE && ms_check_holds_resource(cx->program, result);
+  if (lower_target_place(cx, target) != HIR_PLACE_NONE && !target->place && holds_res) return true;
   BodyCloses cl = {cx, &cx->program->modules.ptr[target->module].facts, subst, false};
   ms_walk_block(&(const MsVisitor){.ctx = &cl, .stmt = note_body_closes}, target->func->body);
-  const MsTy result = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), subst->vars, subst->args, subst->count);
   if (cl.found || !hir_result_is_borrowed(cx->program, target->module, target->node) ||
-      !(mir_needs_clone(cx->module, ret) || (result != MS_TY_NONE && ms_check_holds_resource(cx->program, result)))) return false;
+      !(mir_needs_clone(cx->module, ret) || holds_res)) return false;
   for (uint32_t i = 0; i < count; i++) if (params[i].mode == MM_MOVE) return false;
   return returns_places(cx, target->module, target->func, ms_ty_result(&cx->program->types, target->ty), 0,
                         rd->is_opt && mir_ty_opt_boxed(cx->module, rd->elem));

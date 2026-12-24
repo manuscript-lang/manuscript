@@ -111,10 +111,18 @@ fn move WaitAllSource.close() Void! {
 	return ok(void)
 }
 
-test "group wait inside timed ReadStream completes without spinning" {
+test "group wait inside timed ReadStream returns ETIMEDOUT promptly" {
 	var s = ReadStream[Int](WaitAllSource())
-	got := s.next(timeout: milliseconds(5))?
-	expect_equal(got, 42)?
+	started := monotonic()
+	got := s.next(timeout: milliseconds(5))
+	elapsed := monotonic().difference(started)
+
+	match got {
+		ok(_) => expect_true(false)?
+		error(err) => expect_equal(err.kind, "ETIMEDOUT")?
+	}
+
+	expect_true(elapsed.compare(milliseconds(500)) < 0)?
 }
 
 test "HTTP response.body.next(timeout:) returns ETIMEDOUT promptly on stalled body" {

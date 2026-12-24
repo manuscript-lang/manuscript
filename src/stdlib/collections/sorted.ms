@@ -25,6 +25,10 @@ export type SortedItem[T] {
 	value &T
 }
 
+type SortedSlot[T] {
+	value T
+}
+
 /*
 A map kept in ascending key order, so lookups by position (`first`, `last`, `floor`, `ceiling`, `range`) are as cheap as lookups by key.
 Keys use their `Comparable` order; keys that compare equal are the same key. Replacing a key's value keeps the original key.
@@ -38,7 +42,7 @@ export type SortedMap[K Comparable, V] {
 	// this field.
 	key_chunks List[List[K]] = []
 	// Values parallel to `key_chunks`. Internal state.
-	value_chunks List[List[V]] = []
+	value_chunks List[List[SortedSlot[V]]] = []
 	// Number of entries. Internal state; read it with `length()`.
 	size UInt = 0
 }
@@ -65,7 +69,7 @@ fn SortedMap[K Comparable, V Equal].equals(other &SortedMap[K, V]) Bool {
 	for _i in 0..self.size {
 		if (
 			self.key_chunks[ac][ai].compare(other.key_chunks[bc][bi]) != 0
-			or self.value_chunks[ac][ai] != other.value_chunks[bc][bi]
+			or self.value_chunks[ac][ai].value != other.value_chunks[bc][bi].value
 		) {
 			return false
 		}
@@ -90,7 +94,10 @@ fn SortedMap[K Comparable, V Equal].equals(other &SortedMap[K, V]) Bool {
 
 // Reports whether an equal key is present.
 fn SortedMap[K, V].contains(key &K) Bool {
-	return self.get(key) != null
+	if self.size == 0 { return false }
+
+	c := chunk_for(self, key)
+	return self.key_chunks[c].binary_search(key).found
 }
 
 // Returns the value stored for an equal key as a view of this map, or `null` when
@@ -100,7 +107,7 @@ fn hold SortedMap[K, V].get(key &K) &V? {
 
 	c := chunk_for(self, key)
 	found := self.key_chunks[c].binary_search(key)
-	if found.found { return self.value_chunks[c][found.index] }
+	if found.found { return self.value_chunks[c][found.index].value }
 
 	return null
 }
@@ -108,7 +115,13 @@ fn hold SortedMap[K, V].get(key &K) &V? {
 // Returns the value stored for an equal key, or `fallback` when absent, as a view of
 // whichever it is.
 fn hold SortedMap[K, V].get_or(key &K, hold fallback &V) &V {
-	return self.get(key) or fallback
+	if self.size == 0 { return fallback }
+
+	c := chunk_for(self, key)
+	found := self.key_chunks[c].binary_search(key)
+	if found.found { return self.value_chunks[c][found.index].value }
+
+	return fallback
 }
 
 // Inserts a key or replaces the value of an equal key, which keeps its original
@@ -116,7 +129,7 @@ fn hold SortedMap[K, V].get_or(key &K, hold fallback &V) &V {
 fn var SortedMap[K, V].add(key K, value V) Void {
 	if self.size == 0 {
 		self.key_chunks = [[key]]
-		self.value_chunks = [[value]]
+		self.value_chunks = [[SortedSlot[V](value: value)]]
 		self.size = 1
 		return
 	}
@@ -125,12 +138,12 @@ fn var SortedMap[K, V].add(key K, value V) Void {
 	found := self.key_chunks[c].binary_search(key)
 
 	if found.found {
-		self.value_chunks[c].set(found.index, value)
+		self.value_chunks[c].set(found.index, SortedSlot[V](value: value))
 		return
 	}
 
 	self.key_chunks[c].insert(found.index, key)
-	self.value_chunks[c].insert(found.index, value)
+	self.value_chunks[c].insert(found.index, SortedSlot[V](value: value))
 	self.size += 1
 	if self.key_chunks[c].length() > 128 {
 		split(self, c)
@@ -192,7 +205,8 @@ fn hold SortedMap[K, V].ceiling(key &K) SortedRef[K, V]? {
 	if spot == null { return null }
 
 	return SortedRef(
-		self.key_chunks[spot.chunk][spot.at], self.value_chunks[spot.chunk][spot.at]
+		self.key_chunks[spot.chunk][spot.at],
+		self.value_chunks[spot.chunk][spot.at].value
 	)
 }
 
@@ -203,7 +217,8 @@ fn hold SortedMap[K, V].floor(key &K) SortedRef[K, V]? {
 	if spot == null { return null }
 
 	return SortedRef(
-		self.key_chunks[spot.chunk][spot.at], self.value_chunks[spot.chunk][spot.at]
+		self.key_chunks[spot.chunk][spot.at],
+		self.value_chunks[spot.chunk][spot.at].value
 	)
 }
 
@@ -220,7 +235,11 @@ fn hold SortedMap[K, V].range(low, high &K) List[SortedRef[K, V]] {
 		while at < self.key_chunks[c].length() {
 			if self.key_chunks[c][at].compare(high) >= 0 { return out }
 
-			out.append(SortedRef(self.key_chunks[c][at], self.value_chunks[c][at]))
+			out.append(
+				SortedRef(
+					self.key_chunks[c][at], self.value_chunks[c][at].value
+				)
+			)
 			at += 1
 		}
 
@@ -249,7 +268,7 @@ fn hold SortedMap[K, V].values() List[SortedItem[V]] {
 	var out = List[SortedItem[V]](reserve: self.size)
 	for c in 0..self.value_chunks.length() {
 		for at in 0..self.value_chunks[c].length() {
-			out.append(SortedItem(self.value_chunks[c][at]))
+			out.append(SortedItem(self.value_chunks[c][at].value))
 		}
 	}
 	return out
@@ -261,7 +280,11 @@ fn hold SortedMap[K, V].entries() List[SortedRef[K, V]] {
 	var out = List[SortedRef[K, V]](reserve: self.size)
 	for c in 0..self.key_chunks.length() {
 		for at in 0..self.key_chunks[c].length() {
-			out.append(SortedRef(self.key_chunks[c][at], self.value_chunks[c][at]))
+			out.append(
+				SortedRef(
+					self.key_chunks[c][at], self.value_chunks[c][at].value
+				)
+			)
 		}
 	}
 	return out
@@ -272,7 +295,7 @@ fn hold SortedMap[K, V].entries() List[SortedRef[K, V]] {
 fn SortedMap[K Comparable, V].for_each(operation fn(&K, &V) Void) Void {
 	for c in 0..self.key_chunks.length() {
 		for at in 0..self.key_chunks[c].length() {
-			operation(self.key_chunks[c][at], self.value_chunks[c][at])
+			operation(self.key_chunks[c][at], self.value_chunks[c][at].value)
 		}
 	}
 }
@@ -350,7 +373,7 @@ fn remove_at[K Comparable, V](var map &SortedMap[K, V], c, at UInt) Void {
 // Moves the entry at position `at` of chunk `c` out without copying it.
 fn take_at[K Comparable, V](var map &SortedMap[K, V], c, at UInt) SortedEntry[K, V] {
 	entry := SortedEntry(
-		take_item(map.key_chunks[c], at), take_item(map.value_chunks[c], at)
+		take_item(map.key_chunks[c], at), take_item(map.value_chunks[c], at).value
 	)
 	mend(map, c)
 	return entry

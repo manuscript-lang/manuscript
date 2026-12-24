@@ -7,6 +7,10 @@ import (
 // Higher-level `List[T]` helpers kept out of `collections.ms` to stay within the
 // stdlib file-length limit.
 
+type CopySlot[T] {
+	value T
+}
+
 export fn list_copy_within[T Clonable](
 	var items &List[T], target, start, end UInt
 ) Void {
@@ -17,15 +21,15 @@ export fn list_copy_within[T Clonable](
 	wanted := end - start
 	rem := n - target
 	count := if wanted < rem { wanted } else { rem }
-	var snap = List[T](reserve: count)
+	var snap = List[CopySlot[T]](reserve: count)
 	for k in 0..count {
-		snap.append(items[start + k].clone())
+		snap.append(CopySlot[T](value: items[start + k].clone()))
 	}
 	snap.reverse()
 
 	for k in 0..count {
-		item := snap.pop()
-		if item != null { items.set(target + k, item) }
+		slot := snap.pop()
+		if slot != null { items.set(target + k, slot.value) }
 	}
 }
 

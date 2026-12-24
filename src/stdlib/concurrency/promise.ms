@@ -352,7 +352,10 @@ fn var WaitAll[T].join_next(set Int) Void! {
 	self.partial = msrt_group_join(set, self.members, self.head) != 1
 	if self.partial { return ok(void) }
 
-	at := msrt_group_next(set).to_uint64()
+	next := msrt_group_next(set)
+	if next == -2 { return error(Error("timed out", kind: "ETIMEDOUT")) }
+
+	at := next.to_uint64()
 	if at != null and self.slots[at] == null { self.take(at)? }
 }
 

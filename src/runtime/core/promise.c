@@ -707,10 +707,16 @@ bool promise_run_own(MsPromise id) {
       (void *)(uintptr_t)id;  // NOLINT(performance-no-int-to-ptr): the id travels as the argument word
   const MsTaskHandle task = ms_task_spawn(prm_work_entry, argument, MS_SPAWN_DETACHED, 0);
   if (task == 0) {
+    MsObj *const closure = cell->closure;
+    cell->closure = NULL;
     static const char prm_no_stacks_text[] = "cannot start the work: out of stacks";
     MsFaultText message = {.bytes = ms_alloc(sizeof prm_no_stacks_text - 1), .length = sizeof prm_no_stacks_text - 1};
     __builtin_memcpy(message.bytes, prm_no_stacks_text, sizeof prm_no_stacks_text - 1);
+    ms_shield_enter();
+    (void)promise_drop_closure(closure, MS_GUARD_FAULT, &message);
+    prm_finish_report(row, MS_GUARD_FAULT, &message);
     prm_work_ended(id, MS_GUARD_FAULT, message);
+    ms_shield_exit();
     return false;
   }
   prm_publish_runner(cell, promise_id_gen(id), task);

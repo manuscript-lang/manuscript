@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "round22-group-collections-regressions.ms::wait_all honors outer promise timeout via ms_group_next",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "round22-group-collections-regressions.ms::map_concurrent preserves nullable elements including null",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "round22-group-collections-regressions.ms::List.copy_within copies null elements without skipping them",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "round22-group-collections-regressions.ms::Deque preserves null elements across rotate, to_list, equals, and pops",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "round22-group-collections-regressions.ms::SortedMap handles stored null values in contains, get_or, pop_first, and pop_last",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "round22-group-collections-regressions.ms::Map.get_or returns stored null instead of fallback",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 6,
+        "selected": 6,
+        "passed": 6,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "6 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}
