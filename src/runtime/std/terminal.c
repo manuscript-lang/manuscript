@@ -41,7 +41,7 @@ typedef struct {
 _Static_assert(sizeof(MsTerminalSize) == 16, "NativeTerminalSize layout");
 typedef struct {
   _Atomic uint32_t refs, handles;
-  _Atomic bool closed, abandoned;
+  _Atomic bool closed;
   uint32_t parts;
   bool in_nb, out_nb;
   uv_mutex_t read_lock;
@@ -53,6 +53,8 @@ typedef struct {
 } MsTerminal;
 typedef struct {
   MsTerminal *term;
+  _Atomic uint32_t refs;
+  _Atomic bool abandoned;
   bool quick, ended;
   uv_timer_t timer;
   uint8_t buf[READ_CAP];
@@ -252,7 +254,7 @@ uint8_t msstd_terminal_raw_terminal_write(void *h, const MsString *text, MsErr *
 static void on_alloc(uv_handle_t *h, size_t n, uv_buf_t *b) {
   ReadWait *w = h->data;
   (void)n;
-  *b = atomic_load(&w->term->abandoned) ? uv_buf_init(NULL, 0) : uv_buf_init((char *)w->buf, READ_CAP);
+  *b = atomic_load(&w->abandoned) ? uv_buf_init(NULL, 0) : uv_buf_init((char *)w->buf, READ_CAP);
 }
 static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
   ReadWait *w = s->data;
@@ -269,12 +271,11 @@ static void read_run(void *p) {
   ReadWait *w = p;
   MsTerminal *t = w->term;
   uv_mutex_lock(&t->read_lock);
-  if (atomic_load(&t->closed)) {
-    w->ended = true;
+  if (atomic_load(&t->closed) || atomic_load(&w->abandoned)) {
+    if (atomic_load(&t->closed)) w->ended = true;
     uv_mutex_unlock(&t->read_lock);
     return;
   }
-  atomic_store(&t->abandoned, false);
   t->input.data = w;
   (void)uv_timer_init(&t->loop, &w->timer);
   if (w->quick) (void)uv_timer_start(&w->timer, on_timeout, QUICK_MS, 0);
@@ -289,11 +290,12 @@ static void read_run(void *p) {
   (void)uv_run(&t->loop, UV_RUN_NOWAIT);
   uv_mutex_unlock(&t->read_lock);
 }
-static void read_free(void *p) {
-  ReadWait *w = p;
+static void read_wait_release(ReadWait *w) {
+  if (atomic_fetch_sub(&w->refs, 1) != 1) return;
   term_release(w->term);
   ms_free(w);
 }
+static void read_free(void *p) { read_wait_release((ReadWait *)p); }
 uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBytes *out) {
   *out = (MsBytes){0};
   if (cancelled()) return MS_STATUS_CANCELLED;
@@ -303,13 +305,16 @@ uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBytes *out) {
   ReadWait *w = ms_alloc(sizeof *w);
   atomic_fetch_add(&t->refs, 1);
   w->term = t;
+  atomic_init(&w->refs, 2);
+  atomic_init(&w->abandoned, false);
   w->quick = quick != 0;
   w->ended = false;
   w->len = 0;
   const MsPoolWait outcome = ms_pool_run(read_run, read_free, w, -1);
   if (outcome != MS_POOL_DONE) {
-    atomic_store(&t->abandoned, true);
+    atomic_store(&w->abandoned, true);
     (void)uv_async_send(&t->wake);
+    read_wait_release(w);
     if (outcome == MS_POOL_TIMED_OUT) return MS_STATUS_TIMED_OUT;
     ms_cancel_deliver();
     return MS_STATUS_CANCELLED;
@@ -320,7 +325,8 @@ uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBytes *out) {
                                                : (ms_task_read_limit_passed() ? MS_STATUS_TIMED_OUT : MS_STATUS_NONE);
   else
     *out = ms_bytes_from_span(ms_span_of(w->buf, w->len));
-  read_free(w);
+  read_wait_release(w);
+  read_wait_release(w);
   if (cancelled()) {
     ms_bytes_free(out);
     *out = (MsBytes){0};

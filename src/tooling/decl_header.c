@@ -44,6 +44,8 @@ static size_t header_end(MsSpan source, size_t from) {
       if (depth > 0) depth--;
     } else if (depth == 0 && (c == '{' || c == '\n')) {
       return i;
+    } else if (depth == 0 && c == '=' && i + 1 < source.len && source.ptr[i + 1] == '>') {
+      return i;
     } else if (depth == 0 && c == '.' && i + 2 < source.len && source.ptr[i + 1] == '.' && source.ptr[i + 2] == '.') {
       return i;
     }

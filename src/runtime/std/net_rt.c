@@ -238,6 +238,8 @@ void ms_net_tls_free(MsNetTls *tls) {
 }
 
 static bool set_server_name(SSL *ssl, MsSpan host) {
+  if (host.len >= 2 && host.ptr[0] == '[' && host.ptr[host.len - 1] == ']')
+    host = ms_span_of(host.ptr + 1, host.len - 2);
   char name[TLS_NAME_BYTES];
   if (host.len == 0 || host.len >= sizeof name || ms_span_has_byte(host, 0)) return false;
   memcpy(name, host.ptr, host.len);

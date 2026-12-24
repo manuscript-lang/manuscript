@@ -842,9 +842,9 @@ fn range[T RangeInteger & Clonable](start, end &T) List[T] {
 	return out
 }
 
-// Builds a map from a list of entries. For duplicate keys, a later entry replaces the
-// value of an earlier one.
-export fn map_from_entries[K Hashable, V](
+// Builds a map from a list of entries, copying each key and value. For duplicate keys,
+// a later entry replaces the value of an earlier one.
+export fn map_from_entries[K Hashable & Clonable, V Clonable](
 	entries &List[MapEntry[K, V]]
 ) Map[K, V] { ... }
 

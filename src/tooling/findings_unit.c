@@ -519,6 +519,63 @@ static void test_lint_msl167_soundness(void) {
   ms_arena_free(&arena);
 }
 
+static void test_round23_decl_header_and_lint_soundness(void) {
+  MsArena arena = ms_arena_new();
+
+  /* S5: expression-bodied `fn name(...) Ret => expr` header stops at `=>` without leaking the body. */
+  const char *expr_fn = "export fn square(x Int, cb fn(Int) Int = v => v) Int => x * x\n";
+  const MsSpan hdr = ms_declaration_header(&arena, ms_span_of_text(expr_fn), 10);
+  CHECK(ms_span_is_text(hdr, "export fn square(x Int, cb fn(Int) Int = v => v) Int"));
+
+  /* S6: MSL164 must not strip `.clone()` when it changes the type (e.g. List[&Item].clone() -> List[Item]). */
+  const char *src164 = "type Item {\n\tname String\n}\n\n"
+                       "fn take(xs &List[Item]) UInt => xs.length()\n\n"
+                       "fn f(views &List[&Item]) UInt {\n"
+                       "\treturn take(views.clone())\n"
+                       "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_164_view_list.ms", src164, "MSL164"));
+
+  /* S7: MSL169 must not hoist reserve: across match, bind RHS mutation, or `?` early return. */
+  const char *src169_match = "fn f(var xs &List[Int], flag Bool) List[Int] {\n"
+                             "\tvar out = List[Int]()\n"
+                             "\tmatch flag {\n"
+                             "\t\ttrue => xs.append(1)\n"
+                             "\t\tfalse => void\n"
+                             "\t}\n"
+                             "\tfor x in xs {\n"
+                             "\t\tout.append(x)\n"
+                             "\t}\n"
+                             "\treturn out\n"
+                             "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_169_match.ms", src169_match, "MSL169"));
+
+  const char *src169_bind = "fn grow(var xs &List[Int]) Int {\n"
+                            "\txs.append(1)\n"
+                            "\treturn 1\n"
+                            "}\n\n"
+                            "fn f(var xs &List[Int]) List[Int] {\n"
+                            "\tvar out = List[Int]()\n"
+                            "\tn := grow(xs)\n"
+                            "\tfor x in xs {\n"
+                            "\t\tout.append(x + n)\n"
+                            "\t}\n"
+                            "\treturn out\n"
+                            "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_169_bind.ms", src169_bind, "MSL169"));
+
+  const char *src169_try = "fn check(n UInt) Void! => ok(void)\n\n"
+                           "fn f(xs &List[Int]) List[Int]! {\n"
+                           "\tvar out = List[Int]()\n"
+                           "\tcheck(xs.length())?\n"
+                           "\tfor x in xs {\n"
+                           "\t\tout.append(x)\n"
+                           "\t}\n"
+                           "\treturn ok(out)\n"
+                           "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_169_try.ms", src169_try, "MSL169"));
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -532,5 +589,6 @@ int main(void) {
   test_json_string_invalid_utf8();
   test_lint_terse_soundness();
   test_lint_msl167_soundness();
+  test_round23_decl_header_and_lint_soundness();
   return failures == 0 ? 0 : 1;
 }
