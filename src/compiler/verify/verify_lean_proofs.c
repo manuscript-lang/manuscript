@@ -598,7 +598,8 @@ static void emit_method_params_and_ranges(const MirModule *m, const MirFunc *mf,
   }
 }
 
-static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_fn, const bool *mut_recv_fn, MsStrBuild *out) {
+static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_fn, const bool *mut_recv_fn,
+                              const MirTy *mut_recv_ty, MsStrBuild *out) {
   const MirModule *m = meta->module;
   const MsVerifyLowered *low = meta->lowered;
   if (low == NULL) return;
@@ -686,17 +687,19 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
       ms_lean_ident(out, cname);
       ms_strbuild_printf(out, "_%u", cid);
       for (uint32_t p = 0; p < cf->nparams; p++) {
+        const MirTy raw_pty = (p == 0 && mut_recv_fn[cid]) ? mut_recv_ty[cid] : cf->params[p].ty;
         ms_strbuild_printf(out, " (p_%u : ", p);
-        ms_verify_emit_lean_type(m, cf->params[p].ty, out);
+        ms_verify_emit_lean_type(m, raw_pty, out);
         ms_strbuild_append_byte(out, ')');
       }
       for (uint32_t p = 0; p < cf->nparams; p++) {
+        const MirTy raw_pty = (p == 0 && mut_recv_fn[cid]) ? mut_recv_ty[cid] : cf->params[p].ty;
         char pn[32];
         snprintf(pn, sizeof pn, "p_%u", p);
         ms_strbuild_printf(out, " (hp_%u : ", p);
-        ms_verify_emit_range_prop(m, cf->params[p].ty, pn, out);
+        ms_verify_emit_range_prop(m, raw_pty, pn, out);
         ms_strbuild_append_byte(out, ')');
-        const MirTy pty = mir_ty_unscoped(cf->params[p].ty);
+        const MirTy pty = mir_ty_unscoped(raw_pty);
         for (uint32_t li = 0; li < low->nlaws; li++) {
           const MsVerifyLawMir *plaw = &low->laws[li];
           if (plaw->invariant_fn != MIR_NONE && lifted_fn[plaw->invariant_fn] &&
@@ -709,15 +712,20 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
       ms_strbuild_printf(out, " :\n    match ms_fn_%u", cid);
       for (uint32_t p = 0; p < cf->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
       if (ret_direct) {
-        ms_strbuild_printf(out, " with\n    | .ok v => ms_fn_%u v = .ok true\n    | .error msg => msg = \"require() precondition failed\" := by\n", law->invariant_fn);
+        ms_strbuild_printf(out, mut_recv_fn[cid]
+                                    ? " with\n    | .ok (_, v) => ms_fn_%u v = .ok true\n    | .error msg => msg = \"require() precondition failed\" := by\n"
+                                    : " with\n    | .ok v => ms_fn_%u v = .ok true\n    | .error msg => msg = \"require() precondition failed\" := by\n",
+                           law->invariant_fn);
       } else {
         const uint32_t ok_case = m->alts.ptr[rd->id].std == MSTD_OPTION ? 1u : 0u;
-        ms_strbuild_printf(out, " with\n    | .ok (.c_%u v) => ms_fn_%u v = .ok true\n    | .ok _ => True\n    | .error msg => msg = \"require() precondition failed\" := by\n",
+        ms_strbuild_printf(out, mut_recv_fn[cid]
+                                    ? " with\n    | .ok (_, .c_%u v) => ms_fn_%u v = .ok true\n    | .ok _ => True\n    | .error msg => msg = \"require() precondition failed\" := by\n"
+                                    : " with\n    | .ok (.c_%u v) => ms_fn_%u v = .ok true\n    | .ok _ => True\n    | .error msg => msg = \"require() precondition failed\" := by\n",
                            ok_case, law->invariant_fn);
       }
       ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u", law->invariant_fn, cid);
       for (uint32_t p = 0; p < cf->nparams; p++) {
-        const MirTy pty = mir_ty_unscoped(cf->params[p].ty);
+        const MirTy pty = mir_ty_unscoped((p == 0 && mut_recv_fn[cid]) ? mut_recv_ty[cid] : cf->params[p].ty);
         for (uint32_t li = 0; li < low->nlaws; li++) {
           const MsVerifyLawMir *plaw = &low->laws[li];
           if (plaw->invariant_fn != MIR_NONE && lifted_fn[plaw->invariant_fn] &&
@@ -861,7 +869,7 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     }
   }
 
-  emit_law_theorems(meta, lifted_fn, mut_recv_fn, out);
+  emit_law_theorems(meta, lifted_fn, mut_recv_fn, mut_recv_ty, out);
 
   for (uint32_t oi = 0; oi < norder; oi++) {
     const uint32_t fid = order[oi];

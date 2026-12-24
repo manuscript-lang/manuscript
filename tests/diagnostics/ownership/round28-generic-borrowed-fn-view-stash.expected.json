@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "stdout": "",
+    "stderr": "round28-generic-borrowed-fn-view-stash.ms:10:9: `v` is moved or cloned to escape here, but its parameter only borrows a function value; declare the parameter `move`\n  while lowering `stash_view`\n\n"
+  }
+}

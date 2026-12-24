@@ -941,12 +941,9 @@ HirPlaceIndex hir_place_index_build(MsArena *arena, const MsCheckProgram *prog, 
 void hir_own_prepend_flag_inits(HirFunc *fn, const HirLocal *flags, uint32_t nplaces,
                                 const HirParkedCloseList *parked) {
   HirStmtList init_flags = {0};
-  for (uint32_t p = 0; p < nplaces; p++) {
-    if (flags[p] != HIR_NO_LOCAL) {
-      const bool param_live = fn->places.ptr[p].root < fn->nparams;
-      hir_stmt_list_push(&init_flags, (HirStmt){.kind = HS_SET_FLAG, .flag_val = param_live, .local = flags[p]});
-    }
-  }
+  for (uint32_t p = 0; p < nplaces; p++)
+    if (flags[p] != HIR_NO_LOCAL)
+      hir_stmt_list_push(&init_flags, (HirStmt){.kind = HS_SET_FLAG, .flag_val = fn->places.ptr[p].root < fn->nparams, .local = flags[p]});
   for (size_t pk = 0; pk < parked->len; pk++)
     hir_stmt_list_push(&init_flags, (HirStmt){.kind = HS_SET_FLAG, .flag_val = false, .local = parked->ptr[pk].flag});
   if (init_flags.len > 0) {
@@ -961,9 +958,7 @@ void hir_check_fn_param_escape(MsCheckProgram *prog, const HirFunc *fn, HirLocal
                                const char *tail, bool *reported) {
   if (loc >= fn->nparams || fn->locals.ptr[loc].ty == MS_TY_NONE ||
       ms_ty_kind(&prog->types, fn->locals.ptr[loc].ty) != MS_TY_FUNCTION ||
-      (fn->locals.ptr[loc].flags & HIR_LF_MOVE) != 0 || reported[loc]) {
-    return;
-  }
+      (fn->locals.ptr[loc].flags & HIR_LF_MOVE) != 0 || reported[loc]) return;
   reported[loc] = true;
   hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "function parameter `%N` is %s; mark it `move %N`%s",
               fn->locals.ptr[loc].name, how, fn->locals.ptr[loc].name, tail);
@@ -980,4 +975,23 @@ void hir_report_imm_borrow_at(MsCheckProgram *prog, const HirFunc *fn, HirLocal 
   } else if (fallback_anon) {
     hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "cannot bind `var` to an immutable borrow; declare the owner as `var`");
   }
+}
+
+static bool param_borrows_fn(MsCheckProgram *prog, const HirFunc *fn, HirLocal p) {
+  const MsTy ty = fn->locals.ptr[p].ty;
+  return ((fn->locals.ptr[p].flags & HIR_LF_MOVE) == 0 || (ty != MS_TY_NONE && ms_check_look_record(prog, ms_ty_unref(&prog->types, ty)))) && ms_check_can_borrow_fn(prog, ty);
+}
+
+bool hir_local_is_borrowed_fn(MsCheckProgram *prog, const HirFunc *fn, const HirOwnState *st, HirLocal sr) {
+  if (sr >= fn->locals.len) return false;
+  if (sr < fn->nparams && param_borrows_fn(prog, fn, sr)) return true;
+  if ((st->f[sr] & OS_CARRIES) == 0) return false;
+  for (uint32_t p = 0; p < fn->nparams && p < 60; p++) if (((st->orig_params[sr] >> p) & 1u) != 0 && param_borrows_fn(prog, fn, p)) return true;
+  if (((st->f[sr] & OS_ORIG_TEMP) != 0 || (st->orig_local[sr] != HIR_NO_LOCAL && (st->f[sr] & OS_BORROWED) == 0)) && ms_check_can_borrow_fn(prog, fn->locals.ptr[sr].ty)) return true;
+  for (uint32_t w = 0; st->orig_locals[sr] != NULL && w < st->nw; w++)
+    for (uint64_t b = st->orig_locals[sr][w]; b != 0; b &= b - 1) {
+      const HirLocal l = w * 64u + (uint32_t)__builtin_ctzll(b);
+      if (l < fn->locals.len && (st->f[l] & OS_CARRIES) != 0 && ms_check_can_borrow_fn(prog, fn->locals.ptr[l].ty)) return true;
+    }
+  return false;
 }
