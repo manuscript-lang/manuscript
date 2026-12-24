@@ -854,6 +854,37 @@ static void test_round27_decl_header_multiline(void) {
   ms_arena_free(&arena);
 }
 
+static void test_round28_decl_header_comments(void) {
+  MsArena arena = ms_arena_new();
+  /* T1a: Line comment before a parameter must not delete the parameter name during generic substitution. */
+  const MsSpan p_one[1] = {ms_span_of_text("Int")};
+  const MsSigTypes t_one = {.params = p_one, .count = 1, .result = ms_span_of_text("Int")};
+  const MsSpan sig_line = ms_signature_text(
+      &arena, ms_span_of_text("fn id[T](\n\t// don't break, (or close)\n\tx T,\n) T"),
+      ms_span_of_text("id"), &t_one);
+  CHECK(has_substr(sig_line, "x Int"));
+  CHECK(!has_substr(sig_line, "// Int"));
+
+  /* T1b: Block comment with `{` inside header_end and trailing comment before default value. */
+  const char *src_block =
+      "fn pick[T](\n"
+      "\t/* keep { braces } and ) parens */\n"
+      "\tfirst T, // don't split, here\n"
+      "\tfallback T = 0,\n"
+      ") T {\n"
+      "\treturn first\n"
+      "}\n";
+  size_t name_off = 0;
+  CHECK(ms_span_find(ms_span_of_text(src_block), ms_span_of_text("pick"), &name_off));
+  const MsSpan p_two[2] = {ms_span_of_text("Int"), ms_span_of_text("Int")};
+  const MsSigTypes t_two = {.params = p_two, .count = 2, .result = ms_span_of_text("Int")};
+  const MsSpan sig_block = ms_declaration_signature(&arena, ms_span_of_text(src_block), name_off, ms_span_of_text("pick"), &t_two);
+  CHECK(has_substr(sig_block, "first Int"));
+  CHECK(has_substr(sig_block, "fallback Int = 0"));
+  CHECK(has_substr(sig_block, ") Int"));
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -872,5 +903,6 @@ int main(void) {
   test_round25_fmt_soundness();
   test_round26_tooling_soundness();
   test_round27_decl_header_multiline();
+  test_round28_decl_header_comments();
   return failures == 0 ? 0 : 1;
 }

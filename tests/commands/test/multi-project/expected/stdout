@@ -1,0 +1,6 @@
+RUN src/a_test.ms::alpha
+PASS src/a_test.ms::alpha
+1 tests, 0 failed
+RUN src/b_test.ms::beta
+PASS src/b_test.ms::beta
+1 tests, 0 failed

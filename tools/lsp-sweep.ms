@@ -303,6 +303,12 @@ fn landing_of(
 	return Landing(name: name.clone(), spelled: spelled, line: line, column: from)
 }
 
+// Whether `lines` imports `declared` under the local alias `alias`.
+fn is_aliased(lines &List[String], declared, alias &String) Bool {
+	needle := f"{declared} as {alias}"
+	return lines.any(line => line.contains(needle))
+}
+
 // The `WRONG` reports of a definition reply: a jump that lands on other text.
 fn wrong_jumps(
 	probe &Probe, jump &JsonValue?, root &String, var sources &Map[String, List[String]]
@@ -316,6 +322,11 @@ fn wrong_jumps(
 	for target in targets.as_list() or [] {
 		landing := landing_of(target, root, sources)
 		if landing == null or landing.spelled == probe.word { continue }
+
+		mod_lines := sources.get(probe.module)
+		if mod_lines != null and is_aliased(mod_lines, landing.spelled, probe.word) {
+			continue
+		}
 
 		reports.append(
 			f"WRONG {probe.module}:{probe.line + 1}:{probe.column + 1} {probe.word} jumps to {landing.name}:{landing.line + 1}:{landing.column + 1}"

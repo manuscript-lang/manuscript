@@ -20,15 +20,43 @@ static bool has_fn_word(MsSpan text) {
   return false;
 }
 
-/* Where the header ends: the body's `{` or `...`, or the end of the line, outside brackets and strings. */
+static bool is_ws(uint8_t c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+/* Advances past a line or block comment starting at `i`, returning the byte offset after it (or `i` if none). */
+static size_t skip_comment(MsSpan s, size_t i) {
+  if (i + 1 >= s.len || s.ptr[i] != '/') return i;
+  if (s.ptr[i + 1] == '/') {
+    i += 2;
+    while (i < s.len && s.ptr[i] != '\n') i++;
+    return i;
+  }
+  if (s.ptr[i + 1] == '*') {
+    i += 2;
+    while (i + 1 < s.len && !(s.ptr[i] == '*' && s.ptr[i + 1] == '/')) i++;
+    return i + 1 < s.len ? i + 2 : s.len;
+  }
+  return i;
+}
+
+static size_t skip_ws_and_comments(MsSpan s, size_t i) {
+  for (;;) {
+    while (i < s.len && is_ws(s.ptr[i])) i++;
+    const size_t next = skip_comment(s, i);
+    if (next == i) return i;
+    i = next;
+  }
+}
+
+/* Where the header ends: the body's `{` or `...`, or the end of the line, outside brackets, comments and strings. */
 static size_t header_end(MsSpan source, size_t from) {
   int depth = 0;
   for (size_t i = from; i < source.len; i++) {
-    const uint8_t c = source.ptr[i];
-    if (c == '/' && i + 1 < source.len && source.ptr[i + 1] == '/') {
-      while (i + 1 < source.len && source.ptr[i + 1] != '\n') i++;
+    const size_t after = skip_comment(source, i);
+    if (after > i) {
+      i = after - 1;
       continue;
     }
+    const uint8_t c = source.ptr[i];
     if (c == '"') {
       const bool raw = i > from && source.ptr[i - 1] == 'r' && (i < from + 2 || !is_word_byte(source.ptr[i - 2]));
       for (i++; i < source.len && source.ptr[i] != '"' && source.ptr[i] != '\n'; i++) {
@@ -52,8 +80,6 @@ static size_t header_end(MsSpan source, size_t from) {
   }
   return source.len;
 }
-
-static bool is_ws(uint8_t c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
 static MsSpan trim(MsSpan s) {
   size_t from = 0;
@@ -111,9 +137,9 @@ static bool is_modifier(MsSpan word) {
 static bool parameter_type(MsSpan segment, size_t *from, size_t *to) {
   size_t at = 0;
   for (;;) {
-    while (at < segment.len && is_ws(segment.ptr[at])) at++;
+    at = skip_ws_and_comments(segment, at);
     size_t word_end = at;
-    while (word_end < segment.len && !is_ws(segment.ptr[word_end])) word_end++;
+    while (word_end < segment.len && is_word_byte(segment.ptr[word_end])) word_end++;
     if (word_end == at) return false;
     if (!is_modifier(ms_span_of(segment.ptr + at, word_end - at))) {
       at = word_end; /* past the name */
@@ -121,19 +147,29 @@ static bool parameter_type(MsSpan segment, size_t *from, size_t *to) {
     }
     at = word_end;
   }
-  while (at < segment.len && is_ws(segment.ptr[at])) at++;
+  at = skip_ws_and_comments(segment, at);
   if (at >= segment.len || segment.ptr[at] == '=') return false;
-  size_t end = segment.len;
+  size_t end = at;
   int depth = 0;
   for (size_t i = at; i < segment.len; i++) {
-    const uint8_t c = segment.ptr[i];
-    depth += (c == '(' || c == '[') - (c == ')' || c == ']');
-    if (depth == 0 && c == '=') {
-      end = i;
-      break;
+    const size_t after = skip_comment(segment, i);
+    if (after > i) {
+      i = after - 1;
+      continue;
     }
+    const uint8_t c = segment.ptr[i];
+    if (c == '"' || c == '\'') {
+      const bool raw = c == '"' && i > at && segment.ptr[i - 1] == 'r' && (i < at + 2 || !is_word_byte(segment.ptr[i - 2]));
+      for (i++; i < segment.len && segment.ptr[i] != c && segment.ptr[i] != '\n'; i++) {
+        if (!raw && segment.ptr[i] == '\\' && i + 1 < segment.len) i++;
+      }
+      end = i < segment.len ? i + 1 : segment.len;
+      continue;
+    }
+    depth += (c == '(' || c == '[') - (c == ')' || c == ']');
+    if (depth == 0 && c == '=') break;
+    if (!is_ws(c)) end = i + 1;
   }
-  while (end > at && is_ws(segment.ptr[end - 1])) end--;
   *from = at;
   *to = end;
   return end > at;
@@ -153,9 +189,19 @@ static size_t name_at(MsSpan text, MsSpan name) {
 static void substitute(MsStrBuild *out, MsSpan raw, size_t rel, MsSpan name, const MsSigTypes *types) {
   size_t open = rel + name.len;
   while (open < raw.len && raw.ptr[open] != '(') {
+    const size_t after = skip_comment(raw, open);
+    if (after > open) {
+      open = after;
+      continue;
+    }
     if (raw.ptr[open] == '[') {
       int depth = 0;
       for (; open < raw.len; open++) {
+        const size_t c_after = skip_comment(raw, open);
+        if (c_after > open) {
+          open = c_after - 1;
+          continue;
+        }
         depth += (raw.ptr[open] == '[') - (raw.ptr[open] == ']');
         if (depth == 0) break;
       }
@@ -185,6 +231,13 @@ static void substitute(MsStrBuild *out, MsSpan raw, size_t rel, MsSpan name, con
       }
       continue;
     }
+    if (at < raw.len) {
+      const size_t after = skip_comment(raw, at);
+      if (after > at) {
+        at = after - 1;
+        continue;
+      }
+    }
     if (at < raw.len && (c == '"' || c == '\'')) {
       quote = c;
       raw_str = c == '"' && at > 0 && raw.ptr[at - 1] == 'r' && (at < 2 || !is_word_byte(raw.ptr[at - 2]));
@@ -210,13 +263,15 @@ static void substitute(MsStrBuild *out, MsSpan raw, size_t rel, MsSpan name, con
     segment_start = at + 1;
   }
   ms_strbuild_append_byte(out, ')');
-  MsSpan rest = trim(ms_span_of(raw.ptr + at + 1, at + 1 < raw.len ? raw.len - at - 1 : 0));
+  const size_t rest_from = at + 1 < raw.len ? at + 1 : raw.len;
+  const size_t rest_code = skip_ws_and_comments(raw, rest_from);
+  MsSpan rest = trim(ms_span_of(raw.ptr + rest_code, raw.len - rest_code));
   ms_strbuild_append_byte(out, ' ');
   if (types->result.len > 0 && rest.len > 0) {
     if (rest.ptr[0] == '&') ms_strbuild_append_byte(out, '&');
     ms_strbuild_append(out, types->result);
   } else {
-    ms_strbuild_append(out, rest);
+    ms_strbuild_append(out, trim(ms_span_of(raw.ptr + rest_from, raw.len - rest_from)));
   }
 }
 
