@@ -613,10 +613,11 @@ fn var Rendering.token(p &Bytes, at UInt) UInt {
 export fn time_timestamp_format(
 	value &Timestamp, pattern &String, offset Int, zone &String
 ) String {
+	norm := normalize_timestamp(value)
 	var run = Rendering(
 		out: BytesBuilder(),
-		c: civil_of(saturating_local(value.seconds, offset), value.nanos),
-		offset: offset, zone: zone.view_bytes().clone()
+		c: civil_of(saturating_local(norm.seconds, offset), norm.nanos), offset: offset,
+		zone: zone.view_bytes().clone()
 	)
 	p := pattern.view_bytes()
 	var at UInt = 0

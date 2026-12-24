@@ -53,6 +53,11 @@ bool ms_lint_balance_parens(MsSpan source, size_t *from, size_t *to);
 /* Internal to the rule files: appends a finding of `code` with the severity its rule declares. */
 MsLintFinding *ms_lint_add(MsLintFindingList *findings, const char *code, MsSpan file, MsPos pos, MsSpan message);
 
+/* Whether `call` (excluding `skip_expr`) may mutate, move, or capture `target` in a sibling argument, receiver, or
+ * nested expression. */
+bool ms_lint_call_may_mutate(const MsModuleInfo *module, const MsExpr *call, const MsCall *info, const MsExpr *target,
+                             const MsExpr *skip_expr);
+
 /* Rule groups. `ms_lint_source` is the lexical rules of one file's text. */
 void ms_lint_source(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingList *findings);
 void ms_lint_imports(MsArena *arena, const MsCheckProgram *program, uint32_t module, MsLintFindingList *findings);

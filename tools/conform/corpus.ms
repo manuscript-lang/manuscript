@@ -155,7 +155,7 @@ export fn parse_meta(text &String) Meta {
 		deterministic: false
 	)
 	for pair in header_pairs(text) {
-		apply_header(meta, pair[0].clone(), pair[1].clone())
+		apply_header(meta, pair[0], pair[1])
 	}
 	return meta
 }

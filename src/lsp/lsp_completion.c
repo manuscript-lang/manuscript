@@ -508,7 +508,7 @@ int lsp_completion_compare_item(const void *left, const void *right) {
   return 0;
 }
 
-/* Whether the cursor is where a type is written: after the `:` of a parameter or field, or after a function header's `)`. */
+/* Whether the cursor is where a type is written: after a function header's `)` before its body `{`. */
 static bool in_type_position(MsSpan source, size_t start) {
   size_t at = start;
   while (at > 0 && (source.ptr[at - 1] == ' ' || source.ptr[at - 1] == '\t')) at--;
@@ -526,9 +526,14 @@ static bool in_type_position(MsSpan source, size_t start) {
                         (ms_span_equal(ms_span_of(line.ptr + first->start, first->end - first->start), ms_span_of_text("fn")) ||
                          ms_span_equal(ms_span_of(line.ptr + first->start, first->end - first->start), ms_span_of_text("export")) ||
                          ms_span_equal(ms_span_of(line.ptr + first->start, first->end - first->start), ms_span_of_text("extern")));
-    if (last->kind == LSP_TOKEN_CHAR && line.ptr[last->start] == '{') {
-      result = header || (tokens.len == 2 && tokens.ptr[0].kind == LSP_TOKEN_NAME);
-    } else if (last->kind == LSP_TOKEN_CHAR && line.ptr[last->start] == ')') {
+    bool in_body = false;
+    for (size_t i = 0; i < tokens.len; i++) {
+      if (tokens.ptr[i].kind == LSP_TOKEN_CHAR && line.ptr[tokens.ptr[i].start] == '{') {
+        in_body = true;
+        break;
+      }
+    }
+    if (!in_body && last->kind == LSP_TOKEN_CHAR && line.ptr[last->start] == ')') {
       result = header;
     }
   }
