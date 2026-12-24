@@ -576,6 +576,76 @@ static void test_round23_decl_header_and_lint_soundness(void) {
   ms_arena_free(&arena);
 }
 
+static void test_round24_lint_and_fmt_soundness(void) {
+  MsArena arena = ms_arena_new();
+
+  /* T1: MSL169 must not emit a broken (reserve: b'z') auto-fix for byte-literal ranges. */
+  const char *src169_byte = "fn f() List[Byte] {\n"
+                            "\tvar out = List[Byte]()\n"
+                            "\tfor b in 0..b'z' {\n"
+                            "\t\tc := b\n"
+                            "\t\tout.append(c)\n"
+                            "\t}\n"
+                            "\treturn out\n"
+                            "}\n";
+  MsStrBuild fixed169 = ms_strbuild_new();
+  CHECK(!apply_single_fix(&arena, "findings_unit_169_byte.ms", src169_byte, "MSL169", &fixed169));
+  ms_strbuild_free(&fixed169);
+
+  /* T2: MSL127 and ms fmt must not rewrite m[k] = m[k] + 1 to m[k] += 1 for non-Clonable keys. */
+  const char *src127_noclone = "type KeyView {\n"
+                               "\ts &String\n"
+                               "}\n"
+                               "\n"
+                               "fn KeyView.equals(other &KeyView) Bool => self.s == other.s\n"
+                               "\n"
+                               "fn KeyView.hash() Int => self.s.hash()\n"
+                               "\n"
+                               "fn bump(var m &Map[KeyView, Int], k KeyView) Void {\n"
+                               "\tm[k] = m[k] + 1\n"
+                               "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_127_noclone.ms", src127_noclone, "MSL127"));
+  MsStrBuild fmt_out = ms_strbuild_new();
+  MsDiag fmt_err = {0};
+  CHECK(ms_format(&arena, ms_span_of_text(src127_noclone), &fmt_out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&fmt_out), ms_span_of_text(src127_noclone)));
+  ms_strbuild_free(&fmt_out);
+
+  /* T3: ms fmt must not corrupt function types with adjacent `hold &T`, `var &T`, or `move fn(...)` params. */
+  const char *src_fn_hold = "fn pick(f fn(hold &String, hold &String) &String) Void {\n"
+                            "\treturn\n"
+                            "}\n";
+  fmt_out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_fn_hold), &fmt_out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&fmt_out), ms_span_of_text(src_fn_hold)));
+  ms_strbuild_free(&fmt_out);
+
+  const char *src_fn_move = "fn run(f fn(move fn() Void, move fn() Void) Void) Void {\n"
+                            "\treturn\n"
+                            "}\n";
+  fmt_out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_fn_move), &fmt_out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&fmt_out), ms_span_of_text(src_fn_move)));
+  ms_strbuild_free(&fmt_out);
+
+  const char *src_fn_var = "fn mut2(f fn(var &String, var &String) Void) Void {\n"
+                           "\treturn\n"
+                           "}\n";
+  fmt_out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_fn_var), &fmt_out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&fmt_out), ms_span_of_text(src_fn_var)));
+  ms_strbuild_free(&fmt_out);
+
+  const char *src_lambda_in = "fn sub() fn(Int, Int) Int => fn(left Int, right Int) Int => left - right\n";
+  const char *src_lambda_want = "fn sub() fn(Int, Int) Int => fn(left, right Int) Int => left - right\n";
+  fmt_out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_lambda_in), &fmt_out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&fmt_out), ms_span_of_text(src_lambda_want)));
+  ms_strbuild_free(&fmt_out);
+
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -590,5 +660,6 @@ int main(void) {
   test_lint_terse_soundness();
   test_lint_msl167_soundness();
   test_round23_decl_header_and_lint_soundness();
+  test_round24_lint_and_fmt_soundness();
   return failures == 0 ? 0 : 1;
 }

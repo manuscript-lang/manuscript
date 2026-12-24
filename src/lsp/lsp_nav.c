@@ -391,6 +391,24 @@ none:
 }
 
 /* The start of the file an `import ... from "path"` names, when the cursor is inside the path's quotes. */
+static bool scan_import_string(MsSpan text, size_t from, size_t *open_out, size_t *close_out) {
+  size_t i = from;
+  while (i < text.len && text.ptr[i] != '"') {
+    if (text.ptr[i] == '/' && i + 1 < text.len && text.ptr[i + 1] == '/') {
+      for (i += 2; i < text.len && text.ptr[i] != '\n'; i++) {}
+    } else if (text.ptr[i] == '/' && i + 1 < text.len && text.ptr[i + 1] == '*') {
+      for (i += 2; i + 1 < text.len && !(text.ptr[i] == '*' && text.ptr[i + 1] == '/'); i++) {}
+      if (i + 1 < text.len) i += 2;
+    } else i++;
+  }
+  if (i >= text.len) return false;
+  const bool raw = i > 0 && text.ptr[i - 1] == 'r';
+  size_t close = i + 1;
+  while (close < text.len && text.ptr[close] != '"') close += (!raw && text.ptr[close] == '\\' && close + 1 < text.len) ? 2 : 1;
+  if (close >= text.len) return false;
+  return *open_out = i, *close_out = close, true;
+}
+
 static bool import_path_definition(LspAnalysis *analysis, const LspDocList *docs, const LspDoc *doc, size_t cursor,
                                    MsStrBuild *out) {
   const MsCheckProgram *program = &analysis->checked.program;
@@ -399,22 +417,26 @@ static bool import_path_definition(LspAnalysis *analysis, const LspDocList *docs
     if (!ms_span_equal(analysis->paths[m], ms_string_span(&doc->path))) continue;
     const MsModule *tree = program->modules.ptr[m].tree;
     for (uint32_t i = 0; i < tree->nimports; i++) {
-      size_t open = tree->imports[i].clause.offset;
-      while (open < text.len && text.ptr[open] != '"') open++;
-      size_t close = open + 1;
-      while (close < text.len && text.ptr[close] != '"') close++;
-      if (open >= text.len || close >= text.len || cursor <= open || cursor > close) continue;
-      const MsSpan written = ms_span_of(text.ptr + open + 1, close - open - 1);
-      if (ms_span_starts_with_text(written, "@std/")) {
-        ms_strbuild_append_text(out, "[{\"uri\":\"manuscript-stdlib:///");
-        ms_strbuild_append(out, ms_span_of(written.ptr + 5, written.len - 5));
-        ms_strbuild_append_text(out, "\",\"range\":");
+      size_t open = 0, close = 0;
+      if (!scan_import_string(text, tree->imports[i].clause.offset, &open, &close) || cursor <= open || cursor > close) continue;
+      const MsSpan path = tree->imports[i].path;
+      if (ms_span_starts_with_text(path, "@std/")) {
+        const MsSpan mod = ms_span_of(path.ptr + 5, path.len - 5);
+        MsStdSource std_src = {0};
+        if (!ms_std_source_find(mod, &std_src)) return false;
+        MsStrBuild uri = ms_strbuild_new();
+        ms_strbuild_append_text(&uri, "manuscript-stdlib:///");
+        ms_strbuild_append(&uri, mod);
+        ms_strbuild_append_text(out, "[{\"uri\":");
+        lsp_json_string(out, ms_strbuild_span(&uri));
+        ms_strbuild_append_text(out, ",\"range\":");
         lsp_json_range(out, (LspRange){{0, 0}, {0, 0}});
         ms_strbuild_append_text(out, "}]");
+        ms_strbuild_free(&uri);
         return true;
       }
       MsStrBuild joined = ms_strbuild_new();
-      ms_path_join(ms_path_parent(ms_string_span(&doc->path)), ms_span_of(text.ptr + open + 1, close - open - 1), &joined);
+      ms_path_join(ms_path_parent(ms_string_span(&doc->path)), path, &joined);
       MsStrBuild cleaned = ms_strbuild_new();
       ms_path_clean(&cleaned, ms_strbuild_span(&joined));
       bool found = false;

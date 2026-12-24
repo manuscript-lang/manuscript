@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "base/message.h"
+#include "compiler/check/properties.h"
 #include "compiler/syntax/parse.h"
 #include "compiler/syntax/walk.h"
 #include "tooling/lint.h"
@@ -159,6 +160,11 @@ static void map_update(const TerseScan *scan, const MsStmt *s) {
     if (again != NULL && !lookup->u.call.args.ptr[0].has_name) key_expr = lookup->u.call.args.ptr[0].value;
   }
   if (again == NULL || key_expr == NULL || !is_path(key_expr)) return;
+  if (key_expr->kind == MS_E_NAME || key_expr->kind == MS_E_MEMBER) {
+    const MsTy kty = ms_facts_type(&scan->module->facts, key_expr->id);
+    if (kty == MS_TY_NONE || !ms_check_property((MsCheckProgram *)(uintptr_t)scan->program, kty, MS_PROPERTY_CLONABLE))
+      return;
+  }
   MsSpan map_text = {0}, again_text = {0}, key_text = {0}, index_text = {0}, rest = {0}, whole = {0};
   const MsSpan source = scan->module->source;
   const size_t op_after = value->u.bin.left->end.offset;
