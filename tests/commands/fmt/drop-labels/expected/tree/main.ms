@@ -4,5 +4,7 @@ fn pair(key, other Int) Int {
 
 fn main() Void {
 	key := 1
-	print(f"{pair(key, other: 2)}")
+	reserve UInt := 4
+	xs := List[Int](reserve: reserve)
+	print(f"{pair(key, other: 2)} {xs.length()}")
 }

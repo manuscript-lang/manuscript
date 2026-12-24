@@ -286,6 +286,35 @@ static void test_lint_idiom_soundness(void) {
                         "\treturn out\n"
                         "}\n";
   CHECK(!has_lint_code(&arena, "findings_unit_169b.ms", src169b, "MSL169"));
+
+  /* MSL169/MSL172: non-constructor 0-arg calls like base.clone() are not fresh empty containers. */
+  const char *src169c = "fn f(base, more &List[Int]) List[Int] {\n"
+                        "\tvar out = base.clone()\n"
+                        "\tfor x in more {\n"
+                        "\t\ty := x + 1\n"
+                        "\t\tout.append(y)\n"
+                        "\t}\n"
+                        "\treturn out\n"
+                        "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_169c.ms", src169c, "MSL169"));
+
+  const char *src169d = "fn next_count() Int { return 20 }\n\n"
+                        "fn f() List[Int] {\n"
+                        "\tvar out = List[Int]()\n"
+                        "\tfor i in 0..next_count() {\n"
+                        "\t\ty := i + 1\n"
+                        "\t\tout.append(y)\n"
+                        "\t}\n"
+                        "\treturn out\n"
+                        "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_169d.ms", src169d, "MSL169"));
+
+  const char *src172 = "fn f(base &List[String]) String {\n"
+                       "\tvar out = base.clone()\n"
+                       "\tout.append(\"tail\")\n"
+                       "\treturn out.join(\"\")\n"
+                       "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_172.ms", src172, "MSL172"));
   ms_arena_free(&arena);
 }
 

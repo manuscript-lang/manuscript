@@ -85,15 +85,22 @@ fn find_end_in(data &Bytes, window UInt) UInt? {
 	if len < DIR_END_LEN { return null }
 
 	base := size - len
-	at := data.view(
-		base, size - DIR_END_LEN + 4
-	).last_index_of(Bytes([b'P', b'K', 5, 6]))
-	if at == null { return null }
+	sig := Bytes([b'P', b'K', 5, 6])
+	var end = size - DIR_END_LEN + 4
 
-	pos := base + at
-	if u16le(data, pos + DIR_END_LEN - 2) + DIR_END_LEN + at > len { return null }
+	while end >= base + 4 {
+		at := data.view(base, end).last_index_of(sig)
+		if at == null { return null }
 
-	return pos
+		pos := base + at
+		if u16le(data, pos + DIR_END_LEN - 2) + DIR_END_LEN + at == len {
+			return pos
+		}
+
+		end = pos + 3
+	}
+
+	return null
 }
 
 fn find_end(data &Bytes) UInt? {
