@@ -814,68 +814,57 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
 
   /* Pass 1: Compact place-level backward liveness (only upward-exposed places cross blocks). */
   LiveWork lw = {
-      .live_st = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1),
-      .kill_st = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1),
-      .read_st = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1),
-      .touch_st = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1),
+      .live_st = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1), .kill_st = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1),
+      .read_st = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1), .touch_st = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1),
       .touched_up = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, nplaces + 1),
-      .pslot = NULL,
-      .cur_st = 0,
-      .cur_rd = 0,
   };
-  uint8_t *upward = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nplaces + 1);
-  for (uint32_t ri = 0; ri < nrpo; ri++) {
-    lw.cur_st++;
-    lw.ntouched_up = 0;
-    block_liveness_backward(prog, hir, fn, &pix, rpo[ri], &lw, nplaces, false, NULL);
-    for (uint32_t ti = 0; ti < lw.ntouched_up; ti++) {
-      const uint32_t p = lw.touched_up[ti];
-      if (lw_live(&lw, p)) upward[p] = 1;
+  const bool single_acyclic = nrpo == 1 && hir_term_succ_count(&fn->blocks.ptr[0].term) == 0;
+  uint32_t *pslot = NULL, uwords = 0;
+  uint64_t *live_out = NULL;
+  if (single_acyclic) {
+    lw.cur_st++; lw.ntouched_up = 0;
+    block_liveness_backward(prog, hir, fn, &pix, 0, &lw, nplaces, true, stats);
+  } else {
+    uint8_t *upward = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nplaces + 1);
+    for (uint32_t ri = 0; ri < nrpo; ri++) {
+      lw.cur_st++; lw.ntouched_up = 0;
+      block_liveness_backward(prog, hir, fn, &pix, rpo[ri], &lw, nplaces, false, NULL);
+      for (uint32_t ti = 0; ti < lw.ntouched_up; ti++) if (lw_live(&lw, lw.touched_up[ti])) upward[lw.touched_up[ti]] = 1;
     }
-  }
-  uint32_t *pslot = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, nplaces + 1);
-  uint32_t *slot_to_place = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, nplaces + 1);
-  uint32_t n_up = 0;
-  for (uint32_t p = 0; p < nplaces; p++) {
-    if (upward[p]) { pslot[p] = n_up; slot_to_place[n_up++] = p; }
-    else pslot[p] = UINT32_MAX;
-  }
-  pslot[nplaces] = UINT32_MAX;
-  lw.pslot = pslot;
-  const uint32_t uwords = (n_up + 63u) / 64u;
-  uint64_t *live_in = uwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, (size_t)nb * uwords) : NULL;
-  uint64_t *live_out = uwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, (size_t)nb * uwords) : NULL;
-  uint64_t *tmp_in = uwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, uwords) : NULL;
-  for (bool changed = uwords > 0; changed;) {
-    changed = false;
-    for (uint32_t ri = nrpo; ri > 0; ri--) {
-      const HirBlock bi = rpo[ri - 1];
-      uint64_t *lo = live_out + (size_t)bi * uwords;
-      uint64_t *li = live_in + (size_t)bi * uwords;
-      __builtin_memset(lo, 0, (size_t)uwords * sizeof *lo);
-      const HirTerm *term = &fn->blocks.ptr[bi].term;
-      const uint32_t ns = hir_term_succ_count(term);
-      for (uint32_t s = 0; s < ns; s++) {
-        const uint64_t *s_in = live_in + (size_t)hir_term_succ_at(term, s) * uwords;
-        for (uint32_t w = 0; w < uwords; w++) lo[w] |= s_in[w];
-      }
-      seed_lw_from_bits(&lw, lo, slot_to_place, uwords);
-      block_liveness_backward(prog, hir, fn, &pix, bi, &lw, nplaces, false, NULL);
-      __builtin_memset(tmp_in, 0, (size_t)uwords * sizeof *tmp_in);
-      for (uint32_t ti = 0; ti < lw.ntouched_up; ti++) {
-        const uint32_t p = lw.touched_up[ti];
-        if (lw_live(&lw, p)) bs_set(tmp_in, pslot[p]);
-      }
-      for (uint32_t w = 0; w < uwords; w++) {
-        if (tmp_in[w] != li[w]) { li[w] = tmp_in[w]; changed = true; }
+    pslot = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, nplaces + 1);
+    uint32_t *slot_to_place = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, nplaces + 1), n_up = 0;
+    for (uint32_t p = 0; p < nplaces; p++) { if (upward[p]) { pslot[p] = n_up; slot_to_place[n_up++] = p; } else pslot[p] = UINT32_MAX; }
+    pslot[nplaces] = UINT32_MAX; lw.pslot = pslot; uwords = (n_up + 63u) / 64u;
+    uint64_t *live_in = uwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, (size_t)nb * uwords) : NULL;
+    live_out = uwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, (size_t)nb * uwords) : NULL;
+    uint64_t *tmp_in = uwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, uwords) : NULL;
+    uint8_t *done = uwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint8_t, nb) : NULL;
+    for (bool changed = uwords > 0; changed;) {
+      changed = false;
+      for (uint32_t ri = nrpo; ri > 0; ri--) {
+        const HirBlock bi = rpo[ri - 1];
+        uint64_t *lo = live_out + (size_t)bi * uwords, *li = live_in + (size_t)bi * uwords;
+        __builtin_memset(tmp_in, 0, (size_t)uwords * sizeof *tmp_in);
+        const HirTerm *term = &fn->blocks.ptr[bi].term;
+        for (uint32_t s = 0, ns = hir_term_succ_count(term); s < ns; s++) {
+          const uint64_t *s_in = live_in + (size_t)hir_term_succ_at(term, s) * uwords;
+          for (uint32_t w = 0; w < uwords; w++) tmp_in[w] |= s_in[w];
+        }
+        if (done[bi] && __builtin_memcmp(lo, tmp_in, (size_t)uwords * sizeof *lo) == 0) continue;
+        __builtin_memcpy(lo, tmp_in, (size_t)uwords * sizeof *lo); done[bi] = 1;
+        seed_lw_from_bits(&lw, lo, slot_to_place, uwords);
+        block_liveness_backward(prog, hir, fn, &pix, bi, &lw, nplaces, false, NULL);
+        __builtin_memset(tmp_in, 0, (size_t)uwords * sizeof *tmp_in);
+        for (uint32_t ti = 0; ti < lw.ntouched_up; ti++) if (lw_live(&lw, lw.touched_up[ti])) bs_set(tmp_in, pslot[lw.touched_up[ti]]);
+        for (uint32_t w = 0; w < uwords; w++) if (tmp_in[w] != li[w]) { li[w] = tmp_in[w]; changed = true; }
       }
     }
-  }
-  for (uint32_t ri = 0; ri < nrpo; ri++) {
-    const HirBlock bi = rpo[ri];
-    if (uwords > 0) seed_lw_from_bits(&lw, live_out + (size_t)bi * uwords, slot_to_place, uwords);
-    else { lw.cur_st++; lw.ntouched_up = 0; }
-    block_liveness_backward(prog, hir, fn, &pix, bi, &lw, nplaces, true, stats);
+    for (uint32_t ri = 0; ri < nrpo; ri++) {
+      const HirBlock bi = rpo[ri];
+      if (uwords > 0) seed_lw_from_bits(&lw, live_out + (size_t)bi * uwords, slot_to_place, uwords);
+      else { lw.cur_st++; lw.ntouched_up = 0; }
+      block_liveness_backward(prog, hir, fn, &pix, bi, &lw, nplaces, true, stats);
+    }
   }
 
   /* Pass 2: Forward sparse 2-bit place move-state + active borrow-set CFG fixpoint. */
@@ -886,71 +875,61 @@ bool hir_own_func_in(const MsCheckProgram *prog, HirProgram *hir, HirFunc *fn, H
   uint64_t *in_borrows = bwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, (size_t)nb * bwords) : NULL;
   uint64_t *cur_borrows = bwords > 0 ? MS_ARENA_NEW_ARRAY(&arena, uint64_t, bwords) : NULL;
   SparseSt *in_st = MS_ARENA_NEW_ARRAY(&arena, SparseSt, nb + 1);
-  uint8_t *has_in = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nb);
+  uint8_t *has_in = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nb), *dirty = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nb);
   MoveState cur_ms = {
-      .st = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nplaces + 1),
-      .track = pix.track_move,
+      .st = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nplaces + 1), .track = pix.track_move,
       .active = MS_ARENA_NEW_ARRAY_UNINIT(&arena, uint32_t, nplaces + 1),
       .active_pos1 = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1),
-      .n_active = 0,
   };
   uint32_t *join_seen = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nplaces + 1), join_tick = 0;
   HirLocal *flags = MS_ARENA_NEW_ARRAY_UNINIT(&arena, HirLocal, nplaces + 1);
   for (uint32_t i = 0; i <= nplaces; i++) flags[i] = HIR_NO_LOCAL;
 
-  has_in[0] = 1;
+  has_in[0] = 1; dirty[0] = 1;
   for (uint32_t i = 0; i < nplaces; i++) {
     const HirLocal root = fn->places.ptr[i].root;
-    if ((root < fn->nparams || hir_local_is_captured(fn, root)) && pix.track_move[i])
-      sparse_push(&arena, &in_st[0], i, HSTATE_LIVE);
+    if ((root < fn->nparams || hir_local_is_captured(fn, root)) && pix.track_move[i]) sparse_push(&arena, &in_st[0], i, HSTATE_LIVE);
   }
 
-  bool changed = true;
-  while (changed) {
+  for (bool changed = !single_acyclic; changed;) {
     changed = false;
     for (uint32_t ri = 0; ri < nrpo; ri++) {
       const HirBlock bi = rpo[ri];
-      if (!has_in[bi]) continue;
+      if (!dirty[bi]) continue;
+      dirty[bi] = 0;
       ms_load(&cur_ms, &in_st[bi]);
       if (bwords > 0) __builtin_memcpy(cur_borrows, in_borrows + (size_t)bi * bwords, (size_t)bwords * sizeof *cur_borrows);
       const uint64_t *lo_bi = uwords > 0 ? live_out + (size_t)bi * uwords : NULL;
       transfer_block(prog, hir, fn, &pix, bi, &cur_ms, nplaces, flags, &borrow_sites, cur_borrows, lo_bi, pslot,
                      sw_scrut[bi], NULL, false, NULL, NULL);
       const HirTerm *term = &fn->blocks.ptr[bi].term;
-      const uint32_t ns = hir_term_succ_count(term);
-      for (uint32_t s = 0; s < ns; s++) {
+      for (uint32_t s = 0, ns = hir_term_succ_count(term); s < ns; s++) {
         const HirBlock sb = hir_term_succ_at(term, s);
         SparseSt *dst = &in_st[sb];
+        bool sb_changed = false;
         if (!has_in[sb]) {
-          has_in[sb] = 1;
-          for (uint32_t k = 0; k < cur_ms.n_active; k++) {
-            const uint32_t p = cur_ms.active[k];
-            sparse_push(&arena, dst, p, cur_ms.st[p]);
-          }
+          has_in[sb] = 1; sb_changed = true;
+          for (uint32_t k = 0; k < cur_ms.n_active; k++) sparse_push(&arena, dst, cur_ms.active[k], cur_ms.st[cur_ms.active[k]]);
           if (bwords > 0) __builtin_memcpy(in_borrows + (size_t)sb * bwords, cur_borrows, (size_t)bwords * sizeof *cur_borrows);
-          changed = true;
         } else {
           join_tick++;
           for (uint32_t k = 0; k < dst->len; k++) {
-            const uint32_t p = dst->places[k];
-            join_seen[p] = join_tick;
+            const uint32_t p = dst->places[k]; join_seen[p] = join_tick;
             const uint8_t joined = state_join(dst->vals[k], cur_ms.st[p]);
-            if (joined != dst->vals[k]) { dst->vals[k] = joined; changed = true; }
+            if (joined != dst->vals[k]) { dst->vals[k] = joined; sb_changed = true; }
           }
           for (uint32_t k = 0; k < cur_ms.n_active; k++) {
             const uint32_t p = cur_ms.active[k];
             if (join_seen[p] == join_tick) continue;
             const uint8_t joined = state_join(HSTATE_UNINIT, cur_ms.st[p]);
-            if (joined != HSTATE_UNINIT) { sparse_push(&arena, dst, p, joined); changed = true; }
+            if (joined != HSTATE_UNINIT) { sparse_push(&arena, dst, p, joined); sb_changed = true; }
           }
           for (uint32_t w = 0; w < bwords; w++) {
             const uint64_t joined = in_borrows[(size_t)sb * bwords + w] | cur_borrows[w];
-            if (joined != in_borrows[(size_t)sb * bwords + w]) {
-              in_borrows[(size_t)sb * bwords + w] = joined;
-              changed = true;
-            }
+            if (joined != in_borrows[(size_t)sb * bwords + w]) { in_borrows[(size_t)sb * bwords + w] = joined; sb_changed = true; }
           }
         }
+        if (sb_changed) { dirty[sb] = 1; changed = true; }
       }
     }
   }
