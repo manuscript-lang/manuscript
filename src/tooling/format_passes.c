@@ -49,7 +49,8 @@ static void compact_compound(Compact *c, const MsStmt *s, const MsExpr *value) {
 /* `xs[i] = xs[i] op rest` as `xs[i] op= rest`. */
 static void compact_stmt(void *ctx, const MsStmt *s) {
   Compact *c = ctx;
-  if (s->kind == MS_S_ASSIGN && !s->u.assign.has_compound) {
+  if (s->kind == MS_S_ASSIGN && !s->u.assign.has_compound &&
+      (!s->u.assign.member_target || ms_plain_chain(s->u.assign.target))) {
     compact_compound(c, s, s->u.assign.value);
   } else if (s->kind == MS_S_CALL) {
     const MsExpr *call = s->u.expr;
@@ -98,15 +99,24 @@ static bool word_is(const NameGrouper *c, size_t i, const char *word) {
 static bool read_item(const NameGrouper *c, size_t a, size_t b, Item *item) {
   *item = (Item){.lo = c->tok[a].lo, .hi = c->tok[b].hi};
   size_t i = a;
-  if (b >= a + 2 && (c->tok[a].kind == MS_T_Var ||
-                     ((word_is(c, a, "move") || word_is(c, a, "hold")) && c->tok[a + 1].kind == MS_T_Name &&
-                      type_start((MsTok)c->tok[a + 2].kind)))) {
+  if (c->tok[a].kind == MS_T_Var && a + 1 <= b && word_is(c, a + 1, "hold")) {
+    if (a + 3 > b || c->tok[a + 2].kind != MS_T_Name || !type_start((MsTok)c->tok[a + 3].kind)) return false;
+    item->mod_lo = c->tok[a].lo;
+    item->mod_hi = c->tok[a + 1].hi;
+    i = a + 2;
+  } else if (c->tok[a].kind == MS_T_Var) {
+    if (a + 2 > b || c->tok[a + 1].kind != MS_T_Name || !type_start((MsTok)c->tok[a + 2].kind)) return false;
     item->mod_lo = c->tok[a].lo;
     item->mod_hi = c->tok[a].hi;
-    i++;
-  } else if ((word_is(c, a, "hold") && a + 1 <= b && c->tok[a + 1].kind == MS_T_Amp) ||
-             (word_is(c, a, "move") && a + 1 <= b && c->tok[a + 1].kind == MS_T_Fn)) {
-    return false;
+    i = a + 1;
+  } else if (word_is(c, a, "hold") || word_is(c, a, "move")) {
+    if (a + 2 <= b && c->tok[a + 1].kind == MS_T_Name && type_start((MsTok)c->tok[a + 2].kind)) {
+      item->mod_lo = c->tok[a].lo;
+      item->mod_hi = c->tok[a].hi;
+      i = a + 1;
+    } else if (a + 1 <= b && (c->tok[a + 1].kind == MS_T_Amp || c->tok[a + 1].kind == MS_T_Fn)) {
+      return false;
+    }
   }
   while (i <= b && c->tok[i].kind == MS_T_Name && item->nnames < GROUP_LIMIT) {
     item->names[item->nnames++] = i++;
@@ -176,39 +186,61 @@ static void join_items(NameGrouper *c, const ItemList *items, bool list) {
   }
 }
 
-static void add_segment(const NameGrouper *c, ItemList *items, Item *pending, size_t a, size_t b) {
-  Item item;
+static bool leading_pending_name(const NameGrouper *c, size_t a, size_t b, Item *pending) {
   if (a == b && c->tok[a].kind == MS_T_Name) {
-    if (pending->nnames < GROUP_LIMIT) {
-      if (pending->nnames == 0) pending->lo = c->tok[a].lo;
-      pending->names[pending->nnames++] = a;
-    }
+    *pending = (Item){.lo = c->tok[a].lo, .names = {a}, .nnames = 1};
+    return true;
+  }
+  if (b == a + 2 && c->tok[a].kind == MS_T_Var && word_is(c, a + 1, "hold") && c->tok[b].kind == MS_T_Name) {
+    *pending = (Item){.lo = c->tok[a].lo, .mod_lo = c->tok[a].lo, .mod_hi = c->tok[a + 1].hi, .names = {b}, .nnames = 1};
+    return true;
+  }
+  if (b == a + 1 && (c->tok[a].kind == MS_T_Var || word_is(c, a, "hold") || word_is(c, a, "move")) &&
+      c->tok[b].kind == MS_T_Name) {
+    *pending = (Item){.lo = c->tok[a].lo, .mod_lo = c->tok[a].lo, .mod_hi = c->tok[a].hi, .names = {b}, .nnames = 1};
+    return true;
+  }
+  return false;
+}
+
+static void add_segment(const NameGrouper *c, ItemList *items, Item *pending, bool *overflow, size_t a, size_t b) {
+  Item item;
+  if (pending->nnames == 0 && leading_pending_name(c, a, b, pending)) return;
+  if (pending->nnames != 0 && a == b && c->tok[a].kind == MS_T_Name) {
+    if (pending->nnames < GROUP_LIMIT) pending->names[pending->nnames++] = a;
+    else *overflow = true;
     return;
   }
   const bool typed = read_item(c, a, b, &item);
-  if (typed && pending->nnames != 0 && item.mod_hi == item.mod_lo && pending->nnames + item.nnames <= GROUP_LIMIT) {
+  if (typed && pending->nnames != 0 && !*overflow && item.mod_hi == item.mod_lo &&
+      pending->nnames + item.nnames <= GROUP_LIMIT) {
     for (size_t n = 0; n < item.nnames; n++) pending->names[pending->nnames++] = item.names[n];
     item.nnames = pending->nnames;
     __builtin_memcpy(item.names, pending->names, item.nnames * sizeof item.names[0]);
     item.lo = pending->lo;
+    item.mod_lo = pending->mod_lo;
+    item.mod_hi = pending->mod_hi;
   } else if (typed && pending->nnames != 0) {
-    pending->nnames = 0;
+    *pending = (Item){0};
+    *overflow = false;
     return;
   }
-  pending->nnames = 0;
+  *pending = (Item){0};
+  *overflow = false;
   if (typed) item_list_push(items, item);
 }
 
 static size_t join_list(NameGrouper *c, size_t open) {
   ItemList items = {0};
   Item pending = {0};
+  bool overflow = false;
   size_t depth = 0, seg = open + 1, i = open + 1;
   for (; i < c->ntok; i++) {
     const MsTok k = (MsTok)c->tok[i].kind;
     if (opens(k)) depth++;
     else if (closes(k) && depth > 0) depth--;
     else if ((k == MS_T_Comma && depth == 0) || (closes(k) && depth == 0)) {
-      if (i > seg) add_segment(c, &items, &pending, seg, i - 1);
+      if (i > seg) add_segment(c, &items, &pending, &overflow, seg, i - 1);
       seg = i + 1;
       if (k != MS_T_Comma) break;
     } else if (k == MS_T_Newline || k == MS_T_Eof) {
@@ -268,13 +300,34 @@ static size_t find_decl_open(const NameGrouper *c, size_t i, MsTok target) {
   return FMT_NONE;
 }
 
+static bool is_anon_fn_type(const NameGrouper *c, size_t open) {
+  size_t depth = 0, i = open;
+  for (; i < c->ntok; i++) {
+    const MsTok k = (MsTok)c->tok[i].kind;
+    if (opens(k)) depth++;
+    else if (closes(k) && --depth == 0) break;
+  }
+  for (i++; i < c->ntok; i++) {
+    const MsTok k = (MsTok)c->tok[i].kind;
+    if (k == MS_T_FatArrow || k == MS_T_BlockOpen) return depth != 0;
+    if (opens(k)) depth++;
+    else if (closes(k)) {
+      if (depth == 0) return true;
+      depth--;
+    } else if (depth == 0 && (k == MS_T_Comma || k == MS_T_Newline || k == MS_T_Assign || k == MS_T_Eof)) {
+      return true;
+    }
+  }
+  return true;
+}
+
 bool fmt_group_names(Fmt *f, MsSpan text, const MsToken *tokens, size_t ntokens, MsSpan *out) {
   NameGrouper c = {.f = f, .text = text, .tok = tokens, .ntok = ntokens};
   for (size_t i = 0; i < ntokens; i++) {
     const MsTok k = (MsTok)tokens[i].kind;
     if (k == MS_T_Fn) {
       const size_t open = find_decl_open(&c, i, MS_T_LParen);
-      if (open != FMT_NONE) join_list(&c, open);
+      if (open != FMT_NONE && (open > i + 1 || !is_anon_fn_type(&c, open))) join_list(&c, open);
     } else if ((k == MS_T_Type || k == MS_T_Enum) && at_statement_start(&c, i)) {
       const size_t open = find_decl_open(&c, i, MS_T_BlockOpen);
       if (open != FMT_NONE) join_block(&c, open, k == MS_T_Enum);
