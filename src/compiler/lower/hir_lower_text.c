@@ -402,7 +402,7 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
           val = hl_emit_iface_box(hl, val, c->from, ms_ty_args(&hl->cx->program->types, c->to)[0], elem, want_owned);
           boxed_inner = true;
         } else if (mir_b_ty(hl->b, val) != elem && mir_ty_data(hl->cx->module, elem)->kind == MK_FN) {
-          val = hl_emit_adapt_fn(hl, val, c->from, elem, want_owned);
+          val = hl_emit_adapt_fn(hl, val, c->from, ms_ty_args(&hl->cx->program->types, c->to)[0], elem, want_owned);
           boxed_inner = true;
         }
         val = (want_owned || boxed_inner) ? mir_b_opt_some(hl->b, val, to) : mir_b_opt_view(hl->b, val, to);
@@ -423,7 +423,7 @@ MirValue hl_apply_conv(HirLowerCtx *hl, MsNode node, MirValue val, bool want_own
     } else if (c->kind == MS_CONV_INTERFACE_VIEW) {
       if (mir_b_ty(hl->b, val) != to) val = hl_emit_iface_box(hl, val, c->from, c->to, to, want_owned);
     } else if (c->kind == MS_CONV_FUNCTION_VALUE) {
-      if (mir_b_ty(hl->b, val) != to) val = hl_emit_adapt_fn(hl, val, c->from, to, want_owned);
+      if (mir_b_ty(hl->b, val) != to) val = hl_emit_adapt_fn(hl, val, c->from, c->to, to, want_owned);
     }
   }
   return val;

@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "field h of extern union BadUnion holds a Closeable resource (CloseHandle), which a union cannot close because its active member is not tracked",
+        "position": {
+          "file": "round19-union-closeable.ms",
+          "line": 16,
+          "column": 5,
+          "offset": 212
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/round19-union-closeable.ms:16:5: type: field h of extern union BadUnion holds a Closeable resource (CloseHandle), which a union cannot close because its active member is not tracked\n    |\n 16 |     h CloseHandle\n    |     ^\n1 error; fix them and re-run\n"
+    }
+  }
+}

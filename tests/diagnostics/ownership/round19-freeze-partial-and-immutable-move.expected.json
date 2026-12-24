@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot move `p` while a borrow of it is still live; finish using the borrow first, or clone before moving",
+        "position": {
+          "file": "round19-freeze-partial-and-immutable-move.ms",
+          "line": 13,
+          "column": 5,
+          "offset": 230
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "cannot move `p` while a borrow of it is still live; finish using the borrow first, or clone before moving",
+        "position": {
+          "file": "round19-freeze-partial-and-immutable-move.ms",
+          "line": 21,
+          "column": 9,
+          "offset": 380
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/round19-freeze-partial-and-immutable-move.ms:13:5: type: cannot move `p` while a borrow of it is still live; finish using the borrow first, or clone before moving\n    |\n 13 |     xs := [p.a]\n    |     ^\n<DIR>/round19-freeze-partial-and-immutable-move.ms:21:9: type: cannot move `p` while a borrow of it is still live; finish using the borrow first, or clone before moving\n    |\n 21 |         x := p\n    |         ^\n2 errors; fix them and re-run\n"
+    }
+  }
+}

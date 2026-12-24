@@ -680,6 +680,8 @@ void body_check_c_struct(Body *body, const MsDecl *decl, const MsSymbol *symbol)
     if (checked == MS_TY_NONE || ms_ty_is_invalid(t, checked)) continue;
     if (af->ty != NULL && af->ty->is_ref) {
       body_reportf(body, af->pos, MS_CHECK_TYPE, "field %N of C struct %N borrows its value, which C cannot hold; store the value by copy or through a Ptr", def->fields.ptr[i].name, decl->u.type.name);
+    } else if (decl->u.type.is_union && ms_check_holds_resource(body->program, field)) {
+      body_reportf(body, af->pos, MS_CHECK_TYPE, "field %N of extern union %N holds a Closeable resource (%T), which a union cannot close because its active member is not tracked", def->fields.ptr[i].name, decl->u.type.name, field);
     } else if (body_is_raw_ptr(t, checked)) {
       body_reportf(body, af->pos, MS_CHECK_TYPE, "field %N of C struct %N has non-null pointer type %T; zero-initialized C structs hold null, so write %T?", def->fields.ptr[i].name, decl->u.type.name, checked, checked);
     } else if (body_is_c_struct(body, field) && c_struct_holds(body, field, def, NULL)) {
