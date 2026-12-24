@@ -549,65 +549,61 @@ static bool is_small_number(const Scan *scan, const MsExpr *expr, uint64_t limit
   return v <= limit;
 }
 
-static bool is_pure_range_bound(const Scan *scan, const MsExpr *hi) {
-  if (hi->kind == MS_E_NUMBER || path_root(hi) != 0) {
-    return true;
+/* At the initializer the destination is not in scope. Rebuild dotted paths from names:
+ * the source span of (limit).xs starts at limit, leaving an unmatched ')' in a copied edit. */
+static MsSpan reserve_path(const Scan *scan, const MsExpr *path, MsName destination) {
+  const MsExpr *root = path;
+  size_t count = 1;
+  while (root->kind == MS_E_MEMBER) {
+    root = root->u.member.left;
+    count += 2;
   }
-  if (hi->kind == MS_E_CALL && hi->u.call.args.len == 0 && hi->u.call.callee->kind == MS_E_MEMBER &&
-      path_root(hi->u.call.callee->u.member.left) != 0) {
-    const MsSpan m = ms_names_span(scan->program->names, hi->u.call.callee->u.member.name);
-    return ms_span_is_text(m, "length");
+  if (root->kind != MS_E_NAME || root->u.sym == destination) return (MsSpan){0};
+  if (root == path) return ms_names_span(scan->program->names, root->u.sym);
+  MsSpan *parts = MS_ARENA_NEW_ARRAY(scan->arena, MsSpan, count);
+  parts[0] = ms_names_span(scan->program->names, root->u.sym);
+  for (size_t i = count - 1; i > 0; i -= 2) {
+    parts[i] = ms_names_span(scan->program->names, path->u.member.name);
+    parts[i - 1] = ms_span_of_text(".");
+    path = path->u.member.left;
   }
-  return false;
+  return ms_message_join(scan->arena, parts, count);
 }
 
 /* Known iteration count for `for x in iter`: returns size expression text (e.g. `xs.length()` or `n`) or empty. */
-static MsSpan known_loop_size(const Scan *scan, const MsExpr *iter, bool *is_uint, bool *is_lit) {
-  *is_uint = false;
-  *is_lit = false;
-  if (iter->kind == MS_E_CALL && iter->u.call.callee->kind == MS_E_NAME &&
-      ms_span_is_text(ms_names_span(scan->program->names, iter->u.call.callee->u.sym), "..") &&
-      iter->u.call.args.len == 2) {
+static MsSpan known_loop_size(const Scan *scan, const MsExpr *iter, MsName destination, bool *is_uint) {
+  const MsExpr *base = iter;
+  const bool range = iter->kind == MS_E_CALL && iter->u.call.callee->kind == MS_E_NAME &&
+                     ms_span_is_text(ms_names_span(scan->program->names, iter->u.call.callee->u.sym), "..") &&
+                     iter->u.call.args.len == 2;
+  if (range) {
     const MsExpr *lo = iter->u.call.args.ptr[0].value;
     const MsExpr *hi = iter->u.call.args.ptr[1].value;
-    if (lo->kind == MS_E_NUMBER && ms_span_is_text(ms_names_span(scan->program->names, lo->u.sym), "0") &&
-        is_pure_range_bound(scan, hi) && !is_small_number(scan, hi, 8)) {
+    if (lo->kind != MS_E_NUMBER || !ms_span_is_text(ms_names_span(scan->program->names, lo->u.sym), "0") ||
+        is_small_number(scan, hi, 8)) return (MsSpan){0};
+    if (hi->kind != MS_E_CALL) {
       const MsTy hty = ms_facts_type(&scan->module->facts, hi->id);
-      const MsSpan hi_src = expr_source(scan, hi);
-      const bool is_int_lit = hi->kind == MS_E_NUMBER && hi_src.len > 0 && hi_src.ptr[0] >= '0' && hi_src.ptr[0] <= '9';
-      *is_lit = is_int_lit;
-      *is_uint = is_int_lit || (hty != MS_TY_NONE && ms_ty_is(&scan->program->types, hty, MS_BUILTIN_UInt64));
-      return hi_src;
+      const MsSpan size = hi->kind == MS_E_NUMBER ? expr_source(scan, hi) : reserve_path(scan, hi, destination);
+      const bool literal = hi->kind == MS_E_NUMBER && size.len > 0 && size.ptr[0] >= '0' && size.ptr[0] <= '9';
+      *is_uint = literal || (hty != MS_TY_NONE && ms_ty_is(&scan->program->types, hty, MS_BUILTIN_UInt64));
+      return size;
     }
-    return (MsSpan){0};
-  }
-  const MsExpr *base = iter;
-  if (iter->kind == MS_E_CALL && iter->u.call.args.len == 0 && iter->u.call.callee->kind == MS_E_MEMBER) {
+    base = zero_arg_method(scan, hi, "length");
+    if (base == NULL) return (MsSpan){0};
+  } else if (iter->kind == MS_E_CALL && iter->u.call.args.len == 0 && iter->u.call.callee->kind == MS_E_MEMBER) {
     const MsSpan m = ms_names_span(scan->program->names, iter->u.call.callee->u.member.name);
     if (ms_span_is_text(m, "values") || ms_span_is_text(m, "entries") || ms_span_is_text(m, "keys")) {
       base = iter->u.call.callee->u.member.left;
     }
   }
-  if (path_root(base) == 0) {
-    return (MsSpan){0};
-  }
-  const MsTy ty = ms_facts_type(&scan->module->facts, base->id);
-  if (ty == MS_TY_NONE) {
-    return (MsSpan){0};
-  }
-  const bool sized = ms_ty_is(&scan->program->types, ty, MS_BUILTIN_List) ||
-                     ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Map) ||
-                     ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Set) ||
-                     ms_ty_is(&scan->program->types, ty, MS_BUILTIN_Bytes);
-  if (!sized) {
-    return (MsSpan){0};
-  }
-  const MsSpan base_src = expr_source(scan, base);
-  if (base_src.len == 0) {
-    return (MsSpan){0};
-  }
+  /* A user-defined length() can have effects. Only repeat known built-in length queries. */
+  const MsBuiltin kind = ms_ty_builtin(&scan->program->types, ms_facts_type(&scan->module->facts, base->id));
+  if (kind != MS_BUILTIN_List && kind != MS_BUILTIN_Map && kind != MS_BUILTIN_Set && kind != MS_BUILTIN_Bytes &&
+      !(range && kind == MS_BUILTIN_String)) return (MsSpan){0};
+  const MsSpan path = reserve_path(scan, base, destination);
+  if (path.len == 0) return (MsSpan){0};
   *is_uint = true;
-  return ms_message_format(scan->arena, "%S.length()", base_src);
+  return ms_message_format(scan->arena, "%S.length()", path);
 }
 
 static bool is_container_append(const Scan *scan, const MsStmt *stmt, MsName name, ContainerKind kind) {
@@ -741,8 +737,7 @@ static void reserve_before_append(const Scan *scan, MsStmts body, size_t at) {
     return;
   }
   bool size_is_uint = false;
-  bool size_is_lit = false;
-  const MsSpan size = known_loop_size(scan, loop->u.each.iter, &size_is_uint, &size_is_lit);
+  const MsSpan size = known_loop_size(scan, loop->u.each.iter, name, &size_is_uint);
   if (size.len == 0) {
     return;
   }
@@ -766,9 +761,7 @@ static void reserve_before_append(const Scan *scan, MsStmts body, size_t at) {
     return;
   }
   const MsSpan var_name = ms_names_span(scan->program->names, name);
-  const MsSpan hint_size = size_is_lit || size_is_uint
-                               ? size
-                               : ms_message_format(scan->arena, "%S.to_uint64() or 0", size);
+  const MsSpan hint_size = size_is_uint ? size : ms_message_format(scan->arena, "%S.to_uint64() or 0", size);
   if (kind == CK_LIST) {
     const MsSpan msg = ms_message_format(scan->arena,
                                          "reserve capacity up front with `List[...](reserve: %S)` before this loop "
