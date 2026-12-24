@@ -12,6 +12,7 @@
 #include "tooling/format.h"
 #include "tooling/json_value.h"
 #include "tooling/lint.h"
+#include "tooling/occurrence.h"
 
 static int failures = 0;
 
@@ -724,6 +725,115 @@ static void test_round25_fmt_soundness(void) {
   ms_arena_free(&arena);
 }
 
+static void test_round26_tooling_soundness(void) {
+  MsArena arena = ms_arena_new();
+  MsDiag fmt_err = {0};
+
+  /* T1: return-type fn(...) with hold &T? / move fn() Void must not be misclassified as a lambda by is_anon_fn_type. */
+  const char *src_ret_fn =
+      "fn make() fn(hold &String?, hold &String?) &String {\n"
+      "\treturn fn(hold a, b &String?) &String => a or \"\"\n"
+      "}\n"
+      "\n"
+      "fn move_ret() fn(move fn() Void, move fn() Void) Void {\n"
+      "\treturn fn(a, b fn() Void) Void {\n"
+      "\t\ta()\n"
+      "\t\tb()\n"
+      "\t}\n"
+      "}\n";
+  MsStrBuild out = ms_strbuild_new();
+  CHECK(ms_format(&arena, ms_span_of_text(src_ret_fn), &out, &fmt_err));
+  CHECK(ms_span_equal(ms_strbuild_span(&out), ms_span_of_text(src_ret_fn)));
+  ms_strbuild_free(&out);
+
+  /* T2: contract match type patterns (Circle(c), Box[Foo](b)) and generic enum arm type args (Opt[Foo].Some(x))
+   * must not trigger false-positive MSL102, and generic contract match arms must emit occurrences for Box. */
+  const char *dep_src =
+      "export interface Shape {\n"
+      "\tfn area() Int\n"
+      "}\n"
+      "export type Circle {\n"
+      "\tradius Int\n"
+      "}\n"
+      "fn Circle.area() Int => self.radius\n"
+      "export type Foo {\n"
+      "\tn Int\n"
+      "}\n"
+      "export type Box[T] {\n"
+      "\titem T\n"
+      "}\n"
+      "fn Box[T].area() Int => 1\n"
+      "export enum Opt[T] {\n"
+      "\tSome(val T)\n"
+      "\tNone\n"
+      "}\n";
+  const char *main_src =
+      "import Box, Circle, Foo, Opt, Shape from \"./r26_t2_shapes.ms\"\n"
+      "fn check(s Shape, o Opt[Foo]) Int {\n"
+      "\ta := match s {\n"
+      "\t\tCircle(c) => c.radius\n"
+      "\t\tBox[Foo](b) => b.item.n\n"
+      "\t\t_ => 0\n"
+      "\t}\n"
+      "\tb := match o {\n"
+      "\t\tOpt[Foo].Some(x) => x.n\n"
+      "\t\tOpt.None => 0\n"
+      "\t}\n"
+      "\treturn a + b\n"
+      "}\n";
+  MsString tmp = ms_temp_dir();
+  MsStrBuild dep_path = ms_strbuild_new(), main_path = ms_strbuild_new();
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("r26_t2_shapes.ms"), &dep_path);
+  ms_path_join(ms_string_span(&tmp), ms_span_of_text("r26_t2_main.ms"), &main_path);
+  const MsOverlayFile ov_files[2] = {
+      {.path = ms_strbuild_span(&dep_path), .text = ms_span_of_text(dep_src)},
+      {.path = ms_strbuild_span(&main_path), .text = ms_span_of_text(main_src)},
+  };
+  const MsOverlay overlay = {.files = ov_files, .count = 2};
+  const MsLoadOptions opts = {.overlay = &overlay};
+  MsCheckedInput checked = {0};
+  CHECK(ms_checked_input_load_with(&arena, &checked, ov_files[1].path, MS_INPUT_ANALYSIS, &opts) && checked.checked);
+  if (checked.checked) {
+    MsLintFindingList lint = {0};
+    ms_lint_modules(&arena, &checked.program, &checked.graph.lint, &lint);
+    bool found_102 = false;
+    for (size_t i = 0; i < lint.len; i++) {
+      if (ms_span_is_text(ms_span_of_text(lint.ptr[i].code), "MSL102")) found_102 = true;
+    }
+    CHECK(!found_102);
+    ms_lint_finding_list_free(&lint);
+    const MsOccurrences occ = ms_occurrence_index(&arena, &checked.program, NULL);
+    size_t box_off = 0;
+    CHECK(ms_span_find(ms_span_of_text(main_src), ms_span_of_text("Box[Foo](b)"), &box_off));
+    uint32_t main_mod = UINT32_MAX;
+    for (uint32_t m = 0; m < checked.program.user_modules; m++) {
+      if (ms_span_equal(checked.program.modules.ptr[m].source, ms_span_of_text(main_src))) { main_mod = m; break; }
+    }
+    CHECK(main_mod != UINT32_MAX);
+    const MsOccurrence *box_occ = main_mod != UINT32_MAX ? ms_occurrence_at(&checked.program, &occ, main_mod, box_off) : NULL;
+    CHECK(box_occ != NULL && ms_span_is_text(box_occ->name, "Box"));
+  }
+  ms_checked_input_free(&checked);
+  ms_strbuild_free(&dep_path);
+  ms_strbuild_free(&main_path);
+  ms_string_release(&tmp);
+
+  /* T3: ms_signature_text preserves leading `&` on borrowed var/hold parameters. */
+  const MsSpan p_var[2] = {ms_span_of_text("List[Int]"), ms_span_of_text("Int")};
+  const MsSigTypes t_var = {.params = p_var, .count = 2, .result = ms_span_of_text("Void")};
+  const MsSpan sig_var = ms_signature_text(&arena, ms_span_of_text("fn push[T](var xs &List[T], item T) Void"),
+                                           ms_span_of_text("push"), &t_var);
+  CHECK(ms_span_is_text(sig_var, "[T](var xs &List[Int], item Int) Void"));
+
+  const MsSpan p_hold[2] = {ms_span_of_text("String"), ms_span_of_text("String")};
+  const MsSigTypes t_hold = {.params = p_hold, .count = 2, .result = ms_span_of_text("String")};
+  const MsSpan sig_hold = ms_signature_text(&arena, ms_span_of_text("fn pick[T](hold a &T, hold b &T) &T"),
+                                            ms_span_of_text("pick"), &t_hold);
+  CHECK(ms_span_is_text(sig_hold, "[T](hold a &String, hold b &String) &String"));
+
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -740,5 +850,6 @@ int main(void) {
   test_round23_decl_header_and_lint_soundness();
   test_round24_lint_and_fmt_soundness();
   test_round25_fmt_soundness();
+  test_round26_tooling_soundness();
   return failures == 0 ? 0 : 1;
 }
