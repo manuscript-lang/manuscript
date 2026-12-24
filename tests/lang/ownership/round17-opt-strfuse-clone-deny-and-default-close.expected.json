@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "stdout": "strfuse:head_prefix_0123456789abcdefhead_0123456789abcde_suffix|91\nclosure-deny:true\nbound-deny:true\nscalar-close:2\nclose:1:first-first-first-first-\ndefault-err:true\n",
+    "stderr": ""
+  }
+}

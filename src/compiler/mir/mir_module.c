@@ -394,7 +394,7 @@ static bool clone_is_pure_in(const MirModule *module, MirTy type, DropSeen *seen
     else if (td->map_key1 != 0) {
       pure = clone_is_pure_in(module, td->map_key1 - 1, seen) &&
              (td->map_val1 == 0 || clone_is_pure_in(module, td->map_val1 - 1, seen));
-    } else if (td->clone_fn1 != 0) pure = false;
+    } else if (td->clone_fn1 != 0 || td->drop_fn1 != 0) pure = false;
     else {
       for (uint32_t i = 0; i < td->nfields && pure; i++)
         if (!td->fields[i].borrowed) pure = clone_is_pure_in(module, td->fields[i].ty, seen);

@@ -257,6 +257,13 @@ static uint32_t clone_type(const GlCx *cx) {
   MirModule *module = cx->module; const uint32_t id = cx->data->id; const MirTypeDef *def = &module->type_defs.ptr[id];
   MirBuilder b; MirValue value; gl_begin(&b, module, cx->name, &cx->param, 1, cx->ty, &value);
   if (def->clone_fn1 != 0) return gl_ret(&b, mir_b_call1(&b, def->clone_fn1 - 1, value));
+  if (def->drop_fn1 != 0) {
+    const MirTy str_param = MIR_STR;
+    const uint32_t post =
+        mir_extern_get(module, ms_span_of_text("msrt_panic"), &str_param, 1, MIR_VOID, false, MR_POSTS_FAULT);
+    (void)mir_b_call_rt1(&b, post, mir_b_str_cstr(&b, "copy of a value that has one owner"));
+    return gl_ret(&b, mir_b_emit0(&b, MOP_Const, (MirImm){.tag = MI_NONE, .a = 1u}, cx->ty));
+  }
   MirValue *fields = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, def->nfields);
   for (uint32_t i = 0; i < def->nfields; i++) {
     const MirTy fty = def->fields[i].ty; const MirValue got = mir_b_type_get(&b, value, id, i, fty);
@@ -423,7 +430,7 @@ static uint32_t mirgl_make_block_clone_deny(MirModule *module) {
   const uint32_t post = mir_extern_get(module, ms_span_of_text("msrt_panic"), &str_param, 1, MIR_VOID, false, MR_POSTS_FAULT);
   MirBuilder b; MirValue block; gl_begin(&b, module, mirgl_name(module, module->funcs.len, "block_clone_deny"), &gl_ptr_param, 1, MIR_PTR, &block);
   (void)mir_b_call_rt1(&b, post, mir_b_str_cstr(&b, "copy of a value that has one owner"));
-  mir_b_fault(&b, MF_POSTED); return mirgl_finish(&b);
+  return gl_ret(&b, mir_b_ptr_null(&b));
 }
 
 static uint32_t slot_glue(MirModule *module, MirGlue *glue, MirGlueKind kind, MirTy ty) {
@@ -557,7 +564,9 @@ static void scan_inst(const MirModule *module, MirLayouts *layouts, const MirFun
   case MOP_ClosureNew:
     if (inst->imm.tag == MI_FUNC && inst->res != MIR_NONE) {
       mir_bits_set(&demand->closures, inst->imm.a);
-      if (module->funcs.ptr[inst->imm.a].ncapture_closers > 0) demand->block_clone_deny = true;
+      if (module->funcs.ptr[inst->imm.a].ncapture_closers > 0 || module->funcs.ptr[inst->imm.a].deny_clone) {
+        demand->block_clone_deny = true;
+      }
     }
     return;
   default: return;
@@ -633,7 +642,7 @@ bool mir_glue(MirModule *module, MirGlue *glue) {
     if (missing(glue, MG_CLOSURE_DROP, MIR_VOID, func)) { mirgl_record(glue, MG_CLOSURE_DROP, MIR_VOID, func, mirgl_make_closure_drop(module, &layouts, func, false)); made = true; }
     if (missing(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func)) { mirgl_record(glue, MG_CLOSURE_DROP_FRAMED, MIR_VOID, func, mirgl_make_closure_drop(module, &layouts, func, true)); made = true; }
     if (missing(glue, MG_CLOSURE_CLONE, MIR_VOID, func)) {
-      const uint32_t cl = module->funcs.ptr[func].ncapture_closers > 0
+      const uint32_t cl = (module->funcs.ptr[func].ncapture_closers > 0 || module->funcs.ptr[func].deny_clone)
                               ? mir_glue_find(glue, MG_BLOCK_CLONE_DENY, MIR_VOID, 0)
                               : mirgl_make_closure_clone(module, glue, &layouts, func);
       mirgl_record(glue, MG_CLOSURE_CLONE, MIR_VOID, func, cl);

@@ -411,6 +411,7 @@ static _Atomic bool wrk_stress_on;
 static WrkWorker wrk_list[MS_MAX_ISOLATES];
 static _Atomic uint32_t wrk_started;
 static _Atomic uint32_t wrk_spawning;
+static _Atomic bool wrk_stopping;
 static _Atomic uint32_t wrk_assigned[MS_MAX_ISOLATES];
 
 void ms_workers_configure(const MsWorkerEnv *env) {
@@ -482,6 +483,7 @@ static uint32_t wrk_wait_reg(WrkWorker *w) {
 }
 
 static WrkWorker *wrk_spawn_next(void) {
+  if (atomic_load_explicit(&wrk_stopping, memory_order_acquire)) return NULL;
   const uint32_t count = atomic_load(&wrk_started);
   if (count + 1 >= ms_workers_limit() || count >= MS_MAX_ISOLATES) return NULL;
   WrkWorker *const worker = &wrk_list[count];
@@ -496,6 +498,7 @@ static WrkWorker *wrk_spawn_next(void) {
 }
 
 static void wrk_start_one_blocking(void) {
+  if (atomic_load_explicit(&wrk_stopping, memory_order_acquire)) return;
   while (atomic_exchange(&wrk_spawning, 1) != 0) ms_sys_yield();
   WrkWorker *const w = wrk_spawn_next();
   if (w != NULL) (void)wrk_wait_reg(w);
@@ -503,7 +506,7 @@ static void wrk_start_one_blocking(void) {
 }
 
 uint32_t ms_workers_spread_pick(void) {
-  if (ms_workers_limit() <= 1) return MS_NO_ISOLATE;
+  if (ms_workers_limit() <= 1 || atomic_load_explicit(&wrk_stopping, memory_order_acquire)) return MS_NO_ISOLATE;
   if (ms_isolate_count() < ms_workers_limit()) wrk_start_one_blocking();
   const uint32_t count = atomic_load(&wrk_started);
   for (uint32_t i = 0; i < count && i < MS_MAX_ISOLATES; i++) (void)wrk_wait_reg(&wrk_list[i]);
@@ -531,14 +534,20 @@ void ms_workers_nudge(void) {
 }
 
 void ms_workers_nudge_next(void) {
-  if (ms_workers_limit() <= 1 || ms_isolate_wake_one(iso_self_index)) return;
+  if (ms_workers_limit() <= 1 || atomic_load_explicit(&wrk_stopping, memory_order_acquire) ||
+      ms_isolate_wake_one(iso_self_index)) {
+    return;
+  }
   if (atomic_load(&wrk_started) + 1 >= ms_workers_limit() || atomic_exchange(&wrk_spawning, 1) != 0) return;
   (void)wrk_spawn_next();
   atomic_store(&wrk_spawning, 0);
 }
 
 void ms_workers_shutdown(void) {
+  while (atomic_exchange(&wrk_spawning, 1) != 0) ms_sys_yield();
+  atomic_store_explicit(&wrk_stopping, true, memory_order_release);
   const uint32_t count = atomic_load(&wrk_started);
+  atomic_store(&wrk_spawning, 0);
   for (uint32_t i = 0; i < count; i++) {
     const uint32_t index = wrk_wait_reg(&wrk_list[i]);
     MsMail *const mail = ms_mail_alloc();
@@ -548,4 +557,5 @@ void ms_workers_shutdown(void) {
   for (uint32_t i = 0; i < count; i++) ms_sys_thread_join(wrk_list[i].thread);
   for (uint32_t i = 0; i < MS_MAX_ISOLATES; i++) atomic_store(&wrk_assigned[i], 0);
   atomic_store(&wrk_started, 0);
+  atomic_store_explicit(&wrk_stopping, false, memory_order_release);
 }

@@ -216,7 +216,7 @@ typedef struct MirFunc {
   uint32_t slot_result;
   MirCaptureCloser *capture_closers;
   uint32_t ncapture_closers;
-  bool scoped, keeps_scoped, glue, depth_check;
+  bool scoped, keeps_scoped, glue, depth_check, deny_clone;
   uint8_t linkage, kind, inline_hint;
   MirTy *captures;
   uint32_t ncaptures;

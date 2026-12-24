@@ -122,6 +122,7 @@ bool lower_install_built(Lower *cx, uint32_t slot, MirBuilder *b, bool ok, MirFu
   built.keeps_scoped |= t->keeps_scoped;
   built.ret_view |= t->ret_view;
   built.scoped |= t->scoped;
+  built.deny_clone |= t->deny_clone;
   built.closer |= t->closer;
   if (built.display == MS_NAME_EMPTY) built.display = t->display;
   if (built.captures == NULL && t->captures != NULL) {
