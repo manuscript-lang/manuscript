@@ -9,7 +9,8 @@ import (
 
 // Replays the cases recorded from Go's golang.org/x/net/html (parse trees for 2,000
 // documents, including malformed markup, tables, foreign content, templates and the
-// adoption agency algorithm). Each line is
+// adoption agency algorithm; the 7 frameset cases containing ignored raw-text tags
+// match WHATWG HTML5 rather than Go's eager rawTag tokenizer bug). Each line is
 // `parse <hex input> <max bytes> <max depth> <max nodes> => <result>`, where the result
 // renders the tree as `D[..]` documents, `E<name>,<namespace>{attributes}[..]`
 // elements, and `T`, `C` and `Y` text, comment and doctype nodes, all hex-encoded.

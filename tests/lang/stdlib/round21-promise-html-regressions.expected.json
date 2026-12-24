@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "round21-promise-html-regressions.ms::wait_first under timed ReadStream returns ETIMEDOUT instead of faulting",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "round21-promise-html-regressions.ms::wait_first inside deferred promise with timeout returns ETIMEDOUT",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "round21-promise-html-regressions.ms::wait_all with foreign promises under timed ReadStream returns ETIMEDOUT promptly",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "round21-promise-html-regressions.ms::wait_all with foreign promises inside deferred timeout returns ETIMEDOUT",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "round21-promise-html-regressions.ms::ignored raw-text and plaintext tags in frameset do not swallow markup",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "round21-promise-html-regressions.ms::ignored plaintext in template column group does not swallow following elements",
+          "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "round21-promise-html-regressions.ms::active raw-text RCDATA plaintext and SVG title still parse correctly",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 7,
+        "selected": 7,
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "7 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

@@ -3,6 +3,7 @@ import (
 	pop_void from "@std/internal/html/im_misc.ms",
 	NONE, Parser, afe_remove, detach, imply, is_special_element, oe_contains, oe_pop,
 	oe_remove, oe_top, oe_truncate, top, top_atom from "@std/internal/html/parser.ms",
+	enter_raw_text from "@std/internal/html/scan.ms",
 	* as ht_atom from "@std/internal/html/text.ms",
 	* as ht_const from "@std/internal/html/text.ms",
 	* as ht_set from "@std/internal/html/text.ms",
@@ -88,6 +89,7 @@ fn start_document_part(var p &Parser, rule Int) Bool {
 
 	pop_p(p)
 	add_element(p)
+	if p.tok_atom == ht_atom.A_PLAINTEXT { enter_raw_text(p, ht_atom.A_PLAINTEXT) }
 	return true
 }
 

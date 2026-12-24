@@ -154,7 +154,10 @@ static void drop_label(LabelScan *scan, size_t from, size_t to, size_t name_len)
 
 static bool is_named_only_ctor(const MsCheckProgram *program, MsTy ty) {
   if (ty == MS_TY_NONE) return false;
-  if (ms_ty_is(&program->types, ty, MS_BUILTIN_List)) return true;
+  if (ms_ty_is(&program->types, ty, MS_BUILTIN_List) || ms_ty_is(&program->types, ty, MS_BUILTIN_Array) ||
+      ms_ty_is(&program->types, ty, MS_BUILTIN_Simd)) {
+    return true;
+  }
   const MsTyRow *row = ms_ty_row(&program->types, ty);
   const MsDef *def = row != NULL && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
   const MsDecl *decl = def != NULL && def->symbol != 0 ? program->symbols.ptr[def->symbol].decl : NULL;
@@ -166,7 +169,8 @@ static void label_scan_expr(void *ctx, const MsExpr *expr) {
   if (expr->kind != MS_E_CALL) return;
   const MsCall *call = ms_facts_call(scan->facts, expr->id);
   if (call == NULL || call->callee.kind == MS_REF_CASE || call->arg_count > MAX_LABEL_PARAMS) return;
-  if (call->callee.kind == MS_REF_TYPE && is_named_only_ctor(scan->program, ms_facts_type(scan->facts, expr->id))) {
+  if ((call->callee.kind == MS_REF_TYPE || call->constructor) &&
+      is_named_only_ctor(scan->program, ms_facts_type(scan->facts, expr->id))) {
     return;
   }
   bool supplied[MAX_LABEL_PARAMS] = {false};
