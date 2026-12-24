@@ -216,6 +216,11 @@ static void borrow_copy(const Scan *scan, const MsExpr *call) {
   }
 }
 
+static bool value_indistinguishable_elem(const MsCheckProgram *program, MsTy elem) {
+  const MsBuiltin b = ms_ty_builtin(&program->types, elem);
+  return ms_builtin_is_int(b) || b == MS_BUILTIN_Bool || b == MS_BUILTIN_String || b == MS_BUILTIN_Bytes;
+}
+
 /* `s.chars().length()` -> `s.scalar_length()` (MSL170); `xs.filter(p).length()` -> `xs.count(p)`,
  * `xs.filter(p).is_empty()` -> `not xs.any(p)`, `xs.filter(p).first()` -> `xs.find(p)` (MSL166);
  * `xs.sorted().first()`/`.last()` -> `min()`/`max()` (MSL167). */
@@ -237,21 +242,25 @@ static void list_chain_waste(const Scan *scan, const MsExpr *call) {
     }
   }
   const MsExpr *sorted_recv = zero_arg_method(scan, recv, "sorted");
-  if (sorted_recv != NULL &&
-      ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, sorted_recv->id), MS_BUILTIN_List)) {
-    if (ms_span_is_text(outer, "first")) {
-      add_suffix_fix(scan, "MSL167", ms_expr_start(call),
-                     ms_span_of_text("`sorted().first()` copies and sorts the whole list in O(n log n); use `min()` "
-                                     "for O(n) with no allocation"),
-                     sorted_recv, call, ms_span_of_text(".min()"));
-      return;
-    }
-    if (ms_span_is_text(outer, "last")) {
-      add_suffix_fix(scan, "MSL167", ms_expr_start(call),
-                     ms_span_of_text("`sorted().last()` copies and sorts the whole list in O(n log n); use `max()` "
-                                     "for O(n) with no allocation"),
-                     sorted_recv, call, ms_span_of_text(".max()"));
-      return;
+  const MsTy sorted_ty = sorted_recv != NULL ? ms_facts_type(&scan->module->facts, sorted_recv->id) : MS_TY_NONE;
+  if (sorted_recv != NULL && ms_ty_is(&scan->program->types, sorted_ty, MS_BUILTIN_List) &&
+      ms_ty_arg_count(&scan->program->types, sorted_ty) == 1) {
+    const MsTy elem_ty = ms_ty_args(&scan->program->types, sorted_ty)[0];
+    if (!ms_ty_is(&scan->program->types, elem_ty, MS_BUILTIN_Ref)) {
+      if (ms_span_is_text(outer, "first")) {
+        add_suffix_fix(scan, "MSL167", ms_expr_start(call),
+                       ms_span_of_text("`sorted().first()` copies and sorts the whole list in O(n log n); use `min()` "
+                                       "for O(n) with no allocation"),
+                       sorted_recv, call, ms_span_of_text(".min()"));
+        return;
+      }
+      if (ms_span_is_text(outer, "last") && value_indistinguishable_elem(scan->program, elem_ty)) {
+        add_suffix_fix(scan, "MSL167", ms_expr_start(call),
+                       ms_span_of_text("`sorted().last()` copies and sorts the whole list in O(n log n); use `max()` "
+                                       "for O(n) with no allocation"),
+                       sorted_recv, call, ms_span_of_text(".max()"));
+        return;
+      }
     }
   }
   if (recv->kind != MS_E_CALL || recv->u.call.args.len != 1 || recv->u.call.args.ptr[0].has_name ||

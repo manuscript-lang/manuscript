@@ -295,7 +295,7 @@ static bool finish_label(MsStrBuild *label, MsStrBuild *parameters, MsSpan list,
       continue;
     }
     if (c == '"' || c == '\'') { quote = c; continue; }
-    depth += (c == '(' || c == '[') - (c == ')' || c == ']');
+    depth += (c == '(' || c == '[' || c == '{') - (c == ')' || c == ']' || c == '}');
     if (!(depth < 0 || (c == ',' && depth == 0))) continue;
     bool bare = !positional;
     for (size_t k = start; k < i; k++) {
