@@ -1,0 +1,4 @@
+[project]
+name = "import_aliases"
+source = "./src"
+entry = "./src/main.ms"

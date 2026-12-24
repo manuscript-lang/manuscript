@@ -277,6 +277,62 @@ static MsSpan type_text(MsArena *scratch, const LspAnalysis *analysis, MsTy ty) 
 
 static bool is_sig_ws(uint8_t c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
+static bool is_sig_word(uint8_t c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+static size_t skip_sig_comment(MsSpan s, size_t i, size_t end) {
+  if (i + 1 >= end || s.ptr[i] != '/') return i;
+  if (s.ptr[i + 1] == '/') {
+    i += 2;
+    while (i < end && s.ptr[i] != '\n') i++;
+    return i;
+  }
+  if (s.ptr[i + 1] == '*') {
+    i += 2;
+    while (i + 1 < end && !(s.ptr[i] == '*' && s.ptr[i + 1] == '/')) i++;
+    return i + 1 < end ? i + 2 : end;
+  }
+  return i;
+}
+
+static size_t skip_sig_ws_comments(MsSpan s, size_t i, size_t end) {
+  for (;;) {
+    while (i < end && is_sig_ws(s.ptr[i])) i++;
+    const size_t next = skip_sig_comment(s, i, end);
+    if (next == i) return i;
+    i = next;
+  }
+}
+
+static size_t trim_sig_segment_end(MsSpan s, size_t start, size_t end) {
+  size_t last = start;
+  uint8_t quote = 0;
+  bool raw_str = false;
+  for (size_t i = start; i < end; i++) {
+    const uint8_t c = s.ptr[i];
+    if (quote != 0) {
+      if (!raw_str && c == '\\' && i + 1 < end) i++;
+      else if (c == quote) { quote = 0; raw_str = false; }
+      last = i + 1;
+      continue;
+    }
+    const size_t after = skip_sig_comment(s, i, end);
+    if (after > i) {
+      i = after - 1;
+      continue;
+    }
+    if (c == '"' || c == '\'') {
+      quote = c;
+      raw_str = c == '"' && i > start && s.ptr[i - 1] == 'r' && (i < start + 2 || !is_sig_word(s.ptr[i - 2]));
+      last = i + 1;
+      continue;
+    }
+    if (!is_sig_ws(c)) last = i + 1;
+  }
+  return last;
+}
+
 static bool is_sig_modifier(MsSpan word) {
   return ms_span_is_text(word, "var") || ms_span_is_text(word, "move") || ms_span_is_text(word, "hold");
 }
@@ -284,11 +340,11 @@ static bool is_sig_modifier(MsSpan word) {
 /* Whether a parameter segment `[start, end)` has only optional modifiers and a parameter name (no type of its own). */
 static bool segment_is_bare_name(MsSpan list, size_t start, size_t end) {
   size_t at = start;
-  while (end > at && is_sig_ws(list.ptr[end - 1])) end--;
+  end = trim_sig_segment_end(list, start, end);
   for (;;) {
-    while (at < end && is_sig_ws(list.ptr[at])) at++;
+    at = skip_sig_ws_comments(list, at, end);
     size_t word_end = at;
-    while (word_end < end && !is_sig_ws(list.ptr[word_end])) word_end++;
+    while (word_end < end && is_sig_word(list.ptr[word_end])) word_end++;
     if (word_end == at) return false;
     if (!is_sig_modifier(ms_span_of(list.ptr + at, word_end - at))) {
       at = word_end;
@@ -296,7 +352,7 @@ static bool segment_is_bare_name(MsSpan list, size_t start, size_t end) {
     }
     at = word_end;
   }
-  while (at < end && is_sig_ws(list.ptr[at])) at++;
+  at = skip_sig_ws_comments(list, at, end);
   return at == end;
 }
 
@@ -307,8 +363,7 @@ static bool finish_label(MsStrBuild *label, MsStrBuild *parameters, MsSpan list,
   if (list.len == 0 || list.ptr[0] != '(') return false;
   ms_strbuild_append(label, list);
   size_t emitted = 0;
-  size_t start = 1;
-  while (start < list.len && is_sig_ws(list.ptr[start])) start++;
+  size_t start = skip_sig_ws_comments(list, 1, list.len);
   size_t group_start = start;
   size_t group_size = 0;
   int depth = 0;
@@ -321,24 +376,23 @@ static bool finish_label(MsStrBuild *label, MsStrBuild *parameters, MsSpan list,
       else if (c == quote) { quote = 0; raw_str = false; }
       continue;
     }
+    const size_t after = skip_sig_comment(list, i, list.len);
+    if (after > i) {
+      i = after - 1;
+      continue;
+    }
     if (c == '"' || c == '\'') {
       quote = c;
-      raw_str = c == '"' && i > 0 && list.ptr[i - 1] == 'r' &&
-                (i < 2 || !((list.ptr[i - 2] >= 'a' && list.ptr[i - 2] <= 'z') ||
-                            (list.ptr[i - 2] >= 'A' && list.ptr[i - 2] <= 'Z') ||
-                            (list.ptr[i - 2] >= '0' && list.ptr[i - 2] <= '9') || list.ptr[i - 2] == '_'));
+      raw_str = c == '"' && i > 0 && list.ptr[i - 1] == 'r' && (i < 2 || !is_sig_word(list.ptr[i - 2]));
       continue;
     }
     depth += (c == '(' || c == '[' || c == '{') - (c == ')' || c == ']' || c == '}');
     if (!(depth < 0 || (c == ',' && depth == 0))) continue;
-    size_t seg_end = i;
-    while (seg_end > start && is_sig_ws(list.ptr[seg_end - 1])) seg_end--;
+    const size_t seg_end = trim_sig_segment_end(list, start, i);
     if (seg_end <= start && depth < 0) {
       if (group_size > 0) {
-        size_t g_end = i;
-        while (g_end > group_start && is_sig_ws(list.ptr[g_end - 1])) g_end--;
-        if (g_end > group_start && list.ptr[g_end - 1] == ',') g_end--;
-        while (g_end > group_start && is_sig_ws(list.ptr[g_end - 1])) g_end--;
+        size_t g_end = trim_sig_segment_end(list, group_start, i);
+        if (g_end > group_start && list.ptr[g_end - 1] == ',') g_end = trim_sig_segment_end(list, group_start, g_end - 1);
         for (size_t n = 0; n < group_size && emitted < count; n++, emitted++) {
           if (emitted > 0) ms_strbuild_append_byte(parameters, ',');
           ms_strbuild_append_text(parameters, "{\"label\":");
@@ -350,8 +404,7 @@ static bool finish_label(MsStrBuild *label, MsStrBuild *parameters, MsSpan list,
     }
     const bool bare = !positional && segment_is_bare_name(list, start, seg_end);
     group_size++;
-    size_t next = i + 1;
-    while (next < list.len && is_sig_ws(list.ptr[next])) next++;
+    const size_t next = skip_sig_ws_comments(list, i + 1, list.len);
     if (!bare || depth < 0) {
       const size_t seg_len = seg_end > group_start ? seg_end - group_start : 0;
       for (size_t n = 0; n < group_size && emitted < count; n++, emitted++) {
@@ -398,7 +451,8 @@ static bool declared_label(const LspAnalysis *analysis, MsStrBuild *label, MsStr
     size_t line_start = SIZE_MAX;
     bool first = true;
     for (uint32_t i = 0; i < record->u.type.fields.len; i++) {
-      size_t from = record->u.type.fields.ptr[i]->pos.offset;
+      const size_t field_offset = record->u.type.fields.ptr[i]->pos.offset;
+      size_t from = field_offset;
       while (from > 0 && source.ptr[from - 1] != '\n') from--;
       if (from == line_start) continue; /* fields sharing a declaration line (`x, y Int`) are written once */
       line_start = from;
@@ -408,8 +462,7 @@ static bool declared_label(const LspAnalysis *analysis, MsStrBuild *label, MsStr
       MsSkimSpan *skims = NULL;
       const size_t nskims = ms_lex_skim(&scratch, line_span, &skims);
       for (size_t k = 0; k < nskims; k++) {
-        if (skims[k].kind == MS_SKIM_COMMENT && skims[k].start + 1 < line_span.len &&
-            line_span.ptr[skims[k].start] == '/' && line_span.ptr[skims[k].start + 1] == '/') {
+        if (skims[k].kind == MS_SKIM_COMMENT && skims[k].start > field_offset - from) {
           to = from + skims[k].start;
           break;
         }
@@ -425,12 +478,19 @@ static bool declared_label(const LspAnalysis *analysis, MsStrBuild *label, MsStr
     list = ms_signature_text(&scratch, ms_strbuild_span(&raw), name, &types);
     ms_strbuild_free(&raw);
   } else {
+    MsSpan decl_name = callee->name;
+    if (callee->id.kind == MS_ID_SYMBOL && callee->symbol != 0 && callee->symbol < program->symbols.len) {
+      decl_name = ms_names_span(program->names, program->symbols.ptr[callee->symbol].name);
+    } else {
+      const MsMethodEntry *method = ms_occurrence_method(program, &callee->id);
+      if (method != NULL && method->source != NULL) decl_name = ms_names_span(program->names, method->source->func.name);
+    }
     size_t at;
-    if (!lsp_header(source, offset, callee->name, &at)) {
+    if (!lsp_header(source, offset, decl_name, &at)) {
       ms_arena_free(&scratch);
       return false;
     }
-    list = ms_declaration_signature(&scratch, source, at, callee->name, &types);
+    list = ms_declaration_signature(&scratch, source, at, decl_name, &types);
   }
   const bool ok = finish_label(label, parameters, from_parameters(list), count, false);
   ms_arena_free(&scratch);

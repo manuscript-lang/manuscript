@@ -92,11 +92,12 @@ static MsString callable_text(const Completer *c, MsSpan name, MsTy ty, const Ms
   return ms_strbuild_finish(&out);
 }
 
-static void add_callable(Completer *c, MsSpan name, int kind, MsTy ty, int priority, const MsTy *variables, size_t variable_count,
-                         const MsParams *ast, MsSpan documentation, MsSpan source, size_t offset) {
+static void add_callable(Completer *c, MsSpan name, MsSpan declared_name, int kind, MsTy ty, int priority,
+                         const MsTy *variables, size_t variable_count, const MsParams *ast, MsSpan documentation, MsSpan source,
+                         size_t offset) {
   MsString insert = callable_text(c, name, ty, variables, variable_count, ast);
   MsStrBuild declared = ms_strbuild_new();
-  if (source.len > 0) (void)lsp_function_detail(c->scratch, &declared, source, offset, name);
+  if (source.len > 0) (void)lsp_function_detail(c->scratch, &declared, source, offset, declared_name);
   add_detailed(c, name, kind, ty, priority, ms_string_span(&insert), documentation, ms_strbuild_span(&declared));
   ms_strbuild_free(&declared);
   ms_string_release(&insert);
@@ -122,7 +123,7 @@ static void add_case(Completer *c, const MsTyCase *entry, MsTy owner, int priori
   const MsTyDesc desc = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .params = entry->fields.ptr,
                          .param_count = (uint32_t)entry->fields.len, .result = owner};
   const MsTy signature = ms_ty_intern(&c->program->types, &desc);
-  add_callable(c, name, 20, signature, priority, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
+  add_callable(c, name, name, 20, signature, priority, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
 }
 
 /* The interned `String`, or MS_TY_NONE when the program never names it. */
@@ -152,7 +153,8 @@ static void add_members(Completer *c, MsTy receiver) {
   }
   for (size_t i = 0; def != NULL && i < def->operations.len; i++) {
     const MsOperation *operation = &def->operations.ptr[i];
-    add_callable(c, ms_names_span(program->names, operation->name), 2, operation->ty, 0, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
+    const MsSpan op_name = ms_names_span(program->names, operation->name);
+    add_callable(c, op_name, op_name, 2, operation->ty, 0, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
   }
   for (size_t i = 0; i < program->methods.len; i++) {
     const MsMethodEntry *entry = &program->methods.ptr[i];
@@ -174,7 +176,8 @@ static void add_members(Completer *c, MsTy receiver) {
     const MsSpan documentation = entry->source == NULL ? (MsSpan){0}
         : ms_declaration_comment(c->scratch, program->modules.ptr[entry->module].source, entry->source->pos.offset,
                                  entry->source->pos.line);
-    add_callable(c, ms_names_span(program->names, entry->name), 2, signature, 0, NULL, 0,
+    const MsSpan m_name = ms_names_span(program->names, entry->name);
+    add_callable(c, m_name, m_name, 2, signature, 0, NULL, 0,
                  entry->source != NULL ? &entry->source->func.params : NULL, documentation,
                  entry->source != NULL ? program->modules.ptr[entry->module].source : (MsSpan){0},
                  entry->source != NULL ? entry->source->pos.offset : 0);
@@ -185,8 +188,8 @@ static void add_members(Completer *c, MsTy receiver) {
     const MsName fn = ms_names_intern(program->names, ms_span_of_text("fn"));
     const MsTyDesc clone = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .result = receiver};
     const MsTyDesc print = {.name = fn, .id = fn, .kind = MS_TY_FUNCTION, .result = string_type(program)};
-    add_callable(c, ms_span_of_text("clone"), 2, ms_ty_intern(&program->types, &clone), 0, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
-    add_callable(c, ms_span_of_text("to_string"), 2, ms_ty_intern(&program->types, &print), 0, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
+    add_callable(c, ms_span_of_text("clone"), ms_span_of_text("clone"), 2, ms_ty_intern(&program->types, &clone), 0, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
+    add_callable(c, ms_span_of_text("to_string"), ms_span_of_text("to_string"), 2, ms_ty_intern(&program->types, &print), 0, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
   }
   MsSpanList natives = {0};
   ms_check_native_names(program, receiver, &natives);
@@ -225,9 +228,9 @@ static MsTy binding_type(const Completer *c, const LspLocal *binding) {
   return MS_TY_NONE;
 }
 
-static void add_symbol(Completer *c, const MsSymbol *symbol) {
+static void add_symbol(Completer *c, const MsSymbol *symbol, MsSpan name) {
   const MsCheckProgram *program = c->program;
-  const MsSpan name = ms_names_span(program->names, symbol->name);
+  const MsSpan declared_name = ms_names_span(program->names, symbol->name);
   if (symbol->kind == MS_SYMBOL_ALIAS) {
     if (c->type_context) add(c, name, 7, MS_TY_NONE, 2, name, symbol_documentation(c, symbol));
     return;
@@ -264,7 +267,7 @@ static void add_symbol(Completer *c, const MsSymbol *symbol) {
     return;
   }
   const MsParams *ast = symbol->decl != NULL && symbol->decl->kind == MS_D_FN ? &symbol->decl->u.fn.params : NULL;
-  add_callable(c, name, 3, symbol->ty, 2, variables, symbol->var_count, ast, documentation,
+  add_callable(c, name, declared_name, 3, symbol->ty, 2, variables, symbol->var_count, ast, documentation,
                symbol->decl != NULL ? program->modules.ptr[symbol->module].source : (MsSpan){0},
                symbol->decl != NULL ? symbol->decl->pos.offset : 0);
 }
@@ -277,7 +280,7 @@ static void add_scope_symbols(Completer *c, const MsScope *scope, bool prelude_o
     if (*id == 0) continue;
     const MsSymbol *symbol = &c->program->symbols.ptr[*id];
     if (prelude_only && !ms_check_is_prelude_symbol(c->program, symbol)) continue;
-    add_symbol(c, symbol);
+    add_symbol(c, symbol, ms_names_span(c->program->names, key));
   }
 }
 
@@ -287,7 +290,7 @@ static void scope_items(Completer *c) {
     for (size_t i = c->scope.len; i > 0; i--) {
       const LspLocal *binding = &c->scope.ptr[i - 1];
       const MsSpan name = ms_names_span(program->names, binding->name);
-      add_callable(c, name, 6, binding_type(c, binding), 0, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
+      add_callable(c, name, name, 6, binding_type(c, binding), 0, NULL, 0, NULL, (MsSpan){0}, (MsSpan){0}, 0);
     }
   }
   if (c->module != UINT32_MAX) {

@@ -1,0 +1,4 @@
+[project]
+name = "proj1"
+source = "./src"
+entry = "./src/main.ms"

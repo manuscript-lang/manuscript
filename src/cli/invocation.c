@@ -221,6 +221,24 @@ static int selection_option(Parser *p, const Selection *s, bool inline_value, Ms
   return 0;
 }
 
+static int resolve_directory_target(MsArena *arena, MsSpan command, MsSpan arg, MsSpan *out) {
+  if (ms_path_kind(arg) != MS_PATH_DIRECTORY) {
+    *out = arg;
+    return 0;
+  }
+  MsStrBuild manifest = ms_strbuild_new();
+  ms_path_append_joined(&manifest, arg, ms_span_of_text("ms.toml"));
+  const MsSpan path = ms_message_take_builder(arena, &manifest);
+  if (ms_path_kind(path) == MS_PATH_MISSING) {
+    return ms_usage_error(arena, ms_message_format(arena,
+                                                   "ms %S: %S is a directory without an ms.toml; pass a .ms file or "
+                                                   "a project ms.toml, e.g. ms %S ms.toml",
+                                                   ms_command_shown(command), arg, ms_command_shown(command)));
+  }
+  *out = path;
+  return 0;
+}
+
 static int other_argument(Parser *p, MsSpan arg) {
   static const char *const PROG[] = {"run", "test", "bench"};
   const bool program_args = is_one_of(p->command, PROG, MS_COUNT_OF(PROG));
@@ -230,7 +248,10 @@ static int other_argument(Parser *p, MsSpan arg) {
         return usage(p, "ms %S: an input argument is empty; pass a .ms file, directory, or ms.toml",
                      ms_command_shown(p->command), (MsSpan){0});
       }
-      ms_span_list_push(&p->out->targets, arg);
+      MsSpan target = {0};
+      const int status = resolve_directory_target(p->arena, p->command, arg, &target);
+      if (status != 0) return status;
+      ms_span_list_push(&p->out->targets, target);
       return 0;
     }
     return ms_usage_error(p->arena,
@@ -334,19 +355,7 @@ static int normalize_arguments(MsArena *arena, const char *command, int argc, ch
                                                           "(put the file first, then options%s)",
                                                    filename, name, name, hint));
   }
-  if (ms_path_kind(filename) == MS_PATH_DIRECTORY) {
-    MsStrBuild manifest = ms_strbuild_new();
-    ms_path_append_joined(&manifest, filename, ms_span_of_text("ms.toml"));
-    const MsSpan path = ms_message_take_builder(arena, &manifest);
-    if (ms_path_kind(path) == MS_PATH_MISSING) {
-      return ms_usage_error(arena, ms_message_format(arena,
-                                                     "ms %S: %S is a directory without an ms.toml; pass a .ms file or "
-                                                     "a project ms.toml, e.g. ms %S ms.toml",
-                                                     ms_command_shown(name), filename, ms_command_shown(name)));
-    }
-    out->ptr[0] = path;
-  }
-  return 0;
+  return resolve_directory_target(arena, name, filename, &out->ptr[0]);
 }
 
 static int expand_workspaces(MsArena *arena, MsInvocation *invocation) {

@@ -1,0 +1,14 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"$ROOT_URI","capabilities":{}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms","languageId":"manuscript","version":1,"text":"import (\n\tpath as lexical_path from \"@std/os/path.ms\",\n\n\tadd as sum_alias, choose as pick from \"./math.ms\",\n)\n\nfn main() Void {\n\tvoid sum_alias(1, 2)\n\tvoid pick(10, 20)\n\tvoid lexical_path(\"a/b\")\n}\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms"},"position":{"line":7,"character":19}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms"},"position":{"line":8,"character":15}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms"},"position":{"line":9,"character":19}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms"},"position":{"line":7,"character":8}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/hover","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms"},"position":{"line":9,"character":8}}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/definition","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms"},"position":{"line":9,"character":8}}}
+{"jsonrpc":"2.0","id":8,"method":"textDocument/references","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms"},"position":{"line":7,"character":8},"context":{"includeDeclaration":true}}}
+{"jsonrpc":"2.0","id":9,"method":"textDocument/rename","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms"},"position":{"line":7,"character":8},"newName":"total"}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms","version":2},"contentChanges":[{"text":"import (\n\tpath as lexical_path from \"@std/os/path.ms\",\n\n\tadd as sum_alias, choose as pick from \"./math.ms\",\n)\n\nfn main() Void {\n\tvoid sum_alias(1, 2)\n\tvoid pick(10, 20)\n\tvoid lexical_path(\"a/b\")\n\tsum_al\n}\n"}]}}
+{"jsonrpc":"2.0","id":10,"method":"textDocument/completion","params":{"textDocument":{"uri":"$ROOT_URI/src/main.ms"},"position":{"line":10,"character":7}}}
+{"jsonrpc":"2.0","id":11,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}
