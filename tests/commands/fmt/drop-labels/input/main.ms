@@ -13,5 +13,5 @@ fn main() Void {
 	xs := List[Int](reserve: reserve)
 	arr := Array[Int, 4](fill: fill)
 	vec := make_simd(3)
-	print(f"{pair(key: key, other: 2)} {xs.length()} {arr.length()} {vec.length()}")
+	print(f"{pair(key: key, other: 2)} {xs.length()} {arr.length()} {vec.any()}")
 }
