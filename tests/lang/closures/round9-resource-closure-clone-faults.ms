@@ -30,6 +30,7 @@ fn main() Void {
 	print(f"{g()}")
 }
 // expect-exit: 134
+// expect-stdout: close 7
 // expect-stderr: copy of a value that has one owner
 // expect-stderr:   at round9-resource-closure-clone-faults.ms:24 in dup_fn
 // expect-stderr:   at round9-resource-closure-clone-faults.ms:29 in main

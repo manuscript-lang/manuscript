@@ -319,6 +319,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     b.func.capture_closers = stub->capture_closers;
     b.func.ncapture_closers = stub->ncapture_closers;
     b.func.scoped = stub->scoped;
+    b.func.deny_clone = stub->deny_clone;
   }
 
   const size_t nblocks = hfn->blocks.len;

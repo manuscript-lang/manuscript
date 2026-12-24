@@ -233,6 +233,7 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
   const uint32_t ncaps = (uint32_t)child->captures.len;
   const bool escapes = ms_facts_use(hl->facts, child->node) == MS_USE_MOVE;
   bool borrows = false;
+  bool deny_clone = false;
   LowerCapture scaps[16];
   LowerCapture *caps = ncaps <= 16 ? scaps : ms_alloc((ncaps + 1u) * sizeof *caps);
   MirValue svals[16];
@@ -285,6 +286,10 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
     if (owns_cap && !escapes) {
       borrows = true;
     } else if (cap.moves) {
+      if (owns_cap && escapes && cap_ct != MS_TY_NONE &&
+          !ms_check_property(hl->cx->program, cap_ct, MS_PROPERTY_CLONABLE)) {
+        deny_clone = true;
+      }
       if (is_res) {
         res_clear[nres_clear++] = ol;
         const uint32_t cl = lower_resource_closer(hl->cx, cap_ct, ity);
@@ -316,6 +321,7 @@ MirValue hl_emit_closure(HirLowerCtx *hl, uint32_t child_id, MirTy fn_ty) {
   const uint32_t slot = lower_closure_func(hl->cx, fn_ty, caps, ncaps);
   MirFunc stub = hl->cx->module->funcs.ptr[slot];
   stub.scoped = borrows;
+  stub.deny_clone = deny_clone;
   stub.capture_closers = nclosers > 0 ? closers : NULL;
   stub.ncapture_closers = nclosers;
   for (uint32_t k = 0; escapes && hl->b->func.keeps_scoped && k < ncaps; k++) {

@@ -358,11 +358,13 @@ static const MsExpr *hl_iface_op_default(Lower *cx, const MsFacts *facts, const 
 
 /* Acquire the receiver value/address for a bound method closure and record scoping/closer metadata. */
 static MirValue hl_acquire_bound_recv(HirLowerCtx *hl, const HirRvalue *rv, bool mutating, MirTy *cap_ty_out,
-                                      bool *scoped_out, MirCaptureCloser **closers_out, uint32_t *nclosers_out) {
+                                      bool *scoped_out, bool *deny_clone_out, MirCaptureCloser **closers_out,
+                                      uint32_t *nclosers_out) {
   const bool is_temp = rv->a.place < hl->hfn->places.len &&
                        (hl->hfn->locals.ptr[hl->hfn->places.ptr[rv->a.place].root].flags & HIR_LF_TEMP) != 0;
   const bool escapes = ms_facts_use(hl->facts, rv->ref_id) == MS_USE_MOVE || is_temp;
   *scoped_out = false;
+  *deny_clone_out = false;
   *closers_out = NULL;
   *nclosers_out = 0;
   if (mutating) {
@@ -382,6 +384,9 @@ static MirValue hl_acquire_bound_recv(HirLowerCtx *hl, const HirRvalue *rv, bool
   if (owns && !escapes) {
     *scoped_out = true;
   } else if (escapes && rv->a.mode == HIR_MOVE) {
+    if (owns && ct != MS_TY_NONE && !ms_check_property(hl->cx->program, ct, MS_PROPERTY_CLONABLE)) {
+      *deny_clone_out = true;
+    }
     if (is_res) {
       const uint32_t cl = lower_resource_closer(hl->cx, ct, rty);
       if (cl != MIR_NONE) {
@@ -413,9 +418,10 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
 
   MirTy cap_ty = MIR_VOID;
   bool scoped = false;
+  bool deny_clone = false;
   MirCaptureCloser *closers = NULL;
   uint32_t nclosers = 0;
-  const MirValue recv = hl_acquire_bound_recv(hl, rv, mutating, &cap_ty, &scoped, &closers, &nclosers);
+  const MirValue recv = hl_acquire_bound_recv(hl, rv, mutating, &cap_ty, &scoped, &deny_clone, &closers, &nclosers);
   MirBuilder b;
   uint32_t slot = MIR_NONE;
   MirFunc stub;
@@ -427,6 +433,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   b.func.capture_closers = closers;
   b.func.ncapture_closers = nclosers;
   b.func.scoped = scoped;
+  b.func.deny_clone = deny_clone;
   MirValue cap0 = mir_b_closure_cap(&b, pvals[0], 0, cap_ty);
 
   MirValue res = MIR_NONE;
@@ -961,9 +968,10 @@ MirValue hl_emit_fallible_default_unwrap(HirLowerCtx *hl, const HirTerm *t, cons
       mir_b_drop(hl->b, mir_b_take(hl->b, dbslots[k], dbtys[k]));
     }
   }
-  for (uint32_t k = 0; k < param_idx; k++) {
-    if (cf->params[k].mode == MM_MOVE && mir_needs_drop(hl->cx->module, cf->params[k].ty)) mir_b_drop(hl->b, args[k]);
+  for (uint32_t k = param_idx; k > 0; k--) {
+    if (cf->params[k - 1].mode == MM_MOVE) hl_release_moved_param(hl->cx, hl->b, args[k - 1], cf->params[k - 1].ty);
   }
+  hl_emit_unwind_check_dropping(hl, conv_err);
   hl_store_place(hl, t->dst, conv_err);
   mir_b_jmp(hl->b, hl->mblocks[t->target]);
   mir_b_switch_to(hl->b, ok_bb);

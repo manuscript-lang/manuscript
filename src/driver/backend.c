@@ -804,7 +804,7 @@ static void hash_func_canon(CanonHash *h, const MirFunc *fn) {
   hash_bool(h->ctx, fn->closer);
   hash_u32(h->ctx, fn->ncapture_closers);
   for (uint32_t i = 0; i < fn->ncapture_closers; i++) { hash_u32(h->ctx, fn->capture_closers[i].capture); hash_func_id_canon(h, fn->capture_closers[i].func); }
-  hash_bool(h->ctx, fn->scoped); hash_bool(h->ctx, fn->keeps_scoped); hash_bool(h->ctx, fn->glue);
+  hash_bool(h->ctx, fn->scoped); hash_bool(h->ctx, fn->keeps_scoped); hash_bool(h->ctx, fn->glue); hash_bool(h->ctx, fn->deny_clone);
   hash_u8(h->ctx, fn->linkage); hash_u8(h->ctx, fn->kind); hash_u8(h->ctx, fn->inline_hint);
   hash_u32(h->ctx, fn->ncaptures);
   for (uint32_t i = 0; i < fn->ncaptures; i++) hash_ty_canon(h, fn->captures[i]);
@@ -856,7 +856,7 @@ static void hash_mir_cgu_canon(MsSha256 *ctx, const MirModule *module, const Mir
     hash_name(ctx, &module->names, fn->name);
     if (func_pure != NULL) { hash_bool(ctx, func_pure[gfi] != 0); hash_u8(ctx, fn->linkage); hash_bool(ctx, module->entry == gfi); }
     hash_ty_canon(&h, fn->ret); hash_bool(ctx, fn->ret_borrowed); hash_bool(ctx, fn->ret_view);
-    hash_u8(ctx, fn->kind); hash_u32(ctx, fn->ncapture_closers); hash_u32(ctx, fn->nparams);
+    hash_u8(ctx, fn->kind); hash_u32(ctx, fn->ncapture_closers); hash_bool(ctx, fn->deny_clone); hash_u32(ctx, fn->nparams);
     for (uint32_t p = 0; p < fn->nparams; p++) { hash_ty_canon(&h, fn->params[p].ty); hash_u8(ctx, fn->params[p].mode); }
     hash_u32(ctx, fn->ncaptures);
     for (uint32_t c = 0; c < fn->ncaptures; c++) hash_ty_canon(&h, fn->captures[c]);
