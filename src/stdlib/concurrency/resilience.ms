@@ -230,6 +230,10 @@ fn var CircuitBreaker.call[T](operation fn() T!) T! {
 	return result
 }
 
+type MapSlot[T] {
+	value T
+}
+
 // Applies `work` to every item with at most `limit` running at once and returns the
 // results in the order of `items`. A failed worker promise cancels the others. If
 // `work` returns a Result, that Result is an item in the returned list; inspect each
@@ -255,14 +259,16 @@ export fn map_concurrent[T Clonable, U](
 	}
 
 	stripes := limit.min(items.length())
-	var running = List[Promise[List[U]]](reserve: stripes)
+	var running = List[Promise[List[MapSlot[U]]]](reserve: stripes)
 	total := items.length()
 
 	for stripe in 0..stripes {
 		start := (stripe * total) / stripes
 		stop := ((stripe + 1) * total) / stripes
 		mine := items.slice(start, stop)?.clone()
-		running.append(promise(() => ok(mine.map(work)), site: site))
+		running.append(promise(
+			() => ok(mine.map(item => MapSlot[U](value: work(item)))), site: site
+		))
 	}
 
 	var parts = wait_all(running)?
@@ -273,10 +279,10 @@ export fn map_concurrent[T Clonable, U](
 		p -= 1
 
 		while true {
-			value := parts[p].pop()
-			if value == null { break }
+			slot := parts[p].pop()
+			if slot == null { break }
 
-			results.append(value)
+			results.append(slot.value)
 		}
 	}
 

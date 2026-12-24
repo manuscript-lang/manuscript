@@ -25,9 +25,18 @@ static size_t header_end(MsSpan source, size_t from) {
   int depth = 0;
   for (size_t i = from; i < source.len; i++) {
     const uint8_t c = source.ptr[i];
+    if (c == '/' && i + 1 < source.len && source.ptr[i + 1] == '/') {
+      while (i + 1 < source.len && source.ptr[i + 1] != '\n') i++;
+      continue;
+    }
     if (c == '"') {
+      const bool raw = i > from && source.ptr[i - 1] == 'r' && (i < from + 2 || !is_word_byte(source.ptr[i - 2]));
       for (i++; i < source.len && source.ptr[i] != '"' && source.ptr[i] != '\n'; i++) {
-        if (source.ptr[i] == '\\') i++;
+        if (!raw && source.ptr[i] == '\\' && i + 1 < source.len) i++;
+      }
+    } else if (c == '\'') {
+      for (i++; i < source.len && source.ptr[i] != '\'' && source.ptr[i] != '\n'; i++) {
+        if (source.ptr[i] == '\\' && i + 1 < source.len) i++;
       }
     } else if (c == '(' || c == '[') {
       depth++;
@@ -158,18 +167,23 @@ static void substitute(MsStrBuild *out, MsSpan raw, size_t rel, MsSpan name, con
   size_t index = 0;
   int depth = 0;
   uint8_t quote = 0;
+  bool raw_str = false;
   bool escape = false;
   size_t segment_start = at;
   for (; at <= raw.len; at++) {
     const uint8_t c = at < raw.len ? raw.ptr[at] : ')';
     if (quote != 0 && at < raw.len) {
       if (escape) escape = false;
-      else if (c == '\\') escape = true;
-      else if (c == quote) quote = 0;
+      else if (!raw_str && c == '\\') escape = true;
+      else if (c == quote) {
+        quote = 0;
+        raw_str = false;
+      }
       continue;
     }
     if (at < raw.len && (c == '"' || c == '\'')) {
       quote = c;
+      raw_str = c == '"' && at > 0 && raw.ptr[at - 1] == 'r' && (at < 2 || !is_word_byte(raw.ptr[at - 2]));
       continue;
     }
     if (c == '(' || c == '[' || c == '{') depth++;

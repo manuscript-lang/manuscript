@@ -391,6 +391,15 @@ static void test_decl_header_quoted_defaults(void) {
   const MsSpan out2 = ms_signature_text(&arena, ms_span_of_text("fn cfg[T](m Map[String, Int] = {\"a\": 1, \"b\": 2}, ok T) T"),
                                         ms_span_of_text("cfg"), &types2);
   CHECK(ms_span_is_text(out2, "[T](m Map[String, Int] = {\"a\": 1, \"b\": 2}, ok Bool) Bool"));
+  const MsSpan params3[3] = {ms_span_of_text("UInt8"), ms_span_of_text("String"), ms_span_of_text("String")};
+  const MsSigTypes types3 = {.params = params3, .count = 3, .result = ms_span_of_text("String")};
+  const MsSpan hdr3 = ms_declaration_header(
+      &arena, ms_span_of_text("fn scan[T](ch UInt8 = b')', sep String = r\"\\\", x T) T {\n\treturn x\n}\n"), 3);
+  CHECK(has_substr(hdr3, "x T) T"));
+  const MsSpan out3 = ms_signature_text(&arena, hdr3, ms_span_of_text("scan"), &types3);
+  CHECK(has_substr(out3, "x String) String"));
+  const MsSpan hdr4 = ms_declaration_header(&arena, ms_span_of_text("fn brace(ch UInt8 = b'{') Int {\n\treturn 1\n}\n"), 3);
+  CHECK(has_substr(hdr4, ") Int"));
   ms_arena_free(&arena);
 }
 
@@ -465,6 +474,48 @@ static void test_lint_msl167_soundness(void) {
                         "\treturn a != null and b != null\n"
                         "}\n";
   CHECK(!has_lint_code(&arena, "findings_unit_167_ref.ms", src_ref, "MSL167"));
+
+  /* MSL167: mutating xs while borrowing sorted().first() must not rewrite to xs.min(). */
+  const char *src_mut = "fn f(var xs &List[String]) String? {\n"
+                        "\tm := xs.sorted().first()\n"
+                        "\txs.append(\"z\")\n"
+                        "\treturn if m != null { m.clone() } else { null }\n"
+                        "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_167_mut.ms", src_mut, "MSL167"));
+
+  /* MSL167: passing sorted().first() alongside a sibling var/move of xs must not rewrite to xs.min(). */
+  const char *src_sib = "fn take_both(var xs &List[String], s &String?) Void {\n"
+                        "\tif s != null { xs.append(s.clone()) }\n"
+                        "}\n\n"
+                        "fn f(var xs &List[String]) Void {\n"
+                        "\ttake_both(xs, xs.sorted().first())\n"
+                        "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_167_sib.ms", src_sib, "MSL167"));
+
+  /* MSL166: side-effecting predicate must not rewrite filter().first() or filter().is_empty(). */
+  const char *src_impure = "fn f(xs &List[Int]) Int {\n"
+                           "\tvar seen = 0\n"
+                           "\tvoid xs.filter(v => {\n\t\tseen += 1\n\t\treturn v > 1\n\t}).first()\n"
+                           "\tvoid xs.filter(v => {\n\t\tseen += 1\n\t\treturn v > 2\n\t}).is_empty()\n"
+                           "\treturn seen\n"
+                           "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_166_impure.ms", src_impure, "MSL166"));
+
+  /* MSL166: pure filter().first() without mutation still offers .find(). */
+  const char *src_pure = "fn f(xs &List[Int]) Int {\n\treturn xs.filter(v => v > 1).first() or 0\n}\n";
+  MsStrBuild fixed_pure = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "findings_unit_166_pure.ms", src_pure, "MSL166", &fixed_pure));
+  CHECK(has_substr(ms_strbuild_span(&fixed_pure), "xs.find(v => v > 1)"));
+  CHECK(checks_cleanly(&arena, "findings_unit_166_pure_fixed.ms", ms_strbuild_span(&fixed_pure)));
+  ms_strbuild_free(&fixed_pure);
+
+  /* MSL166: mutating xs while borrowing filter().first() must not rewrite to xs.find(). */
+  const char *src_fmut = "fn f(var xs &List[String]) String? {\n"
+                         "\tm := xs.filter(s => s.length() > 0).first()\n"
+                         "\txs.append(\"z\")\n"
+                         "\treturn if m != null { m.clone() } else { null }\n"
+                         "}\n";
+  CHECK(!has_lint_code(&arena, "findings_unit_166_mut.ms", src_fmut, "MSL166"));
   ms_arena_free(&arena);
 }
 

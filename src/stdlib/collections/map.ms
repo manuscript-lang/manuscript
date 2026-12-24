@@ -288,7 +288,13 @@ fn Map[T Hashable & Clonable, U Clonable].map_keys[W Hashable](
 // whichever it is. The fallback is always evaluated, and the map is not changed. Use
 // `.clone()` to keep the result.
 fn hold Map[T Hashable, U].get_or(key &T, hold fallback &U) &U {
-	return self.get(key) or fallback
+	if self.table.length() == 0 { return fallback }
+
+	found := map_find(self.table, key, table_live_hash(key.hash()))
+	if found == null { return fallback }
+
+	slot := self.table.slot_view(found)
+	return slot.value
 }
 
 // Returns the first entry for which `predicate` is true as a new `MapEntry` holding

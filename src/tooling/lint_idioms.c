@@ -8,6 +8,8 @@ typedef struct Scan {
   MsArena *arena;
   const MsCheckProgram *program;
   const MsModuleInfo *module;
+  const MsReach *reach;
+  const MsDecl *decl;
   MsSpan file;
   MsLintFindingList *findings;
 } Scan;
@@ -246,7 +248,8 @@ static void list_chain_waste(const Scan *scan, const MsExpr *call) {
   if (sorted_recv != NULL && ms_ty_is(&scan->program->types, sorted_ty, MS_BUILTIN_List) &&
       ms_ty_arg_count(&scan->program->types, sorted_ty) == 1) {
     const MsTy elem_ty = ms_ty_args(&scan->program->types, sorted_ty)[0];
-    if (!ms_ty_is(&scan->program->types, elem_ty, MS_BUILTIN_Ref)) {
+    if (!ms_ty_is(&scan->program->types, elem_ty, MS_BUILTIN_Ref) &&
+        ms_lint_view_replace_safe(scan->program, scan->module, scan->decl, call, sorted_recv)) {
       if (ms_span_is_text(outer, "first")) {
         add_suffix_fix(scan, "MSL167", ms_expr_start(call),
                        ms_span_of_text("`sorted().first()` copies and sorts the whole list in O(n log n); use `min()` "
@@ -274,7 +277,8 @@ static void list_chain_waste(const Scan *scan, const MsExpr *call) {
   if (!ms_ty_is(&scan->program->types, ms_facts_type(&scan->module->facts, list->id), MS_BUILTIN_List)) {
     return;
   }
-  const MsSpan pred = expr_source(scan, recv->u.call.args.ptr[0].value);
+  const MsExpr *pred_expr = recv->u.call.args.ptr[0].value;
+  const MsSpan pred = expr_source(scan, pred_expr);
   if (ms_span_is_text(outer, "length")) {
     const MsSpan fix = pred.len > 0 ? ms_message_format(scan->arena, ".count(%S)", pred) : (MsSpan){0};
     if (fix.len > 0) {
@@ -286,6 +290,10 @@ static void list_chain_waste(const Scan *scan, const MsExpr *call) {
                   ms_span_of_text("`filter(...).length()` allocates a filtered list just to count it; use `count(...)`"));
     }
   } else if (ms_span_is_text(outer, "first")) {
+    if (!ms_lint_pred_is_pure(scan->program, scan->module, scan->reach, pred_expr) ||
+        !ms_lint_view_replace_safe(scan->program, scan->module, scan->decl, call, list)) {
+      return;
+    }
     const MsSpan fix = pred.len > 0 ? ms_message_format(scan->arena, ".find(%S)", pred) : (MsSpan){0};
     if (fix.len > 0) {
       add_suffix_fix(scan, "MSL166", ms_expr_start(call),
@@ -298,6 +306,7 @@ static void list_chain_waste(const Scan *scan, const MsExpr *call) {
                                   "use `find(...)`"));
     }
   } else if (ms_span_is_text(outer, "is_empty")) {
+    if (!ms_lint_pred_is_pure(scan->program, scan->module, scan->reach, pred_expr)) return;
     ms_lint_add(scan->findings, "MSL166", scan->file, ms_expr_start(call),
                 ms_span_of_text("`filter(...).is_empty()` allocates a filtered list just to test it; use `not xs.any(...)`"));
   }
@@ -948,16 +957,18 @@ static bool is_test_file(MsSpan file) {
   return file.len >= 8 && ms_span_is_text(ms_span_of(file.ptr + file.len - 8, 8), "_test.ms");
 }
 
-void ms_lint_idioms(MsArena *arena, const MsCheckProgram *program, uint32_t module_index, MsLintFindingList *findings) {
+void ms_lint_idioms(MsArena *arena, const MsCheckProgram *program, uint32_t module_index, const MsReach *reach,
+                    MsLintFindingList *findings) {
   const MsModuleInfo *module = &program->modules.ptr[module_index];
   const MsSpan file = ms_names_span(program->names, module->file);
   if (module->tree == NULL || is_test_file(file)) {
     return;
   }
-  Scan scan = {arena, program, module, file, findings};
+  Scan scan = {arena, program, module, reach, NULL, file, findings};
   const MsVisitor visitor = {.ctx = &scan, .block = visit_block, .stmt = visit_stmt, .expr = visit};
   for (uint32_t i = 0; i < module->tree->ndecls; i++) {
     const MsDecl *decl = module->tree->decls[i];
+    scan.decl = decl;
     if (decl->kind == MS_D_FN) {
       forwarding_wrapper(&scan, decl);
     }

@@ -160,6 +160,8 @@ void ms_group_finished(MsPromise id, bool failed) {
   if (token != 0) ms_token_post(token);
 }
 
+#define MS_GROUP_TIMEOUT (-2)
+
 int64_t ms_group_next(int64_t group_id) {
   for (;;) {
     GrpGroup *const group = grp_of(group_id);
@@ -173,15 +175,16 @@ int64_t ms_group_next(int64_t group_id) {
       return 0;
     }
     group->token = token;
-    MsTask *const cur = ms_task_running();
-    const int64_t saved_limit = cur->read_limit;
-    cur->read_limit = MS_NO_DEADLINE;
-    const uint32_t result = ms_token_park(token, -1);
-    cur->read_limit = saved_limit;
+    const int64_t limit = ms_task_defer_deadline();
+    const uint32_t result = ms_token_park_at(token, limit == NO_TIME ? MS_NO_DEADLINE : limit);
     GrpGroup *const after = grp_find(group_id);
     if (after != NULL) after->token = 0;
     ms_token_free(token);
     if (result == MS_WAIT_CANCELLED) return MS_WAITER_CANCELLED;
+    if (result == MS_WAIT_TIMEOUT) {
+      if (after != NULL && grp_pop_done(after, &tag)) return tag;
+      return MS_GROUP_TIMEOUT;
+    }
   }
 }
 

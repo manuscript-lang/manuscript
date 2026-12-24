@@ -40,8 +40,10 @@ bool ms_lint_balance_parens(MsSpan source, size_t *from, size_t *to) {
     const uint8_t c = source.ptr[i];
     if (c == '"' || c == '\'') {
       const uint8_t q = c;
+      const bool raw = c == '"' && i > *from && source.ptr[i - 1] == 'r' &&
+                       (i < *from + 2 || (!ms_ascii_is_alnum(source.ptr[i - 2]) && source.ptr[i - 2] != '_'));
       for (i++; i < *to && source.ptr[i] != q; i++) {
-        if (source.ptr[i] == '\\' && i + 1 < *to) i++;
+        if (!raw && source.ptr[i] == '\\' && i + 1 < *to) i++;
       }
       continue;
     }
@@ -209,6 +211,214 @@ bool ms_lint_call_may_mutate(const MsModuleInfo *module, const MsExpr *call, con
     if (arg != skip_expr && sibling_expr_mutates(module, root, arg)) return true;
   }
   return false;
+}
+
+typedef struct {
+  const MsModuleInfo *module;
+  const MsReach *reach;
+  bool impure;
+} PredPureScan;
+
+static bool pred_pure_stmt(void *ctx, const MsStmt *stmt) {
+  PredPureScan *s = ctx;
+  if (s->impure) return true;
+  if (stmt->kind == MS_S_ASSIGN) { s->impure = true; return true; }
+  return false;
+}
+
+static bool pred_pure_expr(void *ctx, const MsExpr *expr) {
+  PredPureScan *s = ctx;
+  if (s->impure) return true;
+  if (expr->kind != MS_E_CALL) return false;
+  const MsCall *info = ms_facts_call(&s->module->facts, expr->id);
+  if (info == NULL) { s->impure = true; return true; }
+  for (uint32_t k = 0; k < info->arg_count; k++) {
+    if ((info->args[k].flags & (MS_PARAM_VAR | MS_PARAM_MOVE)) != 0) { s->impure = true; return true; }
+  }
+  if (info->constructor || info->callee.kind == MS_REF_NATIVE) return false;
+  if ((info->callee.kind == MS_REF_FUNCTION || info->callee.kind == MS_REF_METHOD) && s->reach != NULL) {
+    const uint32_t node = ms_reach_find(s->reach, info->callee.decl.module, info->callee.decl.node);
+    if (node != UINT32_MAX && s->reach->purity[node] == MS_PURITY_PURE) return false;
+  }
+  s->impure = true;
+  return true;
+}
+
+bool ms_lint_pred_is_pure(const MsCheckProgram *program, const MsModuleInfo *module, const MsReach *reach,
+                          const MsExpr *pred) {
+  (void)program;
+  if (pred == NULL) return false;
+  if (pred->kind == MS_E_LAMBDA) {
+    PredPureScan scan = {.module = module, .reach = reach};
+    const MsVisitor v = {.ctx = &scan, .enter_stmt = pred_pure_stmt, .enter_expr = pred_pure_expr};
+    ms_walk_expr(&v, pred);
+    return !scan.impure;
+  }
+  if (pred->kind == MS_E_NAME && reach != NULL) {
+    const MsRef *ref = ms_facts_ref(&module->facts, pred->id);
+    if (ref != NULL && ref->kind == MS_REF_FUNCTION) {
+      const uint32_t node = ms_reach_find(reach, ref->decl.module, ref->decl.node);
+      return node != UINT32_MAX && reach->purity[node] == MS_PURITY_PURE;
+    }
+  }
+  return false;
+}
+
+typedef struct {
+  const MsCheckProgram *program;
+  const MsModuleInfo *module;
+  const MsExpr *call;
+  const MsExpr *list_recv;
+  MsName root;
+  size_t c_start, c_end;
+  bool scalar_elem;
+  uint32_t loop_depth;
+  uint32_t lambda_depth;
+  bool unsafe;
+} ViewReplaceScan;
+
+static bool expr_spans_call(const MsExpr *e, size_t c_start, size_t c_end) {
+  return e != NULL && ms_expr_start(e).offset <= c_start && c_end <= e->end.offset;
+}
+
+static bool find_call_expr(void *ctx, const MsExpr *expr) {
+  const MsExpr **want = ctx;
+  if (expr == *want) { *want = NULL; return true; }
+  return false;
+}
+
+static bool stmt_has_call(const MsStmt *stmt, const MsExpr *call) {
+  const MsExpr *want = call;
+  const MsVisitor v = {.ctx = &want, .enter_expr = find_call_expr};
+  ms_walk_stmt(&v, stmt);
+  return want == NULL;
+}
+
+static const MsExpr *enclosing_call_child(const MsExpr *outer, size_t c_start, size_t c_end) {
+  if (outer->u.call.callee->kind == MS_E_MEMBER && expr_spans_call(outer->u.call.callee->u.member.left, c_start, c_end))
+    return outer->u.call.callee->u.member.left;
+  for (uint32_t i = 0; i < outer->u.call.args.len; i++) {
+    if (expr_spans_call(outer->u.call.args.ptr[i].value, c_start, c_end)) return outer->u.call.args.ptr[i].value;
+  }
+  return outer->u.call.callee;
+}
+
+static bool view_replace_enter_expr(void *ctx, const MsExpr *expr) {
+  ViewReplaceScan *s = ctx;
+  if (s->unsafe) return true;
+  if (expr == s->call) return true;
+  if (expr->kind == MS_E_CALL && expr_spans_call(expr, s->c_start, s->c_end)) {
+    const MsCall *info = ms_facts_call(&s->module->facts, expr->id);
+    const MsExpr *skip = enclosing_call_child(expr, s->c_start, s->c_end);
+    if (info == NULL || ms_lint_call_may_mutate(s->module, expr, info, s->list_recv, skip)) {
+      s->unsafe = true;
+      return true;
+    }
+    return false;
+  }
+  if (s->scalar_elem || s->root == 0) return false;
+  if (s->loop_depth == 0 && expr->end.offset < s->c_start) return false;
+  if (expr->kind == MS_E_LAMBDA) {
+    s->lambda_depth++;
+    return false;
+  }
+  if (s->lambda_depth > 0 && expr->kind == MS_E_NAME && expr->u.sym == s->root) { s->unsafe = true; return true; }
+  if (expr->kind == MS_E_CALL) {
+    const MsCall *info = ms_facts_call(&s->module->facts, expr->id);
+    if (info != NULL && direct_call_mutates(expr, info, s->root, NULL)) { s->unsafe = true; return true; }
+  } else if (expr->kind == MS_E_LIST) {
+    for (uint32_t i = 0; i < expr->u.list.len; i++)
+      if (lint_place_aliases(s->root, lint_path_root(expr->u.list.ptr[i]))) { s->unsafe = true; return true; }
+  } else if (expr->kind == MS_E_MAP) {
+    for (uint32_t i = 0; i < expr->u.map.len; i++)
+      if (lint_place_aliases(s->root, lint_path_root(expr->u.map.ptr[i].key)) ||
+          lint_place_aliases(s->root, lint_path_root(expr->u.map.ptr[i].value))) { s->unsafe = true; return true; }
+  }
+  return false;
+}
+
+static void view_replace_leave_expr(void *ctx, const MsExpr *expr) {
+  ViewReplaceScan *s = ctx;
+  if (expr->kind == MS_E_LAMBDA && s->lambda_depth > 0) s->lambda_depth--;
+}
+
+static bool view_replace_enter_stmt(void *ctx, const MsStmt *stmt);
+
+static void view_replace_walk_stmts(ViewReplaceScan *s, MsStmts body) {
+  const MsVisitor v = {.ctx = s,
+                       .enter_expr = view_replace_enter_expr,
+                       .leave_expr = view_replace_leave_expr,
+                       .enter_stmt = view_replace_enter_stmt};
+  for (size_t i = 0; i < body.len && !s->unsafe; i++) ms_walk_stmt(&v, body.ptr[i]);
+}
+
+static bool view_replace_enter_stmt(void *ctx, const MsStmt *stmt) {
+  ViewReplaceScan *s = ctx;
+  if (s->unsafe) return true;
+  if ((stmt->kind == MS_S_FOR || stmt->kind == MS_S_WHILE) && stmt_has_call(stmt, s->call)) {
+    const MsVisitor v = {.ctx = s,
+                         .enter_expr = view_replace_enter_expr,
+                         .leave_expr = view_replace_leave_expr,
+                         .enter_stmt = view_replace_enter_stmt};
+    s->loop_depth++;
+    if (stmt->kind == MS_S_FOR) {
+      if (stmt->u.each.iter != NULL) ms_walk_expr(&v, stmt->u.each.iter);
+      view_replace_walk_stmts(s, stmt->u.each.body);
+    } else {
+      if (stmt->u.loop.cond != NULL) ms_walk_expr(&v, stmt->u.loop.cond);
+      view_replace_walk_stmts(s, stmt->u.loop.body);
+    }
+    s->loop_depth--;
+    return true;
+  }
+  if (s->scalar_elem) return false;
+  if (stmt->kind == MS_S_RETURN && stmt->u.expr != NULL) {
+    if (expr_spans_call(stmt->u.expr, s->c_start, s->c_end)) {
+      const MsTy rty = ms_facts_type(&s->module->facts, stmt->u.expr->id);
+      if (rty == MS_TY_NONE || !ms_ty_is_plain_scalar(&s->program->types, rty)) { s->unsafe = true; return true; }
+    } else if (s->root != 0 && (s->loop_depth > 0 || stmt->u.expr->end.offset >= s->c_start) &&
+               lint_place_aliases(s->root, lint_path_root(stmt->u.expr))) {
+      s->unsafe = true;
+      return true;
+    }
+  }
+  if (s->root == 0) return false;
+  if (stmt->kind == MS_S_ASSIGN) {
+    const size_t end = stmt->u.assign.value != NULL ? stmt->u.assign.value->end.offset : stmt->pos.offset;
+    if (s->loop_depth > 0 || end >= s->c_start) {
+      const MsName ar = stmt->u.assign.member_target ? lint_path_root(stmt->u.assign.target) : stmt->u.assign.name;
+      if (lint_var_aliases(s->root, ar)) { s->unsafe = true; return true; }
+    }
+  } else if (stmt->kind == MS_S_BIND && stmt->u.bind.value != NULL) {
+    if ((s->loop_depth > 0 || stmt->u.bind.value->end.offset >= s->c_start) &&
+        lint_place_aliases(s->root, lint_path_root(stmt->u.bind.value))) {
+      s->unsafe = true;
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ms_lint_view_replace_safe(const MsCheckProgram *program, const MsModuleInfo *module, const MsDecl *decl,
+                               const MsExpr *call, const MsExpr *list_recv) {
+  if (decl == NULL || call == NULL || list_recv == NULL) return false;
+  const MsTy list_ty = ms_facts_type(&module->facts, list_recv->id);
+  const bool scalar_elem = list_ty != MS_TY_NONE && ms_ty_arg_count(&program->types, list_ty) == 1 &&
+                           ms_ty_is_plain_scalar(&program->types, ms_ty_args(&program->types, list_ty)[0]);
+  ViewReplaceScan scan = {.program = program,
+                          .module = module,
+                          .call = call,
+                          .list_recv = list_recv,
+                          .root = lint_path_root(list_recv),
+                          .c_start = ms_expr_start(call).offset,
+                          .c_end = call->end.offset,
+                          .scalar_elem = scalar_elem};
+  const MsVisitor v = {.ctx = &scan,
+                       .enter_expr = view_replace_enter_expr,
+                       .leave_expr = view_replace_leave_expr,
+                       .enter_stmt = view_replace_enter_stmt};
+  ms_walk_decl(&v, decl);
+  return !scan.unsafe;
 }
 
 /* ---- Lexical rules: MSL001, MSL002, MSL133, MSL143 ---- */
@@ -434,14 +644,14 @@ static void attach_allow_fix(MsArena *arena, MsLintFinding *finding, MsSpan sour
   finding->replacement = ms_message_take_builder(arena, &text);
 }
 
-static void lint_effects(MsArena *arena, const MsCheckProgram *program, MsLintFindingList *findings) {
-  const MsReach reach = ms_check_effects(program, arena);
-  for (uint32_t i = 0; i < reach.directive_issue_count; i++) {
-    const MsEffectDirectiveIssue *issue = &reach.directive_issues[i];
+static void lint_effects(MsArena *arena, const MsCheckProgram *program, const MsReach *reach,
+                         MsLintFindingList *findings) {
+  for (uint32_t i = 0; i < reach->directive_issue_count; i++) {
+    const MsEffectDirectiveIssue *issue = &reach->directive_issues[i];
     ms_lint_add(findings, "MSL136", ms_names_span(program->names, issue->file), issue->pos, issue->message);
   }
-  for (uint32_t i = 0; i < reach.violation_count; i++) {
-    const MsReachViolation *v = &reach.violations[i];
+  for (uint32_t i = 0; i < reach->violation_count; i++) {
+    const MsReachViolation *v = &reach->violations[i];
     MsStrBuild message = ms_strbuild_new();
     ms_effect_message(&message, v->path_count > 0 ? v->path[0] : ms_span_of_text("this function"), v);
     MsLintFinding *finding = ms_lint_add(findings, "MSL116", ms_names_span(program->names, v->file), v->pos,
@@ -585,19 +795,20 @@ void ms_lint_modules(MsArena *arena, const MsCheckProgram *program, const MsLint
   }
   if (program->diagnostics.len == 0) {
     const size_t lexical = findings->len;
+    const MsReach reach = ms_check_effects(program, arena);
     for (uint32_t i = 0; i < program->modules.len; i++) {
       if (!is_skipped(program, ms_names_span(program->names, program->modules.ptr[i].file))) {
         ms_lint_imports(arena, program, i, findings);
         ms_lint_checks(arena, program, i, findings);
         ms_lint_matches(arena, program, i, findings);
         ms_lint_recursion(arena, program, i, findings);
-        ms_lint_idioms(arena, program, i, findings);
+        ms_lint_idioms(arena, program, i, &reach, findings);
         lint_banned(arena, program, i, config, findings);
         ms_lint_terse(arena, program, i, findings);
         ms_lint_metrics(arena, program, i, config, findings);
       }
     }
-    lint_effects(arena, program, findings);
+    lint_effects(arena, program, &reach, findings);
     ms_lint_project_size(arena, program, config, findings);
     if (findings->len - lexical > 1) {
       ms_sort((uint8_t *)(findings->ptr + lexical), findings->len - lexical, sizeof(MsLintFinding), compare_semantic,

@@ -1,3 +1,7 @@
+type DequeSlot[T] {
+	value T
+}
+
 /*
 A growable double-ended queue: O(1) amortized push and pop at both ends and O(1) indexed reads.
 Use `.clone()` for an independent deque when its elements are Clonable; assigning a deque moves it.
@@ -6,7 +10,7 @@ Use `Queue` for plain first-in, first-out work, and `Deque` when either end is p
 export type Deque[T] {
 	// Ring-buffer storage; `null` marks unused slots. Internal state: use the
 	// operations, not this field.
-	slots List[T?] = []
+	slots List[DequeSlot[T]?] = []
 	// Index in `slots` of the front value. Internal state.
 	start UInt = 0
 	// Number of values held. Internal state; read it with `length()`.
@@ -23,10 +27,13 @@ fn Deque[T Equal].equals(other &Deque[T]) Bool {
 	if self.size != other.size { return false }
 
 	for i in 0..self.size {
-		if self.slots[slot_of(self, i)] != other.slots[slot_of(other, i)] {
+		a := self.slots[slot_of(self, i)]
+		b := other.slots[slot_of(other, i)]
+		if a == null or b == null or a.value != b.value {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -35,7 +42,7 @@ fn var Deque[T].push_back(value T) Void {
 	if self.size == self.slots.length() {
 		grow(self)
 	}
-	self.slots.set(slot_of(self, self.size), value)
+	self.slots.set(slot_of(self, self.size), DequeSlot[T](value: value))
 	self.size += 1
 }
 
@@ -48,43 +55,65 @@ fn var Deque[T].push_front(value T) Void {
 		self.start = self.slots.length()
 	}
 	self.start -= 1
-	self.slots.set(self.start, value)
+	self.slots.set(self.start, DequeSlot[T](value: value))
 	self.size += 1
 }
 
-// Removes and returns the first value, or `null` when empty.
-fn var Deque[T].pop_front() T? {
+fn var Deque[T].pop_front_slot() DequeSlot[T]? {
 	if self.size == 0 { return null }
 
-	value := self.slots.replace(self.start, null)
+	slot := self.slots.replace(self.start, null)
 	self.start += 1
 	if self.start == self.slots.length() {
 		self.start = 0
 	}
 	self.size -= 1
-	return value
+	return slot
+}
+
+fn var Deque[T].pop_back_slot() DequeSlot[T]? {
+	if self.size == 0 { return null }
+
+	index := slot_of(self, self.size - 1)
+	slot := self.slots.replace(index, null)
+	self.size -= 1
+	return slot
+}
+
+// Removes and returns the first value, or `null` when empty.
+fn var Deque[T].pop_front() T? {
+	slot := self.pop_front_slot()
+	if slot == null { return null }
+
+	return slot.value
 }
 
 // Removes and returns the last value, or `null` when empty.
 fn var Deque[T].pop_back() T? {
-	if self.size == 0 { return null }
+	slot := self.pop_back_slot()
+	if slot == null { return null }
 
-	index := slot_of(self, self.size - 1)
-	value := self.slots.replace(index, null)
-	self.size -= 1
-	return value
+	return slot.value
 }
 
 // Returns the first value without removing it, or `null` when empty.
 fn hold Deque[T].front() &T? {
 	if self.size == 0 { return null }
-	return self.slots[self.start]
+
+	slot := self.slots[self.start]
+	if slot == null { return null }
+
+	return slot.value
 }
 
 // Returns the last value without removing it, or `null` when empty.
 fn hold Deque[T].back() &T? {
 	if self.size == 0 { return null }
-	return self.slots[slot_of(self, self.size - 1)]
+
+	slot := self.slots[slot_of(self, self.size - 1)]
+	if slot == null { return null }
+
+	return slot.value
 }
 
 // Removes every value and releases the storage.
@@ -114,17 +143,17 @@ fn var Deque[T].rotate(by Int) Void {
 	}
 
 	while steps > 0 {
-		value := self.pop_front()
-		if value != null {
-			self.push_back(value)
+		slot := self.pop_front_slot()
+		if slot != null {
+			self.push_back(slot.value)
 		}
 		steps -= 1
 	}
 
 	while steps < 0 {
-		value := self.pop_back()
-		if value != null {
-			self.push_front(value)
+		slot := self.pop_back_slot()
+		if slot != null {
+			self.push_front(slot.value)
 		}
 		steps += 1
 	}
@@ -135,9 +164,9 @@ fn Deque[T Clonable].to_list() List[T] {
 	var out = List[T](reserve: self.size)
 
 	for index in 0..self.size {
-		value := self.slots[slot_of(self, index)]
-		if value != null {
-			out.append(value.clone())
+		slot := self.slots[slot_of(self, index)]
+		if slot != null {
+			out.append(slot.value.clone())
 		}
 	}
 
@@ -152,7 +181,11 @@ fn Deque[T].length() UInt {
 // Returns the value at `index` counted from the front, or `null` when out of range.
 fn hold Deque[T].get(index UInt) &T? {
 	if index >= self.size { return null }
-	return self.slots[slot_of(self, index)]
+
+	slot := self.slots[slot_of(self, index)]
+	if slot == null { return null }
+
+	return slot.value
 }
 
 // Doubles the ring buffer. A full buffer holds the values from `start` to the end,

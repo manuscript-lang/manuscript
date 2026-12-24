@@ -287,14 +287,22 @@ static bool finish_label(MsStrBuild *label, MsStrBuild *parameters, MsSpan list,
   size_t start = 1;
   int depth = 0;
   uint8_t quote = 0;
+  bool raw_str = false;
   for (size_t i = 1; i < list.len && emitted < count; i++) {
     const uint8_t c = list.ptr[i];
     if (quote != 0) {
-      if (c == '\\' && i + 1 < list.len) i++;
-      else if (c == quote) quote = 0;
+      if (!raw_str && c == '\\' && i + 1 < list.len) i++;
+      else if (c == quote) { quote = 0; raw_str = false; }
       continue;
     }
-    if (c == '"' || c == '\'') { quote = c; continue; }
+    if (c == '"' || c == '\'') {
+      quote = c;
+      raw_str = c == '"' && i > 0 && list.ptr[i - 1] == 'r' &&
+                (i < 2 || !((list.ptr[i - 2] >= 'a' && list.ptr[i - 2] <= 'z') ||
+                            (list.ptr[i - 2] >= 'A' && list.ptr[i - 2] <= 'Z') ||
+                            (list.ptr[i - 2] >= '0' && list.ptr[i - 2] <= '9') || list.ptr[i - 2] == '_'));
+      continue;
+    }
     depth += (c == '(' || c == '[' || c == '{') - (c == ')' || c == ']' || c == '}');
     if (!(depth < 0 || (c == ',' && depth == 0))) continue;
     bool bare = !positional;
