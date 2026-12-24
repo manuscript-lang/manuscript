@@ -675,8 +675,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
       if (entry != NULL && entry->source != NULL && entry->source->mutating) mark_place_slot(hfn, t.args[0].place, needs_slot);
     }
     const MirTy dst_mty = t.dst < hfn->places.len ? hl_place_mty(cx, subst, hfn, t.dst, recv_mty) : MIR_VOID;
-    if ((dst_mty == MIR_PTR || (dst_mty != MIR_NONE && mir_ty_data(cx->module, dst_mty)->kind == MK_REF)) &&
-        (hir_declared_view_result(cx->program, &call->callee) || hir_declared_ref_result(cx->program, &call->callee))) {
+    if (dst_mty != MIR_NONE && dst_mty != MIR_VOID && mir_ty_holds_borrow_or_ref(cx->module, dst_mty)) {
       for (uint32_t j = 0; j < t.nargs; j++) mark_place_slot(hfn, t.args[j].place, needs_slot);
     }
   }

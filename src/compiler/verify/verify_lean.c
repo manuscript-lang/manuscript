@@ -259,7 +259,7 @@ static void emit_lean_op(const MirModule *m, const MirFunc *f, const MirInst *in
     break;
   case MOP_IfaceNew:
     if (mir_iface_is_own(in)) ms_strbuild_append_text(out, ".ifaceNew .copyToHeap");
-    else if (mir_iface_is_borrow(in)) ms_strbuild_printf(out, ".ifaceNew (.borrow %u)", in->imm.a);
+    else if (mir_iface_is_borrow(in) || mir_iface_is_view(in)) ms_strbuild_printf(out, ".ifaceNew (.borrow %u)", in->imm.a);
     else if (mir_iface_is_is(in)) ms_strbuild_printf(out, ".ifaceNew (.isType %u)", in->imm.a);
     else ms_strbuild_printf(out, ".ifaceNew (.own %u)", in->imm.a);
     break;

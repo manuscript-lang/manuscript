@@ -210,15 +210,21 @@ bool ms_verify_lift_iface_new(LiftCx *c, const MirInst *in, MsStrBuild *expr, bo
     return true;
   }
 
-  /* Owned (`b == 0`) or borrowed (`b == 1`) interface boxing. */
+  /* Owned (`b == 0`), borrowed (`b == 1`), or pointer-backed view (`b == 3`) interface boxing. */
   MsSpan val_sp = {0};
-  if (mir_iface_is_borrow(in)) {
+  if (mir_iface_is_borrow(in) || mir_iface_is_view(in)) {
     const SymVal sv = in->args[0] < c->fn->values.len ? c->vals[in->args[0]] : (SymVal){0};
     if (sv.valid && sv.is_slot) {
       MsStrBuild sb = ms_strbuild_new();
       if (sv.path_len > 0) ms_verify_lift_emit_field_read(c->slot_exprs[sv.slot_id], sv.field_path, sv.path_len, &sb);
       else ms_strbuild_append(&sb, c->slot_exprs[sv.slot_id]);
       val_sp = ms_verify_lift_copy_sb(c, &sb);
+    } else if (sv.valid && sv.is_cap_ptr) {
+      MsStrBuild sb = ms_strbuild_new();
+      ms_strbuild_printf(&sb, "c_%u", sv.cap_idx);
+      val_sp = ms_verify_lift_copy_sb(c, &sb);
+    } else if (mir_iface_is_view(in)) {
+      return false;
     } else {
       val_sp = ms_verify_lift_val_expr(c, in->args[0]);
     }

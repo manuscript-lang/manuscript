@@ -294,9 +294,32 @@ static void hl_record_conv_drop(HirLowerCtx *hl, HirOperand op, MirValue raw, Mi
     const MirTyData *rd = mir_ty_data(hl->cx->module, rty);
     const MirTy rbase = rd != NULL && rd->kind == MK_REF ? rd->elem : rty;
     const MirTyData *ed = mir_ty_data(hl->cx->module, vd->elem);
+    const MirInstList *il = &hl->b->func.blocks.ptr[hl->b->cur].insts;
+    if (ed != NULL && ed->kind == MK_IFACE && il->len >= 2 && il->ptr[il->len - 1].res == val &&
+        mir_alt_is_view(&il->ptr[il->len - 1]) && il->ptr[il->len - 2].res == il->ptr[il->len - 1].args[0] &&
+        mir_iface_is_view(&il->ptr[il->len - 2])) {
+      if (mir_ty_opt_boxed(hl->cx->module, vd->elem)) conv_drops[(*nconv_drops)++] = (HlConvDrop){val, true};
+      return;
+    }
     const bool boxed_inner = rbase != vd->elem && ed != NULL && (ed->kind == MK_IFACE || ed->kind == MK_FN);
     conv_drops[(*nconv_drops)++] = (HlConvDrop){val, !boxed_inner};
   }
+}
+
+static bool hl_is_clonable_clone_op(const MsCheckProgram *prog, const MsRef *ref) {
+  if (ref->kind != MS_REF_OPERATION || ref->decl.module >= prog->modules.len) return false;
+  if (ms_check_is_user_module(prog, ref->decl.module)) return false;
+  const MsModule *f = prog->modules.ptr[ref->decl.module].tree;
+  for (uint32_t i = 0; f != NULL && i < f->ndecls; i++) {
+    const MsDecl *d = f->decls[i];
+    if (d->kind != MS_D_INTERFACE) continue;
+    const MsSpan iname = ms_names_span(prog->names, d->u.iface.name);
+    if (!ms_span_is_text(iname, "Clonable") && !ms_span_is_text(iname, "CloneOperations")) continue;
+    for (size_t m = 0; m < d->u.iface.methods.len; m++) {
+      if (d->u.iface.methods.ptr[m]->id == ref->decl.node) return true;
+    }
+  }
+  return false;
 }
 
 static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty,
@@ -370,7 +393,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
       const uint32_t idx = hl_operation_index(hl->cx, hl->facts, hl->subst, t, call->callee.index);
       if (idx < iface.nmethods && (iface.methods[idx].ret_borrowed || iface.methods[idx].ret_view)) clone_op_borrows = true;
     }
-    if (total == 1 && ms_span_is_text(nm, "clone") && dst_ty == rty && !clone_op_borrows) {
+    if (total == 1 && ms_span_is_text(nm, "clone") && dst_ty == rty && !clone_op_borrows &&
+        hl_is_clonable_clone_op(hl->cx->program, &call->callee)) {
       MirTy lry = MIR_VOID;
       MirValue recv = hl_deref_val(hl, hl_eval_op(hl, t->args[0], MIR_NONE, false), &lry);
       if (lry == MIR_PTR && rty != MIR_NONE && rty != MIR_PTR) recv = mir_b_load(hl->b, recv, rty);

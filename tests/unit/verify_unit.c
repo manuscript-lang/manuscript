@@ -1037,6 +1037,62 @@ static void test_impure_clone_and_typed_const_view(void) {
   ms_arena_free(&arena);
 }
 
+static void test_iface_view_lifting_after_mutation(void) {
+  static const char SRC[] =
+      "import prove from \"@std/test/verify.ms\"\n"
+      "\n"
+      "interface Reader {\n"
+      "  fn get() Int\n"
+      "}\n"
+      "\n"
+      "type Counter {\n"
+      "  x Int\n"
+      "}\n"
+      "\n"
+      "fn Counter.get() Int {\n"
+      "  return self.x\n"
+      "}\n"
+      "\n"
+      "fn read_iface(r &Reader) Int {\n"
+      "  return r.get()\n"
+      "}\n"
+      "\n"
+      "fn var Counter.step() Int {\n"
+      "  self.x = 42\n"
+      "  return read_iface(self)\n"
+      "}\n"
+      "\n"
+      "verify \"var iface view\" {\n"
+      "  var c = Counter(x: 5)\n"
+      "  prove(read_iface(c) == 5)\n"
+      "  prove(c.step() == 42)\n"
+      "}\n"
+      "\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+
+  MsArena arena = ms_arena_new();
+  MsNames names = {0};
+  ms_names_init(&names);
+  MsGraph graph = {0};
+  MsCheckProgram prog = {0};
+  load_and_check(SRC, &arena, &names, &graph, &prog);
+
+  MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+  CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+  const MsSpan out = ms_strbuild_span(&lean);
+  CHECK(span_contains(out, ".ifaceNew (.borrow "));
+  CHECK(!span_contains(out, ".v_0 (())"));
+  CHECK(!span_contains(out, ".v_0 (p_0)"));
+
+  ms_strbuild_free(&lean);
+  ms_strbuild_free(&why);
+  ms_check_program_free(&prog);
+  ms_names_free(&names);
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
@@ -1048,6 +1104,7 @@ int main(void) {
   test_nested_mutating_loops_and_remaining_ops();
   test_verify_soundness_hardening();
   test_impure_clone_and_typed_const_view();
+  test_iface_view_lifting_after_mutation();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

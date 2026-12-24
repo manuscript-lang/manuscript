@@ -120,7 +120,12 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
   for (size_t v = 0; v < nv; v++) root[v] = MIR_NONE;
   for (uint32_t p = 0; p < f->blocks.ptr[0].params.len; p++) {
     const MirBlockParam bp = f->blocks.ptr[0].params.ptr[p];
-    if (bp.mode == MM_BORROW && mir_value_ty(f, bp.value) != MIR_PTR) root[bp.value] = CPE_PERM;
+    const MirTy pty = mir_value_ty(f, bp.value);
+    const MirTyData *pd = mir_ty_data(m, pty);
+    const MirTy p_opt = pd->is_opt ? mir_opt_elem(m, pty) : MIR_VOID;
+    const bool ptr_like = pty == MIR_PTR || pd->kind == MK_REF ||
+                          (pd->is_opt && (p_opt == MIR_PTR || mir_ty_data(m, p_opt)->kind == MK_REF));
+    if (bp.mode == MM_BORROW && !ptr_like) root[bp.value] = CPE_PERM;
   }
   const MirBits owned = mir_owned_values(arena, m, f, true);
   const bool *tainted = cpe_view_tainted(arena, m, f);
@@ -133,7 +138,10 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
       if (inst->res == MIR_NONE) continue;
       if (mir_lit_view(inst)) { root[inst->res] = CPE_PERM; continue; }
       const MirTy rty = mir_value_ty(f, inst->res);
-      const bool ptr_like = rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR);
+      const MirTyData *rd = mir_ty_data(m, rty);
+      const MirTy opt_el = rd->is_opt ? mir_opt_elem(m, rty) : MIR_VOID;
+      const bool ptr_like = rty == MIR_PTR || rd->kind == MK_REF ||
+                            (rd->is_opt && (opt_el == MIR_PTR || mir_ty_data(m, opt_el)->kind == MK_REF));
       if (!(inst->op == MOP_Load && !mir_load_is_take(inst)) && mir_bits_test(&owned, inst->res) && !tainted[inst->res] && !ptr_like) {
         imm_local[inst->res] = true;
       }
@@ -164,15 +172,26 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
     const MirBlockData *b = &f->blocks.ptr[order[k]];
     for (uint32_t i = 0; i < b->insts.len; i++) {
       const MirInst *inst = &b->insts.ptr[i];
-      if ((inst->op == MOP_TypeGet || (inst->op == MOP_AltGet && !mir_alt_is_tag(inst) && !mir_alt_is_take(inst)) || inst->op == MOP_PtrAdd || (inst->op == MOP_Load && !mir_load_is_take(inst))) &&
+      if ((inst->op == MOP_TypeGet || (inst->op == MOP_AltGet && !mir_alt_is_tag(inst) && !mir_alt_is_take(inst)) ||
+           inst->op == MOP_PtrAdd || (inst->op == MOP_Load && !mir_load_is_take(inst))) &&
           inst->res != MIR_NONE && root[inst->args[0]] != MIR_NONE) {
-        if (inst->op == MOP_TypeGet && inst->imm.tag == MI_FIELD && inst->imm.a < m->type_defs.len &&
-            inst->imm.b < m->type_defs.ptr[inst->imm.a].nfields && m->type_defs.ptr[inst->imm.a].fields[inst->imm.b].borrowed) {
+        const MirTy rty = mir_value_ty(f, inst->res);
+        const MirTyData *rd = mir_ty_data(m, rty);
+        const MirTy opt_el = rd->is_opt ? mir_opt_elem(m, rty) : MIR_VOID;
+        const bool is_opt_ptr = rd->is_opt && opt_el == MIR_PTR;
+        if (rd->kind == MK_REF || (rd->is_opt && mir_ty_data(m, opt_el)->kind == MK_REF)) continue;
+        if (inst->op == MOP_TypeGet && inst->imm.tag == MI_FIELD && inst->imm.a < m->type_defs.len) {
+          const MirTypeDef *td = &m->type_defs.ptr[inst->imm.a];
+          if (inst->imm.b < td->nfields && td->fields[inst->imm.b].borrowed) continue;
+          const bool owned_buf = td->opaque && td->drop_fn1 != 0 && td->shared_elem1 == 0;
+          if ((rty == MIR_PTR || is_opt_ptr) && !owned_buf && td->seq_elem1 == 0 && td->map_key1 == 0 && !td->bytes)
+            continue;
+        } else if (is_opt_ptr) {
           continue;
         }
         if (inst->op == MOP_AltGet && inst->imm.tag == MI_ALTFIELD && inst->imm.a < m->alts.len) {
           const MirAltDef *ad = &m->alts.ptr[inst->imm.a];
-          if (mir_owns(ad->borrowed, inst->imm.b) ||
+          if ((rty == MIR_PTR && ad->std != MSTD_OPTION) || mir_owns(ad->borrowed, inst->imm.b) ||
               (inst->imm.b < ad->ncases && inst->imm.c < ad->cases[inst->imm.b].nfields &&
                ad->cases[inst->imm.b].fields[inst->imm.c].borrowed)) {
             continue;
@@ -621,8 +640,10 @@ static void lu_family(LuCtx *x, MsArena *ca, LuFamily *fam, MirValue v, uint32_t
         const bool borrowed = (mir_result_mode(m, f, i, &mode) && mode == MM_BORROW && (mir_call_fn(i) || mir_call_method(i) || mir_call_ind(i))) || mir_result_views(m, f, i);
         if (((mir_call_ext(i) && !fresh) || borrowed) && i->res != MIR_NONE && !lu_is_scalar(m, f->values.ptr[i->res])) lu_add(x, fam, i->res);
         const MirTy rty = i->res != MIR_NONE ? f->values.ptr[i->res] : MIR_VOID;
-        const bool is_ptr_res = rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR);
-        if ((mir_call_fn(i) || mir_call_method(i) || mir_call_ind(i)) && is_ptr_res) lu_add(x, fam, i->res);
+        if ((mir_call_fn(i) || mir_call_method(i) || mir_call_ind(i)) && i->res != MIR_NONE &&
+            mir_ty_holds_borrow_or_ref(m, rty)) {
+          lu_add(x, fam, i->res);
+        }
       } else if (lu_store_view(x, i, w)) lu_add(x, fam, i->args[0]);
       else if (i->res != MIR_NONE && (!lu_is_scalar(m, f->values.ptr[i->res]) || f->values.ptr[i->res] == MIR_PTR || (mir_ty_data(m, f->values.ptr[i->res])->is_opt && mir_opt_elem(m, f->values.ptr[i->res]) == MIR_PTR) || i->op == MOP_PtrOf || i->op == MOP_PtrField || i->op == MOP_PtrAdd)) lu_add(x, fam, i->res);
     }

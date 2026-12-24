@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.0",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "round22-views-vtable-opt-bound.ms::ret_view borrowed optional and narrowed interface returns do not double-free",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "round22-views-vtable-opt-bound.ms::multi-conversion and RefHolder interface views do not UAF",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "round22-views-vtable-opt-bound.ms::opt_copyelim preserves clone of MK_REF field after owner reassignment",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "round22-views-vtable-opt-bound.ms::user-defined interface clone dispatches through vtable and generic method",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "round22-views-vtable-opt-bound.ms::opt_lastuse keeps owner alive for ViewHolder returned by interface method and closure",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "round22-views-vtable-opt-bound.ms::nullable place-returning method implements owned optional interface method",
+          "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "round22-views-vtable-opt-bound.ms::bound method on generic interface bound resolves concrete method",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 7,
+        "selected": 7,
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "7 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

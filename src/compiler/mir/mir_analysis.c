@@ -328,24 +328,11 @@ static bool call_may_return_borrow(const MirModule *m, const MirFunc *f, const M
   MirMode mode = MM_MOVE;
   if (mir_result_mode(m, f, in, &mode) && mode == MM_BORROW) return true;
   const MirTy rty = mir_value_ty(f, in->res);
-  if (rty == MIR_PTR) return true;
-  const MirTyData *d = mir_ty_data(m, rty);
-  if (d->kind == MK_REF || (d->is_opt && (d->elem == MIR_PTR || mir_ty_data(m, d->elem)->kind == MK_REF))) return true;
-  if (d->kind == MK_TYPE && d->id < m->type_defs.len) {
-    const MirTypeDef *td = &m->type_defs.ptr[d->id];
-    for (uint32_t fi = 0; fi < td->nfields; fi++) if (td->fields[fi].borrowed) return true;
-  }
-  if (d->kind == MK_ALTERNATIVE && d->id < m->alts.len) {
-    const MirAltDef *ad = &m->alts.ptr[d->id];
-    if (ad->borrowed != 0) return true;
-    for (uint32_t ci = 0; ci < ad->ncases; ci++)
-      for (uint32_t fi = 0; fi < ad->cases[ci].nfields; fi++)
-        if (ad->cases[ci].fields[fi].borrowed) return true;
-  }
+  if (mir_ty_holds_borrow_or_ref(m, rty)) return true;
   if (mir_call_fn(in)) return m->funcs.ptr[in->imm.a].ret_borrowed || m->funcs.ptr[in->imm.a].ret_view;
   if (mir_call_method(in) && in->imm.a < m->ifaces.len && in->imm.b < m->ifaces.ptr[in->imm.a].nmethods) {
     const MirMethodSig *ms = &m->ifaces.ptr[in->imm.a].methods[in->imm.b];
-    return ms->ret_borrowed || ms->ret == MIR_PTR;
+    return ms->ret_borrowed || ms->ret_view || ms->ret == MIR_PTR;
   }
   return false;
 }

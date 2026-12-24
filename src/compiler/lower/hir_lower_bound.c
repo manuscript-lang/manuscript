@@ -436,9 +436,11 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   const MsExpr *mem = rv->expr != NULL && rv->expr->kind == MS_E_APPLY ? rv->expr->u.apply.left : rv->expr;
   uint32_t callee = MIR_NONE;
   bool mutating = false;
+  const MsMethodEntry *op_entry = NULL;
   if (ref->kind == MS_REF_METHOD) {
     (void)hl_bound_resolve_method(cx, hl->facts, hl->subst, rv, ref, &callee, &mutating);
-  } else if (ref->kind == MS_REF_OPERATION) {
+  } else if (ref->kind == MS_REF_OPERATION &&
+             !hl_bound_resolve_op(cx, hl->facts, hl->subst, rv, &callee, &mutating, &op_entry)) {
     const MsMethod *op_decl = hl_iface_op_decl(cx, hl->facts, hl->subst, mem, ref, ref->index, NULL);
     mutating = op_decl != NULL && op_decl->mutating;
   }
@@ -471,7 +473,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   bool is_empty = false;
   if (d->nargs == 0 && !mutating && hl_bound_is_len_or_empty(cx, mem, cap_ty, &is_empty)) {
     res = hl_emit_len_or_empty_val(cx, &b, cap0, cap_ty, stub.ret, is_empty);
-  } else if (ref->kind == MS_REF_OPERATION) {
+  } else if (ref->kind == MS_REF_OPERATION && callee == MIR_NONE) {
     MirTy iface_ty = cap_ty;
     if (mutating) {
       const MirTy expected = hl_post_conv_mty(cx, hl->facts, hl->subst, hl->hfn, rv->a, hl->receiver_mty);
@@ -546,7 +548,8 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
   } else {
     const MirFunc *cf = &cx->module->funcs.ptr[callee];
     b.func.display = cf->display;
-    const MsMethodEntry *entry = ms_check_method_at(cx->program, ref->decl.module, ref->decl.node);
+    const MsMethodEntry *entry = op_entry != NULL ? op_entry : ms_check_method_at(cx->program, ref->decl.module, ref->decl.node);
+    const uint32_t entry_mod = entry != NULL ? entry->module : ref->decl.module;
     MirValue stack_a[17], stack_df[16];
     MirValue *args = d->nargs + 1 <= 17 ? stack_a : ms_alloc((d->nargs + 1u) * sizeof *args);
     MirValue *drop_flags = d->nargs <= 16 ? stack_df : ms_alloc((d->nargs + 1u) * sizeof *drop_flags);
@@ -559,12 +562,12 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
     args[0] = cap0;
     for (uint32_t i = 0; i < d->nargs; i++) {
       cf = &cx->module->funcs.ptr[callee];
-      const MsParam *p = i < entry->source->func.params.len ? entry->source->func.params.ptr[i] : NULL;
-      const MsParams prev = {.ptr = entry->source->func.params.ptr, .len = i};
+      const MsParam *p = entry != NULL && i < entry->source->func.params.len ? entry->source->func.params.ptr[i] : NULL;
+      const MsParams prev = {.ptr = entry != NULL ? entry->source->func.params.ptr : NULL, .len = entry != NULL ? i : 0};
       const HlUnliftCtx uc = {&stub, cf, NULL, 1, cap_drop, recv_ms, fn_ms, pvals, args, drop_flags, i};
       args[i + 1] = hl_unlift_opt_arg(cx, &b, pvals[i + 1], cf->params[i + 1].ty, (MirMode)cf->params[i + 1].mode,
-                                      ref->decl.module, prev, entry->receiver, p != NULL ? p->def : NULL, args,
-                                      &drop_flags[i], &uc);
+                                      entry_mod, prev, entry != NULL ? entry->receiver : recv_ms,
+                                      p != NULL ? p->def : NULL, args, &drop_flags[i], &uc);
     }
     cf = &cx->module->funcs.ptr[callee];
     res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, callee, args, d->nargs + 1), cf->ret_borrowed, &stub);
