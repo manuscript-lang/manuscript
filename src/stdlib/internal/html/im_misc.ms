@@ -9,10 +9,9 @@ import (
 	* as ht_set from "@std/internal/html/text.ms",
 	InsertionMode, is_blank from "@std/internal/html/text.ms",
 	add_comment, add_element, add_implied_element, add_leading_whitespace, add_text,
-	append_doc_comment, close_template, element_in_scope, foster_parent,
-	next_is_not_raw_text, oe_last_atom, parse_generic_raw_text_element, pop_until,
-	reset_insertion_mode, set_template_top, tok_whitespace_only,
-	trim_tok_left from "@std/internal/html/tree.ms",
+	append_doc_comment, close_template, element_in_scope, foster_parent, oe_last_atom,
+	parse_generic_raw_text_element, pop_until, reset_insertion_mode, set_template_top,
+	tok_whitespace_only, trim_tok_left from "@std/internal/html/tree.ms",
 )
 
 // Whether a tag is an empty element allowed in the head.
@@ -442,11 +441,6 @@ export fn after_head_im(var p &Parser) Bool {
 	return after_head_body(p)
 }
 
-// Start tags whose content is raw text in HTML but not here.
-SELECT_RAW := [
-	ht_atom.A_IFRAME, ht_atom.A_NOEMBED, ht_atom.A_NOFRAMES, ht_atom.A_NOSCRIPT,
-	ht_atom.A_PLAINTEXT, ht_atom.A_STYLE, ht_atom.A_TITLE, ht_atom.A_XMP
-]
 // Form controls that end an open select.
 SELECT_CONTROLS := [ht_atom.A_INPUT, ht_atom.A_KEYGEN, ht_atom.A_TEXTAREA]
 // Start tags that run the head rules.
@@ -490,8 +484,6 @@ fn select_form_control(var p &Parser) Bool {
 	if element_in_scope(p, ht_const.SCOPE_SELECT, ht_atom.A_SELECT, -1, -1) {
 		return imply(p, ht_const.T_END, ht_atom.A_SELECT)
 	}
-
-	next_is_not_raw_text(p)
 	return true
 }
 
@@ -509,7 +501,6 @@ fn select_start(var p &Parser) Bool {
 	if SELECT_CONTROLS.contains(a) { return select_form_control(p) }
 	if SCRIPT_TAGS.contains(a) { return in_head_im(p) }
 
-	if SELECT_RAW.contains(a) { next_is_not_raw_text(p) }
 	return true
 }
 

@@ -37,9 +37,6 @@ fn read_start_tag(var p &Parser) Int {
 
 	p.tag_atom = atom_of_range(p.src, p.data_start, p.data_end)
 
-	raw := raw_text_tag(p.tag_atom)
-	if raw != RAW_NONE { set_raw_tag(p, raw) }
-
 	n := p.attr_n
 	if byte_at(p.src, p.raw_end - 2) == 47 {
 		if n == 0 or p.raw_end - 2 != p.attr_spans[n - 1].value_end - 1 {
@@ -408,8 +405,9 @@ RAW_NAMES := [
 	"textarea", "title", "xmp"
 ]
 
-// Records the raw-text element `tag` and the end-tag name that closes it.
-fn set_raw_tag(var p &Parser, tag Int) Void {
+// Switches the tokenizer into the raw-text, RCDATA, or plaintext state for `atom`.
+export fn enter_raw_text(var p &Parser, atom Int) Void {
+	tag := raw_text_tag(atom)
 	p.raw_tag = tag
 
 	idx := tag.to_uint64() or 0

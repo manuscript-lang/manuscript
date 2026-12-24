@@ -362,7 +362,10 @@ fn var WaitAll[T].poll_rest() Void! {
 	ids := (self.head..count).filter(at => self.slots[at] == null).map(
 		at => (self.pending[at].id)
 	)
-	void msrt_promise_wait_any(ids, -1)
+	if msrt_promise_wait_any(ids, -1) < 0 {
+		return error(Error("timed out", kind: "ETIMEDOUT"))
+	}
+
 	for at in self.head..count {
 		if self.slots[at] == null and self.pending[at].done() { self.take(at)? }
 	}
@@ -447,6 +450,8 @@ export fn wait_first[T](promises List[Promise[T]]) T! {
 
 	ids := promises.map(p => p.id)
 	which := msrt_promise_wait_any(ids, -1)
+	if which < 0 { return error(Error("timed out", kind: "ETIMEDOUT")) }
+
 	return promises[which].wait()
 }
 

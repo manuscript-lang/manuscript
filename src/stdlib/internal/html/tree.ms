@@ -2,15 +2,16 @@ import (
 	NONE, Parser, afe_remove, afe_truncate_pop, alloc, append_child, clone_node,
 	delegate, insert_before, oe_contains, oe_index, oe_pop, oe_push, oe_top,
 	oe_truncate, tag_name, tok_name, top, top_atom from "@std/internal/html/parser.ms",
+	enter_raw_text from "@std/internal/html/scan.ms",
 	A_ANNOTATION_XML, A_BODY, A_BUTTON, A_CAPTION, A_COLGROUP, A_FONT, A_FRAMESET,
 	A_HEAD, A_HTML, A_MALIGNMARK, A_MGLYPH, A_OL, A_OPTGROUP, A_OPTION, A_P, A_SELECT,
 	A_SVG, A_TABLE, A_TBODY, A_TD, A_TEMPLATE, A_TFOOT, A_TH, A_THEAD, A_TR, A_UL,
 	InsertionMode, K_COMMENT, K_ELEMENT, K_MARKER, K_TEXT, NS_HTML, NS_MATH, NS_SVG,
-	RAW_NONE, SCOPE_BUTTON, SCOPE_LIST_ITEM, SCOPE_SELECT, SCOPE_TABLE,
-	SCOPE_TABLE_BODY, SCOPE_TABLE_ROW, T_COMMENT, T_END, T_ERROR, T_START, T_TEXT,
-	atom_of_text, is_blank, is_breakout_atom, is_foreign_attribute, is_implied_end,
-	is_math_text_atom, is_svg_stop, is_table_context, stop_atom, svg_attribute, svg_tag,
-	tag_matches, trim_left_len from "@std/internal/html/text.ms",
+	SCOPE_BUTTON, SCOPE_LIST_ITEM, SCOPE_SELECT, SCOPE_TABLE, SCOPE_TABLE_BODY,
+	SCOPE_TABLE_ROW, T_COMMENT, T_END, T_ERROR, T_START, T_TEXT, atom_of_text, is_blank,
+	is_breakout_atom, is_foreign_attribute, is_implied_end, is_math_text_atom,
+	is_svg_stop, is_table_context, stop_atom, svg_attribute, svg_tag, tag_matches,
+	trim_left_len from "@std/internal/html/text.ms",
 )
 
 // The index of the open `p` in button scope, or `NONE`, from the cached scope marks.
@@ -118,6 +119,7 @@ export fn generate_implied_end_tags(var p &Parser, skip_atom Int) Void {
 
 export fn parse_generic_raw_text_element(var p &Parser) Void {
 	add_element(p)
+	enter_raw_text(p, p.tok_atom)
 	p.original_im = p.im
 	p.im = InsertionMode.Text
 }
@@ -403,10 +405,6 @@ export fn tok_attr_is_hidden_input(p &Parser) Bool {
 	return false
 }
 
-export fn next_is_not_raw_text(var p &Parser) Void {
-	p.raw_tag = RAW_NONE
-}
-
 export fn pop_p(var p &Parser) Void {
 	void pop_until(p, SCOPE_BUTTON, A_P, -1, -1)
 }
@@ -612,7 +610,6 @@ fn foreign_start(var p &Parser) Bool {
 	adjust_foreign_attributes(p)
 	add_element(p)
 	p.nodes[top(p)].ns = v
-	if v != NS_HTML { next_is_not_raw_text(p) }
 
 	if p.has_self_closing {
 		void oe_pop(p)
