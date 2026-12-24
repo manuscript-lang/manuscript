@@ -19,9 +19,19 @@ static cl_sig function_sig(ClCx *cx, const MirFunc *func) {
   for (uint32_t p = 0; p < func->nparams; p++) {
     if (clx_is_indirect(cx, func->params[p].ty)) { add_param(cl, sig, CL_I64); continue; }
     MsSpan leaves = clx_leaves(cx, func->params[p].ty);
+    if (func->c_abi && leaves.len == 1) { clx_c_scalar_param(cl, sig, leaves.ptr[0]); continue; }
     for (uint32_t l = 0; l < leaves.len; l++) add_param(cl, sig, clx_reg_type(leaves.ptr[l]));
   }
-  if (result.len == 1) { const cl_type t = clx_reg_type(result.ptr[0]); cl_sig_ret(cl, sig, t, t == CL_I8 ? CL_EXT_U : CL_EXT_NONE); }
+  if (result.len == 1) {
+    if (func->c_abi) {
+      const MirLeaf rl = result.ptr[0];
+      const cl_ext ext = (rl == MIR_LEAF_N8 || rl == MIR_LEAF_N16) ? CL_EXT_S
+                       : (rl == MIR_LEAF_U8 || rl == MIR_LEAF_U16 || rl == MIR_LEAF_I8) ? CL_EXT_U : CL_EXT_NONE;
+      cl_sig_ret(cl, sig, clx_rt_leaf_type(rl, true), ext);
+    } else {
+      const cl_type t = clx_reg_type(result.ptr[0]); cl_sig_ret(cl, sig, t, t == CL_I8 ? CL_EXT_U : CL_EXT_NONE);
+    }
+  }
   return sig;
 }
 
@@ -407,8 +417,14 @@ static bool lower_terminator(ClCx *cx, const MirTerm *term) {
     cl_switch(f, clx_get(cx, term->value, 0), fallback, keys, targets, term->ncases); ms_free(keys); ms_free(targets); return true;
   }
   case MT_RET: {
-    const uint32_t leaves = term->value == MIR_NONE ? 0 : (uint32_t)clx_value_leaves(cx, term->value).len;
-    if (leaves == 1) cl_ret1(f, clx_get(cx, term->value, 0)); else { if (leaves > 1) clx_leaves_at(cx, term->value, cx->result_area, false); cl_ret0(f); }
+    const MsSpan rl = term->value == MIR_NONE ? (MsSpan){0} : clx_value_leaves(cx, term->value);
+    if (rl.len == 1) {
+      const cl_val v = clx_get(cx, term->value, 0);
+      cl_ret1(f, cx->func->c_abi ? clx_c_scalar_arg(cx, rl.ptr[0], v) : v);
+    } else {
+      if (rl.len > 1) clx_leaves_at(cx, term->value, cx->result_area, false);
+      cl_ret0(f);
+    }
     return true;
   }
   case MT_UNREACHABLE: cl_trap(f, 2); return true;
@@ -464,8 +480,12 @@ bool clx_lower_function(ClCx *cx) {
   for (uint32_t p = 0; p < func->nparams; p++) {
     const MirValue v = func->blocks.ptr[0].params.ptr[p].value;
     if (clx_is_indirect(cx, func->params[p].ty)) { clx_leaves_at(cx, v, cl_block_param(cx->fb, entry, param_at++), true); continue; }
-    const uint32_t leaves = (uint32_t)clx_value_leaves(cx, v).len;
-    for (uint32_t l = 0; l < leaves; l++) clx_set(cx, v, l, cl_block_param(cx->fb, entry, param_at++));
+    const MsSpan leaves = clx_value_leaves(cx, v);
+    if (func->c_abi && leaves.len == 1) {
+      clx_set(cx, v, 0, clx_widen_result(cx, leaves.ptr[0], cl_block_param(cx->fb, entry, param_at++), true));
+      continue;
+    }
+    for (uint32_t l = 0; l < leaves.len; l++) clx_set(cx, v, l, cl_block_param(cx->fb, entry, param_at++));
   }
   if (cx->places) {
     for (size_t i = 0; i < func->names.len; i++) {

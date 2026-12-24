@@ -3,41 +3,6 @@
 #include "compiler/lower/hir_lower_internal.h"
 #include "compiler/mir/mir_c_abi.h"
 
-static MirTy hl_c_entry_word(MirTy ty) {
-  return (ty == MIR_BOOL || mir_is_narrow_int(ty)) ? MIR_INT : (ty == MIR_FLOAT32 ? MIR_FLOAT : ty);
-}
-
-static MirValue hl_c_entry_low_bits(MirBuilder *b, MirValue w, uint32_t bits, bool is_signed) {
-  if (!is_signed) return mir_b_binop(b, MOP_And, w, mir_b_iconst(b, (int64_t)((UINT64_C(1) << bits) - 1)));
-  const MirValue sh = mir_b_iconst(b, (int64_t)(64 - bits));
-  return mir_b_binary(b, MB_ASHR, mir_b_binary(b, MB_SHL, w, sh), sh);
-}
-
-static MirValue hl_c_entry_rebuild(MirBuilder *b, MirValue w, MirTy ty) {
-  if (ty == MIR_FLOAT32) {
-    return mir_b_emit1(b, MOP_Conv, mir_b_emit1(b, MOP_Conv, w, mir_imm_cast(MCA_FBITS, 64), MIR_INT),
-                       mir_imm_cast(MCA_BITSF, 32), MIR_FLOAT32);
-  }
-  if (ty == MIR_BOOL) return mir_b_icmp(b, MCC_NE, hl_c_entry_low_bits(b, w, 8, false), mir_b_iconst(b, 0));
-  const uint32_t bits = (ty == MIR_INT8 || ty == MIR_UINT8)     ? 8u
-                        : (ty == MIR_INT16 || ty == MIR_UINT16) ? 16u
-                        : (ty == MIR_INT32 || ty == MIR_UINT32) ? 32u
-                                                                : 0u;
-  if (bits == 0) return w;
-  return mir_b_emit1(b, MOP_Conv,
-                     hl_c_entry_low_bits(b, w, bits, ty == MIR_INT8 || ty == MIR_INT16 || ty == MIR_INT32),
-                     mir_imm_none(), ty);
-}
-
-static MirValue hl_c_entry_result(MirBuilder *b, MirValue v, MirTy ty) {
-  if (ty == MIR_BOOL) return mir_b_emit1(b, MOP_Conv, v, mir_imm_cast(MCA_B2I, 0), MIR_INT);
-  if (ty == MIR_FLOAT32) {
-    return mir_b_emit1(b, MOP_Conv, mir_b_emit1(b, MOP_Conv, v, mir_imm_cast(MCA_FBITS, 32), MIR_INT),
-                       mir_imm_cast(MCA_BITSF, 64), MIR_FLOAT);
-  }
-  return hl_c_entry_word(ty) == ty ? v : mir_b_emit1(b, MOP_Conv, v, mir_imm_none(), MIR_INT);
-}
-
 MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t) {
   const MsExpr *named = t->expr->u.call.args.ptr[0].value;
   const MsRef *ref = ms_facts_ref(hl->facts, named->id);
@@ -51,22 +16,17 @@ MirValue hl_emit_c_callback_addr(HirLowerCtx *hl, const HirTerm *t) {
   const MsName name = lower_fmt_name(hl->cx, "cfn.%.*s", (int)cn.len, (const char *)cn.ptr);
   uint32_t entry = mir_func_by_name(m, name);
   if (entry == MIR_NONE) {
-    MirParam *wide = MS_ARENA_NEW_ARRAY(&m->arena, MirParam, (size_t)cf.nparams + 1);
-    for (uint32_t i = 0; i < cf.nparams; i++) {
-      wide[i] = cf.params[i];
-      wide[i].ty = hl_c_entry_word(cf.params[i].ty);
-    }
     MirBuilder b;
-    mir_b_init(&b, m, name, wide, cf.nparams, hl_c_entry_word(cf.ret));
+    mir_b_init(&b, m, name, cf.params, cf.nparams, cf.ret);
     MirValue *args = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)cf.nparams + 1);
     mir_b_params(&b, args, cf.nparams);
-    for (uint32_t i = 0; i < cf.nparams; i++) args[i] = hl_c_entry_rebuild(&b, args[i], cf.params[i].ty);
     (void)mir_b_call_rt(
         &b, mir_extern_get(m, ms_span_of_text("msrt_c_callback_enter"), NULL, 0, MIR_VOID, false, MR_NONE), NULL, 0);
     const MirValue res = mir_b_call(&b, callee, args, cf.nparams);
-    mir_b_ret(&b, cf.ret == MIR_VOID ? MIR_NONE : hl_c_entry_result(&b, res, cf.ret));
+    mir_b_ret(&b, cf.ret == MIR_VOID ? MIR_NONE : res);
     entry = lower_b_finish(&b);
     m->funcs.ptr[entry].linkage = ML_INTERNAL;
+    m->funcs.ptr[entry].c_abi = true;
   }
   return mir_b_emit0(hl->b, MOP_StaticAddr, mir_imm_func(entry), MIR_PTR);
 }
@@ -625,6 +585,21 @@ MsName hl_default_callee_display(Lower *cx, const MsCall *call, MsName fallback)
   return fallback;
 }
 
+bool hl_type_has_closer(Lower *cx, MirTy ty) {
+  const MsTy src = lower_source_type(cx, ty);
+  if (src != MS_TY_NONE && lower_resource_closer(cx, src, ty) != MIR_NONE) return true;
+  const MirTyData *d = mir_ty_data(cx->module, ty);
+  if (d != NULL && d->is_opt) {
+    const MsTy esrc = lower_source_type(cx, d->elem);
+    if (esrc != MS_TY_NONE && lower_resource_closer(cx, esrc, d->elem) != MIR_NONE) return true;
+  }
+  return false;
+}
+
+bool hl_type_needs_release(Lower *cx, MirTy ty) {
+  return mir_needs_drop(cx->module, ty) || hl_type_has_closer(cx, ty);
+}
+
 void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty) {
   const MsTy src = lower_source_type(cx, ty);
   const uint32_t closer = src != MS_TY_NONE ? lower_resource_closer(cx, src, ty) : MIR_NONE;
@@ -633,7 +608,27 @@ void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty) {
     (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_enter", NULL, 0, MIR_VOID, false), NULL, 0);
     (void)mir_b_call1(b, closer, slot);
     (void)mir_b_call_rt(b, lower_rt_extern(cx, "msrt_shield_exit", NULL, 0, MIR_VOID, false), NULL, 0);
-  } else if (mir_needs_drop(cx->module, ty)) {
+    return;
+  }
+  const MirTyData *d = mir_ty_data(cx->module, ty);
+  if (d != NULL && d->is_opt) {
+    const MirTy elem = d->elem;
+    const MsTy esrc = lower_source_type(cx, elem);
+    if (esrc != MS_TY_NONE && lower_resource_closer(cx, esrc, elem) != MIR_NONE) {
+      const MirBlock some_bb = mir_b_new_block(b);
+      const MirBlock done_bb = mir_b_new_block(b);
+      mir_b_br_if(b, mir_b_opt_is_some(b, val), some_bb, NULL, 0, done_bb, NULL, 0);
+      mir_b_seal_block(b, some_bb);
+      mir_b_switch_to(b, some_bb);
+      const MirValue inner = mir_b_opt_unbox(b, val, elem);
+      hl_release_moved_param(cx, b, inner, elem);
+      mir_b_jmp(b, done_bb);
+      mir_b_seal_block(b, done_bb);
+      mir_b_switch_to(b, done_bb);
+      return;
+    }
+  }
+  if (mir_needs_drop(cx->module, ty)) {
     mir_b_drop(b, val);
   }
 }

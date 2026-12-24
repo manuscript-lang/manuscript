@@ -210,13 +210,14 @@ MS_LIST_DEFINE(MirNamedValueList, mir_named_value_list, MirNamedValue)
 typedef struct MirFunc {
   MsName name, display;
   MirParam *params;
+  MirTy *var_pointees;
   uint32_t nparams;
   MirTy ret;
   bool ret_borrowed, ret_view, closer, has_slot_result;
   uint32_t slot_result;
   MirCaptureCloser *capture_closers;
   uint32_t ncapture_closers;
-  bool scoped, keeps_scoped, glue, depth_check, deny_clone;
+  bool scoped, keeps_scoped, glue, depth_check, deny_clone, c_abi;
   uint8_t linkage, kind, inline_hint;
   MirTy *captures;
   uint32_t ncaptures;

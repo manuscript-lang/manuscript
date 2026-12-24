@@ -30,6 +30,58 @@ const char *emit_c_scalar_param_type(MirLeaf leaf) {
   }
 }
 
+const char *emit_c_scalar_ret_type(MirLeaf leaf) {
+  switch (leaf) {
+  case MIR_LEAF_N8: return "signext i8";
+  case MIR_LEAF_U8: case MIR_LEAF_I8: return "zeroext i8";
+  case MIR_LEAF_N16: return "signext i16";
+  case MIR_LEAF_U16: return "zeroext i16";
+  case MIR_LEAF_N32: case MIR_LEAF_U32: return "i32";
+  case MIR_LEAF_F32: return "float";
+  case MIR_LEAF_F64: return "double";
+  case MIR_LEAF_PTR: return "ptr";
+  default: return "i64";
+  }
+}
+
+bool emit_c_scalar_needs_conv(MirLeaf leaf) {
+  return leaf != MIR_LEAF_I64 && leaf != MIR_LEAF_F64 && leaf != MIR_LEAF_PTR;
+}
+
+void emit_c_callback_widen(EmitCx *cx, MirValue val, MirLeaf leaf) {
+  MsStrBuild *out = cx->out;
+  switch (leaf) {
+  case MIR_LEAF_I8: ms_strbuild_printf(out, "  %%v%u = icmp ne i8 %%cp%u, 0\n", val, val); break;
+  case MIR_LEAF_N8: ms_strbuild_printf(out, "  %%v%u = sext i8 %%cp%u to i64\n", val, val); break;
+  case MIR_LEAF_U8: ms_strbuild_printf(out, "  %%v%u = zext i8 %%cp%u to i64\n", val, val); break;
+  case MIR_LEAF_N16: ms_strbuild_printf(out, "  %%v%u = sext i16 %%cp%u to i64\n", val, val); break;
+  case MIR_LEAF_U16: ms_strbuild_printf(out, "  %%v%u = zext i16 %%cp%u to i64\n", val, val); break;
+  case MIR_LEAF_N32: ms_strbuild_printf(out, "  %%v%u = sext i32 %%cp%u to i64\n", val, val); break;
+  case MIR_LEAF_U32: ms_strbuild_printf(out, "  %%v%u = zext i32 %%cp%u to i64\n", val, val); break;
+  case MIR_LEAF_F32: ms_strbuild_printf(out, "  %%v%u = fpext float %%cp%u to double\n", val, val); break;
+  default: break;
+  }
+}
+
+void emit_c_callback_param(EmitCx *cx, MsStrBuild *out, MirLeaf leaf, MirValue val, bool define, bool first) {
+  ms_strbuild_printf(out, "%s%s", first ? "" : ", ", emit_c_scalar_param_type(leaf));
+  if (!define) return;
+  if (emit_c_scalar_needs_conv(leaf)) ms_strbuild_printf(out, " %%cp%u", val);
+  else { ms_strbuild_append_byte(out, ' '); emit_name(cx, out, val, 0); }
+}
+
+void emit_c_callback_ret(EmitCx *cx, MirValue val, MirLeaf leaf) {
+  MsStrBuild *out = cx->out;
+  if (!emit_c_scalar_needs_conv(leaf)) {
+    ms_strbuild_printf(out, "  ret %s %%v%u\n", emit_leaf_type(leaf), val);
+    return;
+  }
+  const uint32_t n = cx->next++;
+  const char *op = leaf == MIR_LEAF_I8 ? "zext i1 " : leaf == MIR_LEAF_F32 ? "fptrunc double " : "trunc i64 ";
+  const char *to = leaf == MIR_LEAF_I8 ? "i8" : leaf == MIR_LEAF_F32 ? "float" : emit_leaf_kind(leaf)->mem;
+  ms_strbuild_printf(out, "  %%cr%u = %s%%v%u to %s\n  ret %s %%cr%u\n", n, op, val, to, to, n);
+}
+
 static void emit_c_scalar_argument(EmitCx *cx, MsStrBuild *args, MirLeaf leaf, MirValue value, uint32_t leaf_idx, bool vararg) {
   const char *sep = ms_strbuild_length(args) > 0 ? ", " : "";
   if (vararg && leaf == MIR_LEAF_F32) leaf = MIR_LEAF_F64;

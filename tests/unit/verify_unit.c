@@ -174,9 +174,12 @@ static void test_structural_rule_diagnostics(void) {
       "  void g\n"
       "}\n"
       "\n"
+      "extern fn impure_probe(x Int) Int\n"
+      "\n"
       "verify \"bad symbolic\" {\n"
       "  f := given[fn() Void]()\n"
       "  void f\n"
+      "  void impure_probe(1)\n"
       "}\n"
       "\n"
       "fn main() Void {\n"
@@ -194,6 +197,7 @@ static void test_structural_rule_diagnostics(void) {
   CHECK(!ms_verify_check_rules(&prog, &arena, &rules));
   CHECK(has_code(&rules, "MSV001"));
   CHECK(has_code(&rules, "MSV002"));
+  CHECK(has_code(&rules, "MSV004"));
   CHECK(has_code(&rules, "MSV005"));
   CHECK(has_code(&rules, "MSV006"));
   CHECK(has_code(&rules, "MSV010"));

@@ -288,10 +288,11 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
     return;
   }
   /* Check purity inside `invariant()` / `transition(next)` / `verify`: disallow direct extern I/O calls. */
-  if ((w->in_law || w->in_verify) && call->callee.kind == MS_REF_FUNCTION &&
+  if ((w->in_law || w->in_verify) &&
+      (call->callee.kind == MS_REF_FUNCTION || call->callee.kind == MS_REF_NATIVE) &&
       call->callee.decl.module < w->ctx->program->modules.len) {
     const MsModule *cm = w->ctx->program->modules.ptr[call->callee.decl.module].tree;
-    for (uint32_t i = 0; i < cm->ndecls; i++) {
+    for (uint32_t i = 0; cm != NULL && i < cm->ndecls; i++) {
       const MsDecl *d = cm->decls[i];
       if (d->kind == MS_D_FN && d->id == call->callee.decl.node && d->u.fn.external) {
         const MsSpan ename = ms_names_span(w->ctx->program->names, d->u.fn.name);

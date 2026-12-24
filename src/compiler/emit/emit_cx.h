@@ -123,6 +123,11 @@ bool emit_checked_op(EmitCx *cx, const MirInst *inst, bool *handled);
 
 /* ---- emit_call.c ---- */
 const char *emit_c_scalar_param_type(MirLeaf leaf);
+const char *emit_c_scalar_ret_type(MirLeaf leaf);
+bool emit_c_scalar_needs_conv(MirLeaf leaf);
+void emit_c_callback_param(EmitCx *cx, MsStrBuild *out, MirLeaf leaf, MirValue val, bool define, bool first);
+void emit_c_callback_widen(EmitCx *cx, MirValue val, MirLeaf leaf);
+void emit_c_callback_ret(EmitCx *cx, MirValue val, MirLeaf leaf);
 bool emit_c_declare(EmitCx *cx, const MirExtern *def);
 void emit_frame_slots(EmitCx *cx);
 void emit_unwinding_address(EmitCx *cx);
@@ -137,6 +142,7 @@ bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_ty_contains_ptr(const MirModule *m, MirTy ty);
+bool emit_func_allows_var_noalias(const MirModule *m, const MirFunc *func);
 
 /* ---- emit_func.c / emit_debug.c ---- */
 uint32_t emit_block_target(const EmitCx *cx, uint32_t block);

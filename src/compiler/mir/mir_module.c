@@ -470,6 +470,9 @@ static bool plain_in(const MirModule *module, MirTy ty, MirTyList *path, bool al
       const MirTy args[2] = {def->map_key1 - 1, def->map_val1 != 0 ? def->map_val1 - 1 : MIR_NONE};
       return plain_items(module, ty, args, 0, sizeof(MirTy), def->map_val1 != 0 ? 2 : 1, path, allow_ptr);
     }
+    if (def->c_union) {
+      return def->drop_fn1 == 0 && plain_items(module, ty, def->union_members, offsetof(MirField, ty), sizeof(MirField), def->nunion_members, path, allow_ptr);
+    }
     return def->drop_fn1 == 0 && plain_items(module, ty, def->fields, offsetof(MirField, ty), sizeof(MirField), def->nfields, path, allow_ptr);
   }
   case MK_ALTERNATIVE:

@@ -14,9 +14,24 @@ static MirValue hl_clone_borrowed_ret(Lower *cx, MirBuilder *b, MirValue res, bo
   return res;
 }
 
-static void hl_drop_unlifted_args(MirBuilder *b, const MirValue *args, const MirValue *drop_flags, uint32_t count) {
+static void hl_drop_unlifted_args(Lower *cx, MirBuilder *b, const MirValue *args, const MirValue *drop_flags,
+                                  uint32_t count) {
   for (uint32_t i = 0; i < count; i++) {
-    if (drop_flags[i] != MIR_NONE) (void)mir_b_emit2(b, MOP_Drop, drop_flags[i], args[i], mir_imm_none(), MIR_NONE);
+    if (drop_flags[i] == MIR_NONE) continue;
+    const MirTy ty = mir_b_ty(b, args[i]);
+    if (hl_type_has_closer(cx, ty)) {
+      const MirBlock drop_bb = mir_b_new_block(b);
+      const MirBlock done_bb = mir_b_new_block(b);
+      mir_b_br_if(b, drop_flags[i], drop_bb, NULL, 0, done_bb, NULL, 0);
+      mir_b_seal_block(b, drop_bb);
+      mir_b_switch_to(b, drop_bb);
+      hl_release_moved_param(cx, b, args[i], ty);
+      mir_b_jmp(b, done_bb);
+      mir_b_seal_block(b, done_bb);
+      mir_b_switch_to(b, done_bb);
+    } else {
+      (void)mir_b_emit2(b, MOP_Drop, drop_flags[i], args[i], mir_imm_none(), MIR_NONE);
+    }
   }
 }
 
@@ -34,15 +49,15 @@ typedef struct HlUnliftCtx {
 
 static void hl_emit_unlift_unwind(Lower *cx, MirBuilder *b, const HlUnliftCtx *uc) {
   if (uc == NULL) { lower_ret_undef(b, false); return; }
-  if (uc->cap_drop != MIR_NONE) mir_b_drop(b, uc->cap_drop);
-  hl_drop_unlifted_args(b, uc->args + uc->arg_off, uc->drop_flags, uc->cur);
+  if (uc->cap_drop != MIR_NONE) hl_release_moved_param(cx, b, uc->cap_drop, mir_b_ty(b, uc->cap_drop));
+  hl_drop_unlifted_args(cx, b, uc->args + uc->arg_off, uc->drop_flags, uc->cur);
   for (uint32_t k = 0; k < uc->cur; k++) {
     const MirParam *cp = uc->callee != NULL ? &uc->callee->params[k + uc->arg_off] : NULL;
-    const bool arg_moved = cp != NULL ? (cp->mode == MM_MOVE && mir_needs_drop(cx->module, cp->ty))
-                                      : (uc->msig != NULL && mir_owns(uc->msig->owned, k) &&
-                                         mir_needs_drop(cx->module, uc->msig->params[k]));
+    const bool arg_moved = cp != NULL ? (cp->mode == MM_MOVE)
+                                      : (uc->msig != NULL && mir_owns(uc->msig->owned, k));
     if (arg_moved) {
-      mir_b_drop(b, uc->args[k + uc->arg_off]);
+      const MirTy aty = cp != NULL ? cp->ty : uc->msig->params[k];
+      hl_release_moved_param(cx, b, uc->args[k + uc->arg_off], aty);
     } else if (uc->stub->params[k + 1].mode == MM_MOVE) {
       hl_release_moved_param(cx, b, uc->pvals[k + 1], uc->stub->params[k + 1].ty);
     }
@@ -157,7 +172,7 @@ static MirValue hl_unlift_opt_arg(Lower *cx, MirBuilder *b, MirValue arg, MirTy 
     hl_emit_unlift_unwind(cx, b, uc);
     mir_b_switch_to(b, resume_bb);
   }
-  if (drop_flag_out != NULL && !is_lit && want_mode == MM_BORROW && mir_needs_drop(cx->module, want_ty)) {
+  if (drop_flag_out != NULL && !is_lit && want_mode == MM_BORROW && hl_type_needs_release(cx, want_ty)) {
     *drop_flag_out = mir_b_icmp(b, MCC_EQ, mir_b_alt_tag(b, arg), mir_b_iconst(b, MIR_OPT_NONE));
   }
   return out;
@@ -274,7 +289,7 @@ MirValue hl_emit_fn_val(HirLowerCtx *hl, const HirRvalue *rv, const MsRef *ref, 
     }
     cf = &cx->module->funcs.ptr[callee];
     res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, callee, args, d->nargs), cf->ret_borrowed, &stub);
-    hl_drop_unlifted_args(&b, args, drop_flags, d->nargs);
+    hl_drop_unlifted_args(cx, &b, args, drop_flags, d->nargs);
     hl_release_unconsumed_params(cx, &b, &stub, pvals, d->nargs, cf, NULL, 0);
     if (args != stack_a) ms_free(args);
     if (drop_flags != stack_df) ms_free(drop_flags);
@@ -498,7 +513,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
                                              (MirImm){.tag = MI_METHOD, .a = rd->id, .b = mid}, stub.ret),
                                   msig->ret_borrowed, &stub);
     }
-    hl_drop_unlifted_args(&b, args + 1, drop_flags, d->nargs);
+    hl_drop_unlifted_args(cx, &b, args + 1, drop_flags, d->nargs);
     hl_release_unconsumed_params(cx, &b, &stub, pvals, d->nargs, NULL, msig, 1);
     if (args != stack_a) ms_free(args);
     if (drop_flags != stack_df) ms_free(drop_flags);
@@ -529,7 +544,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
     if (!mutating && cf->params[0].mode == MM_MOVE && mir_needs_clone(cx->module, cap_ty)) {
       cap0 = mir_b_clone(&b, cap0, cap_ty);
       hl_emit_bound_clone_unwind(cx, &b, &stub, pvals);
-      if (mir_needs_drop(cx->module, cap_ty)) cap_drop = cap0;
+      if (hl_type_needs_release(cx, cap_ty)) cap_drop = cap0;
     }
     args[0] = cap0;
     for (uint32_t i = 0; i < d->nargs; i++) {
@@ -543,7 +558,7 @@ MirValue hl_emit_bound_method(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
     }
     cf = &cx->module->funcs.ptr[callee];
     res = hl_clone_borrowed_ret(cx, &b, mir_b_call(&b, callee, args, d->nargs + 1), cf->ret_borrowed, &stub);
-    hl_drop_unlifted_args(&b, args + 1, drop_flags, d->nargs);
+    hl_drop_unlifted_args(cx, &b, args + 1, drop_flags, d->nargs);
     hl_release_unconsumed_params(cx, &b, &stub, pvals, d->nargs, cf, NULL, 1);
     if (args != stack_a) ms_free(args);
     if (drop_flags != stack_df) ms_free(drop_flags);
@@ -582,7 +597,7 @@ static MirValue hl_adapt_clone(Lower *cx, MirBuilder *b, const MirTyData *from, 
   const MirBlock ok_bb = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
   for (uint32_t k = 0; k < ndropped; k++) hl_release_moved_param(cx, b, dropped[k], mir_b_ty(b, dropped[k]));
   for (uint32_t k = 0; k < cur; k++) {
-    if (mir_owns(from->owned, k) && mir_needs_drop(cx->module, from->args[k])) mir_b_drop(b, args[k + 1]);
+    if (mir_owns(from->owned, k)) hl_release_moved_param(cx, b, args[k + 1], from->args[k]);
   }
   for (uint32_t k = cur; k < from->nargs; k++) {
     if (mir_owns(to->owned, k)) hl_release_moved_param(cx, b, pvals[k + 1], to->args[k]);
@@ -629,7 +644,7 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MsTy from_ms, MirTy t
           if (!takes && !plain) dropped[ndropped++] = args[i + 1];
         } else if (plain || gives) {
           args[i + 1] = mir_b_opt_some(&b, pvals[i + 1], from->args[i]);
-          if (!takes && !plain) dropped[ndropped++] = args[i + 1];
+          if (!takes && (gives ? hl_type_needs_release(cx, to->args[i]) : !plain)) dropped[ndropped++] = args[i + 1];
         } else {
           args[i + 1] = mir_b_opt_view(&b, pvals[i + 1], from->args[i]);
         }
@@ -653,7 +668,7 @@ MirValue hl_emit_adapt_fn(HirLowerCtx *hl, MirValue value, MsTy from_ms, MirTy t
         if (takes && mir_needs_clone(cx->module, from->args[i])) {
           args[i + 1] = hl_adapt_clone(cx, &b, from, to, pvals, args, dropped, ndropped, i, args[i + 1], from->args[i]);
         }
-        if (gives && mir_needs_drop(cx->module, to->args[i])) dropped[ndropped++] = pvals[i + 1];
+        if (gives && hl_type_needs_release(cx, to->args[i])) dropped[ndropped++] = pvals[i + 1];
       }
     } else if (gives && !takes) {
       dropped[ndropped++] = pvals[i + 1];
