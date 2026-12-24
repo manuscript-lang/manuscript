@@ -61,10 +61,11 @@ static bool emit_terminator(EmitCx *cx, const MirTerm *term, uint32_t from, bool
     ms_strbuild_append_text(out, " ]\n");
     return true;
   case MT_RET: {
-    uint32_t leaves = term->value == MIR_NONE ? 0 : (uint32_t)emit_value_leaves(cx, term->value).len;
-    if (leaves == 1) ms_strbuild_printf(out, "  ret %s %%v%u\n", emit_value_register_type(cx, term->value), term->value);
+    const MsSpan rl = term->value == MIR_NONE ? (MsSpan){0} : emit_value_leaves(cx, term->value);
+    if (rl.len == 1 && cx->func->c_abi) emit_c_callback_ret(cx, term->value, rl.ptr[0]);
+    else if (rl.len == 1) ms_strbuild_printf(out, "  ret %s %%v%u\n", emit_value_register_type(cx, term->value), term->value);
     else {
-      if (leaves > 1) emit_leaves_at(cx, term->value, "%sret", zero_result ? EMIT_STORE_ZERO : EMIT_STORE);
+      if (rl.len > 1) emit_leaves_at(cx, term->value, "%sret", zero_result ? EMIT_STORE_ZERO : EMIT_STORE);
       ms_strbuild_append_text(out, "  ret void\n");
     }
     return true;
@@ -170,6 +171,11 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
     emit_frame_slots(cx);
     for (uint32_t p = 0; p < cx->func->nparams; p++) {
       MirValue val = cx->func->blocks.ptr[0].params.ptr[p].value;
+      if (cx->func->c_abi) {
+        const MsSpan ls = emit_leaves(cx, cx->func->params[p].ty);
+        if (ls.len == 1 && emit_c_scalar_needs_conv(ls.ptr[0])) emit_c_callback_widen(cx, val, ls.ptr[0]);
+        continue;
+      }
       if (!emit_is_indirect(cx, cx->func->params[p].ty)) continue;
       char from[24];
       emit_register_name(from, sizeof from, "in", val);
@@ -323,16 +329,12 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
   MsStrBuild *out = cx->out;
   bool exported = func->linkage == ML_EXPORT || cx->module->entry == index, first = true;
   const bool cold = !exported && func_always_faults(cx->module, func);
-  bool has_var = false, has_raw_ptr = false;
-  for (uint32_t p = 0; p < func->nparams; p++) {
-    if (func->params[p].mode == MM_VAR && func->params[p].ty == MIR_PTR) has_var = true;
-    else if (emit_ty_contains_ptr(cx->module, func->params[p].ty)) has_raw_ptr = true;
-  }
-  const bool var_noalias = has_var && !has_raw_ptr && func_has_loop(func);
+  const bool var_noalias = emit_func_allows_var_noalias(cx->module, func) && func_has_loop(func);
   MsSpan result = emit_leaves(cx, func->ret);
   const char *linkage = cx->avail ? (exported ? "available_externally " : "available_externally hidden ")
                                   : (exported ? "" : (define && !cx->multi ? "internal " : "hidden "));
-  ms_strbuild_printf(out, "%s %s%s ", define ? "define" : "declare", linkage, result.len == 1 ? emit_leaf_type(result.ptr[0]) : "void");
+  const char *ret_s = result.len != 1 ? "void" : func->c_abi ? emit_c_scalar_ret_type(result.ptr[0]) : emit_leaf_type(result.ptr[0]);
+  ms_strbuild_printf(out, "%s %s%s ", define ? "define" : "declare", linkage, ret_s);
   emit_function_symbol(cx, index);
   ms_strbuild_append_byte(out, '(');
   if (result.len > 1) {
@@ -355,6 +357,11 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
       continue;
     }
     MsSpan leaves = emit_leaves(cx, func->params[p].ty);
+    if (func->c_abi && leaves.len == 1) {
+      emit_c_callback_param(cx, out, leaves.ptr[0], define ? func->blocks.ptr[0].params.ptr[p].value : 0, define, first);
+      first = false;
+      continue;
+    }
     for (uint32_t leaf = 0; leaf < leaves.len; leaf++, first = false) {
       ms_strbuild_printf(out, "%s%s", first ? "" : ", ", emit_leaf_type(leaves.ptr[leaf]));
       if (define) { ms_strbuild_append_byte(out, ' '); emit_name(cx, out, func->blocks.ptr[0].params.ptr[p].value, leaf); }

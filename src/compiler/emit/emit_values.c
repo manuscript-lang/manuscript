@@ -376,6 +376,9 @@ static bool ty_contains_ptr_rec(const MirModule *m, MirTy ty, MirTy *seen, uint3
     for (uint32_t f = 0; f < td->nfields; f++) {
       if (ty_contains_ptr_rec(m, td->fields[f].ty, seen, nseen)) return true;
     }
+    for (uint32_t f = 0; f < td->nunion_members; f++) {
+      if (ty_contains_ptr_rec(m, td->union_members[f].ty, seen, nseen)) return true;
+    }
     return false;
   }
   const MirAltDef *ad = &m->alts.ptr[d->id];
@@ -390,4 +393,17 @@ static bool ty_contains_ptr_rec(const MirModule *m, MirTy ty, MirTy *seen, uint3
 bool emit_ty_contains_ptr(const MirModule *m, MirTy ty) {
   MirTy seen[64];
   return ty_contains_ptr_rec(m, ty, seen, 0);
+}
+
+bool emit_func_allows_var_noalias(const MirModule *m, const MirFunc *func) {
+  bool has_var = false;
+  for (uint32_t p = 0; p < func->nparams; p++) {
+    if (func->params[p].mode == MM_VAR && func->params[p].ty == MIR_PTR) {
+      has_var = true;
+      if (func->var_pointees == NULL || emit_ty_contains_ptr(m, func->var_pointees[p])) return false;
+    } else if (emit_ty_contains_ptr(m, func->params[p].ty)) {
+      return false;
+    }
+  }
+  return has_var;
 }

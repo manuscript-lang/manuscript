@@ -265,6 +265,8 @@ MirValue hl_emit_bound_native(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
                               MirValue cap0, const MirValue *pvals);
 MirValue hl_emit_map_from_entries(HirLowerCtx *hl, MirValue entries_list, MirTy map_ty, bool unpack_pair);
 MsName hl_default_callee_display(Lower *cx, const MsCall *call, MsName fallback);
+bool hl_type_has_closer(Lower *cx, MirTy ty);
+bool hl_type_needs_release(Lower *cx, MirTy ty);
 void hl_release_moved_param(Lower *cx, MirBuilder *b, MirValue val, MirTy ty);
 uint32_t hl_operation_index(Lower *cx, const MsFacts *facts, const LowerSubst *subst, const HirTerm *t, uint32_t index);
 void hl_emit_map_insert(HirLowerCtx *hl, HirPlaceId dst, const HirRvalue *rv, MirTy dst_ty);

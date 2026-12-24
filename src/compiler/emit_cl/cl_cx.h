@@ -99,7 +99,9 @@ bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled);
 
 /* ---- calls, C ABI, closures, interfaces (cl_call.c) ---- */
 void clx_frame_areas(ClCx *cx);
+cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c);
 cl_type clx_rt_leaf_type(MirLeaf leaf, bool is_c);
+cl_val clx_c_scalar_arg(ClCx *cx, MirLeaf leaf, cl_val v);
 void clx_c_scalar_param(cl *cl, cl_sig sig, MirLeaf leaf);
 bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out);
 bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled);

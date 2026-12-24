@@ -138,7 +138,7 @@ static void test_variadic_c_calls(void) {
   mir_module_free(&m);
 }
 
-static void add_loop_fn(MirModule *m, const char *name, MirTy second_ty) {
+static void add_loop_fn(MirModule *m, const char *name, MirTy var_ty, MirTy second_ty) {
   const MirParam ps[2] = {{MIR_PTR, (uint8_t)MM_VAR}, {second_ty, (uint8_t)MM_BORROW}};
   MirBuilder b;
   MirValue pv[2];
@@ -155,7 +155,52 @@ static void add_loop_fn(MirModule *m, const char *name, MirTy second_ty) {
   mir_b_ret(&b, mir_b_load(&b, pv[0], MIR_INT));
   MirFunc fn = {0};
   CHECK(mir_b_into_func(&b, &fn));
+  MirTy *vp = MS_ARENA_NEW_ARRAY(&m->arena, MirTy, 2);
+  vp[0] = var_ty;
+  vp[1] = second_ty;
+  fn.var_pointees = vp;
   mir_func_list_push(&m->funcs, fn);
+}
+
+static MirTy add_c_union(MirModule *m, const char *name, const MirTy *members, uint32_t count) {
+  const uint32_t id = mir_add_type(m, mir_name(m, ms_span_of_text(name)));
+  MirField *u = MS_ARENA_NEW_ARRAY(&m->arena, MirField, count + 1);
+  for (uint32_t i = 0; i < count; i++) u[i] = (MirField){mir_name(m, ms_span_of_text("u")), members[i], 0, false};
+  MirField *w = MS_ARENA_NEW_ARRAY(&m->arena, MirField, 1);
+  w[0] = (MirField){mir_name(m, ms_span_of_text("w")), MIR_UINT64, 0, false};
+  m->type_defs.ptr[id].c_struct = true;
+  m->type_defs.ptr[id].c_union = true;
+  m->type_defs.ptr[id].fields = w;
+  m->type_defs.ptr[id].nfields = 1;
+  m->type_defs.ptr[id].union_members = u;
+  m->type_defs.ptr[id].nunion_members = count;
+  return mir_ty_type(m, id);
+}
+
+static void add_c_abi_cb(MirModule *m, const char *name) {
+  const MirParam ps[5] = {
+      {MIR_INT8, (uint8_t)MM_BORROW}, {MIR_UINT16, (uint8_t)MM_BORROW}, {MIR_INT32, (uint8_t)MM_BORROW},
+      {MIR_FLOAT32, (uint8_t)MM_BORROW}, {MIR_BOOL, (uint8_t)MM_BORROW},
+  };
+  MirBuilder b;
+  MirValue pv[5];
+  mir_b_init(&b, m, mir_name(m, ms_span_of_text(name)), ps, 5, MIR_FLOAT32);
+  mir_b_params(&b, pv, 5);
+  mir_b_ret(&b, pv[3]);
+  MirFunc fn = {0};
+  CHECK(mir_b_into_func(&b, &fn));
+  fn.c_abi = true;
+  mir_func_list_push(&m->funcs, fn);
+}
+
+static void check_noalias_line(const char *text, const char *header, bool expect_noalias) {
+  const char *line = strstr(text, header);
+  CHECK(line != NULL);
+  if (line == NULL) return;
+  const char *nl = strchr(line, '\n');
+  const char *na = strstr(line, "noalias");
+  const bool has = na != NULL && (nl == NULL || na < nl);
+  CHECK(has == expect_noalias);
 }
 
 static void test_var_noalias_pointer_params(void) {
@@ -164,9 +209,18 @@ static void test_var_noalias_pointer_params(void) {
   const MirTy opt_ptr = mir_ty_opt(&m, MIR_PTR);
   const MirTy wrap_fields[1] = {MIR_PTR};
   const MirTy wrap_ptr = add_c_struct(&m, "PtrWrap", wrap_fields, 1, false);
-  add_loop_fn(&m, "loop_plain_int", MIR_INT);
-  add_loop_fn(&m, "loop_opt_ptr", opt_ptr);
-  add_loop_fn(&m, "loop_wrap_ptr", wrap_ptr);
+  const MirTy union_members[2] = {MIR_PTR, MIR_INT};
+  const MirTy union_ptr = add_c_union(&m, "PtrUnion", union_members, 2);
+  CHECK(!mir_is_plain_memory(&m, union_ptr, false));
+  CHECK(mir_is_plain_memory(&m, union_ptr, true));
+
+  add_loop_fn(&m, "loop_plain_int", MIR_INT, MIR_INT);
+  add_loop_fn(&m, "loop_opt_ptr", MIR_INT, opt_ptr);
+  add_loop_fn(&m, "loop_wrap_ptr", MIR_INT, wrap_ptr);
+  add_loop_fn(&m, "loop_union_ptr", MIR_INT, union_ptr);
+  add_loop_fn(&m, "loop_var_ptr", MIR_PTR, MIR_INT);
+  add_loop_fn(&m, "loop_var_wrap_ptr", wrap_ptr, MIR_INT);
+  add_c_abi_cb(&m, "cfn_narrow_cb");
 
   MirData data;
   mir_data_build(&m, NULL, &data);
@@ -177,26 +231,28 @@ static void test_var_noalias_pointer_params(void) {
   ms_strbuild_append_byte(&ir, '\0');
   const char *text = (const char *)ms_strbuild_span(&ir).ptr;
 
-  const char *plain_line = strstr(text, "define internal i64 @\"loop_plain_int\"");
-  CHECK(plain_line != NULL);
-  if (plain_line != NULL) {
-    const char *nl = strchr(plain_line, '\n');
-    const char *na = strstr(plain_line, "ptr noalias nonnull");
-    CHECK(na != NULL && (nl == NULL || na < nl));
-  }
-  const char *opt_line = strstr(text, "define internal i64 @\"loop_opt_ptr\"");
-  CHECK(opt_line != NULL);
-  if (opt_line != NULL) {
-    const char *nl = strchr(opt_line, '\n');
-    const char *na = strstr(opt_line, "noalias");
-    CHECK(na == NULL || (nl != NULL && na > nl));
-  }
-  const char *wrap_line = strstr(text, "define internal i64 @\"loop_wrap_ptr\"");
-  CHECK(wrap_line != NULL);
-  if (wrap_line != NULL) {
-    const char *nl = strchr(wrap_line, '\n');
-    const char *na = strstr(wrap_line, "noalias");
-    CHECK(na == NULL || (nl != NULL && na > nl));
+  check_noalias_line(text, "define internal i64 @\"loop_plain_int\"", true);
+  check_noalias_line(text, "define internal i64 @\"loop_opt_ptr\"", false);
+  check_noalias_line(text, "define internal i64 @\"loop_wrap_ptr\"", false);
+  check_noalias_line(text, "define internal i64 @\"loop_union_ptr\"", false);
+  check_noalias_line(text, "define internal i64 @\"loop_var_ptr\"", false);
+  check_noalias_line(text, "define internal i64 @\"loop_var_wrap_ptr\"", false);
+
+  const char *cb = strstr(text, "define internal float @\"cfn_narrow_cb\"(");
+  CHECK(cb != NULL);
+  if (cb != NULL) {
+    const char *end = strstr(cb, "\n}\n");
+    CHECK(end != NULL);
+    const char *p_i8 = strstr(cb, "i8 signext");
+    const char *p_u16 = strstr(cb, "i16 zeroext");
+    const char *p_i32 = strstr(cb, "i32 ");
+    const char *p_f32 = strstr(cb, "float ");
+    const char *p_ret = strstr(cb, "ret float ");
+    CHECK(p_i8 != NULL && p_i8 < end);
+    CHECK(p_u16 != NULL && p_u16 < end);
+    CHECK(p_i32 != NULL && p_i32 < end);
+    CHECK(p_f32 != NULL && p_f32 < end);
+    CHECK(p_ret != NULL && p_ret < end);
   }
 
   ms_strbuild_free(&ir);

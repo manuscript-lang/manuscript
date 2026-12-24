@@ -425,7 +425,7 @@ static void call_function(ClCx *cx, const MirInst *inst, const cl_val *code, con
   if (res_leaves == 1) clx_set(cx, inst->res, 0, ret[0]); else if (res_leaves > 1) clx_leaves_at(cx, inst->res, area, true);
 }
 
-static cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c) {
+cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c) {
   cl_fn *f = cx->fb;
   switch (leaf) {
   case MIR_LEAF_I8: return cl_icmp(f, CL_NE, raw, cl_iconst(f, CL_I8, 0));
@@ -447,7 +447,7 @@ cl_type clx_rt_leaf_type(MirLeaf leaf, bool is_c) {
   }
 }
 
-static cl_val clx_c_scalar_arg(ClCx *cx, MirLeaf leaf, cl_val v) {
+cl_val clx_c_scalar_arg(ClCx *cx, MirLeaf leaf, cl_val v) {
   cl_fn *f = cx->fb;
   switch (leaf) {
   case MIR_LEAF_N8: case MIR_LEAF_U8: return cl_cast(f, CL_IREDUCE, CL_I8, v);

@@ -113,9 +113,11 @@ static void append_wide(MsStrBuild *out, Wide value) {
 static void check_literal_range(Body *body, const MsExpr *number, bool negated, MsTy ty) {
   Range range = {0}; Wide value = 0;
   const MsSpan text = ms_check_span(body->program, number->u.sym);
-  if (body->quiet || ms_ty_is(&body->program->types, ty, MS_BUILTIN_Int) || !int_range(body, ty, &range) || !literal_value(text, &value)) return;
-  const Wide sv = negated ? -value : value;
-  if (sv >= range.low && sv <= range.high) return;
+  if (body->quiet || ms_ty_is(&body->program->types, ty, MS_BUILTIN_Int) || !int_range(body, ty, &range)) return;
+  if (literal_value(text, &value)) {
+    const Wide sv = negated ? -value : value;
+    if (sv >= range.low && sv <= range.high) return;
+  }
   MsStrBuild out = ms_strbuild_new();
   ms_check_appendf(body->program, &out, "literal %s%S is out of range for %T; use a value between ", negated ? "-" : "", text, ty);
   append_wide(&out, range.low); ms_strbuild_append_text(&out, " and "); append_wide(&out, range.high);

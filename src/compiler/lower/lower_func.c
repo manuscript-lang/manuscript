@@ -286,15 +286,21 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
     return MIR_NONE;
   }
   MirParam *mp = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)count + 1);
+  MirTy *var_pointees = NULL;
   const bool keeps = target_keeps_ref(cx, target, &subst, params, count);
   for (uint32_t i = 0; i < count; i++) {
     /* A function that returns the address of a part takes every parameter it does not consume by address. The part
      * is inside a `hold` one, but the check that says so gives up on some bodies (a method of a type set that
      * returns another parameter, issue 8761), and those must keep an address to return. */
     const bool by_address = param_by_address(target->place, keeps, params[i].flags);
-    mp[i] = (MirParam){by_address ? MIR_PTR : lower_type(cx, &subst, params[i].ty),
-                       (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE
-                                 : (params[i].flags & MS_PARAM_VAR) != 0 ? MM_VAR : MM_BORROW)};
+    const MirTy val_ty = lower_type(cx, &subst, params[i].ty);
+    const uint8_t mode = (uint8_t)((params[i].flags & MS_PARAM_MOVE) != 0 ? MM_MOVE
+                                   : (params[i].flags & MS_PARAM_VAR) != 0 ? MM_VAR : MM_BORROW);
+    mp[i] = (MirParam){by_address ? MIR_PTR : val_ty, mode};
+    if (mode == MM_VAR) {
+      if (var_pointees == NULL) var_pointees = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirTy, (size_t)count + 1);
+      var_pointees[i] = val_ty;
+    }
   }
   const MsTypeRef *wr = target->func != NULL ? target->func->result : NULL;
   const MirTy plain_ret = lower_type(cx, &subst, ms_ty_result(types, target->ty));
@@ -304,6 +310,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   const MirTy ret = target->place ? MIR_PTR : target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
   MirFunc func;
   mir_func_init(cx->module, &func, instance_name(cx, target, args, nargs), mp, count, ret);
+  func.var_pointees = var_pointees;
   func.display = lower_trace_name(cx, target->receiver, target->name);
   func.closer = target->receiver != MS_TY_NONE && (target->receiver_flags & MS_PARAM_MOVE) != 0 && lower_name_is(cx, target->name, "close");
   func.ret_borrowed = !target->place && view_ret == plain_ret && borrows_result(cx, target, &subst, ret, mp, count);
