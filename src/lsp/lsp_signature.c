@@ -275,6 +275,31 @@ static MsSpan type_text(MsArena *scratch, const LspAnalysis *analysis, MsTy ty) 
   return kept;
 }
 
+static bool is_sig_ws(uint8_t c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+static bool is_sig_modifier(MsSpan word) {
+  return ms_span_is_text(word, "var") || ms_span_is_text(word, "move") || ms_span_is_text(word, "hold");
+}
+
+/* Whether a parameter segment `[start, end)` has only optional modifiers and a parameter name (no type of its own). */
+static bool segment_is_bare_name(MsSpan list, size_t start, size_t end) {
+  size_t at = start;
+  while (end > at && is_sig_ws(list.ptr[end - 1])) end--;
+  for (;;) {
+    while (at < end && is_sig_ws(list.ptr[at])) at++;
+    size_t word_end = at;
+    while (word_end < end && !is_sig_ws(list.ptr[word_end])) word_end++;
+    if (word_end == at) return false;
+    if (!is_sig_modifier(ms_span_of(list.ptr + at, word_end - at))) {
+      at = word_end;
+      break;
+    }
+    at = word_end;
+  }
+  while (at < end && is_sig_ws(list.ptr[at])) at++;
+  return at == end;
+}
+
 /* Appends `list` (`(a, b Int) Int`) to the label and one entry per parameter to `parameters`: the list split at its top-level
  * commas, where a bare name (no type of its own) shares the next segment's label (`low, high Int` labels both). Positional
  * lists (function values) have no names, so every segment is a whole parameter. */
@@ -282,9 +307,10 @@ static bool finish_label(MsStrBuild *label, MsStrBuild *parameters, MsSpan list,
   if (list.len == 0 || list.ptr[0] != '(') return false;
   ms_strbuild_append(label, list);
   size_t emitted = 0;
-  size_t group_start = 1;
-  size_t group_size = 0;
   size_t start = 1;
+  while (start < list.len && is_sig_ws(list.ptr[start])) start++;
+  size_t group_start = start;
+  size_t group_size = 0;
   int depth = 0;
   uint8_t quote = 0;
   bool raw_str = false;
@@ -305,15 +331,29 @@ static bool finish_label(MsStrBuild *label, MsStrBuild *parameters, MsSpan list,
     }
     depth += (c == '(' || c == '[' || c == '{') - (c == ')' || c == ']' || c == '}');
     if (!(depth < 0 || (c == ',' && depth == 0))) continue;
-    bool bare = !positional;
-    for (size_t k = start; k < i; k++) {
-      if (list.ptr[k] == ' ') bare = false;
+    size_t seg_end = i;
+    while (seg_end > start && is_sig_ws(list.ptr[seg_end - 1])) seg_end--;
+    if (seg_end <= start && depth < 0) {
+      if (group_size > 0) {
+        size_t g_end = i;
+        while (g_end > group_start && is_sig_ws(list.ptr[g_end - 1])) g_end--;
+        if (g_end > group_start && list.ptr[g_end - 1] == ',') g_end--;
+        while (g_end > group_start && is_sig_ws(list.ptr[g_end - 1])) g_end--;
+        for (size_t n = 0; n < group_size && emitted < count; n++, emitted++) {
+          if (emitted > 0) ms_strbuild_append_byte(parameters, ',');
+          ms_strbuild_append_text(parameters, "{\"label\":");
+          lsp_json_string(parameters, ms_span_of(list.ptr + group_start, g_end - group_start));
+          ms_strbuild_append_byte(parameters, '}');
+        }
+      }
+      break;
     }
+    const bool bare = !positional && segment_is_bare_name(list, start, seg_end);
     group_size++;
     size_t next = i + 1;
-    while (next < list.len && list.ptr[next] == ' ') next++;
+    while (next < list.len && is_sig_ws(list.ptr[next])) next++;
     if (!bare || depth < 0) {
-      const size_t seg_len = i > group_start ? i - group_start : 0;
+      const size_t seg_len = seg_end > group_start ? seg_end - group_start : 0;
       for (size_t n = 0; n < group_size && emitted < count; n++, emitted++) {
         if (emitted > 0) ms_strbuild_append_byte(parameters, ',');
         ms_strbuild_append_text(parameters, "{\"label\":");

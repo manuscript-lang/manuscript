@@ -834,6 +834,26 @@ static void test_round26_tooling_soundness(void) {
   ms_arena_free(&arena);
 }
 
+static void test_round27_decl_header_multiline(void) {
+  MsArena arena = ms_arena_new();
+  /* T1a: Multiline generic declaration with leading tabs/newlines and trailing comma preserves names and `&`. */
+  const MsSpan p_ml[2] = {ms_span_of_text("List[Int]"), ms_span_of_text("Int")};
+  const MsSigTypes t_ml = {.params = p_ml, .count = 2, .result = ms_span_of_text("Void")};
+  const MsSpan sig_ml = ms_signature_text(
+      &arena, ms_span_of_text("fn push_many[T](\n\tvar xs &List[T],\n\titem T,\n) Void"),
+      ms_span_of_text("push_many"), &t_ml);
+  CHECK(ms_span_is_text(sig_ml, "[T](\n\tvar xs &List[Int],\n\titem Int,\n) Void"));
+
+  /* T1b: Multiline grouped modifier parameter does not replace bare param name with type and trims trailing newline. */
+  const MsSpan p_grp[2] = {ms_span_of_text("String"), ms_span_of_text("String")};
+  const MsSigTypes t_grp = {.params = p_grp, .count = 2, .result = ms_span_of_text("String")};
+  const MsSpan sig_grp = ms_signature_text(
+      &arena, ms_span_of_text("fn choose[T](\n\thold a, b &T\n) &T"),
+      ms_span_of_text("choose"), &t_grp);
+  CHECK(ms_span_is_text(sig_grp, "[T](\n\thold a, b &String\n) &String"));
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -851,5 +871,6 @@ int main(void) {
   test_round24_lint_and_fmt_soundness();
   test_round25_fmt_soundness();
   test_round26_tooling_soundness();
+  test_round27_decl_header_multiline();
   return failures == 0 ? 0 : 1;
 }
