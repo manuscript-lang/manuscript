@@ -272,7 +272,7 @@ static bool op_moves_param_res(MsCheckProgram *prog, const HirFunc *root_fn, con
   return true;
 }
 
-static uint64_t call_borrow_arg_mask(MsCheckProgram *prog, const MsCall *call, const HirFunc *fn, const HirTerm *t) {
+uint64_t hir_call_borrow_arg_mask(MsCheckProgram *prog, const MsCall *call, const HirFunc *fn, const HirTerm *t) {
   uint64_t cm = 0;
   if (call == NULL || t->dst >= fn->places.len) return 0;
   const MsTy dty = fn->places.ptr[t->dst].ty;
@@ -314,7 +314,7 @@ static bool func_moves_bfrom(MsCheckProgram *prog, const HirProgram *hir, const 
       const HirTerm t = bb->term;
       if (t.kind == HT_CALL && t.dst < np) {
         const MsCall *call = ms_facts_call(facts, t.ast);
-        const uint64_t cm = call_borrow_arg_mask(prog, call, fn, &t);
+        const uint64_t cm = hir_call_borrow_arg_mask(prog, call, fn, &t);
         const HirLocal dr = fn->places.ptr[t.dst].root;
         for (uint32_t k = 0; cm != 0 && k < t.nargs && bfrom[dr] == HIR_NO_LOCAL; k++) {
           const uint32_t pi = hir_call_param_index(call, t.args[k], k);

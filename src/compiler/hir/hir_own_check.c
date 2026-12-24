@@ -860,3 +860,93 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
   hir_check_res_closure_dups(prog, hir, fn);
   ms_arena_free(&scratch);
 }
+
+bool hir_result_has_live_borrow(const MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn,
+                                const HirPlaceIndex *pix, const HirTerm *cur_t, const uint32_t *live_st,
+                                uint32_t cur_st, uint32_t nplaces) {
+  if (cur_t == NULL || cur_t->nargs < 1 || cur_t->args[0].place >= nplaces) return false;
+  const uint32_t nl = (uint32_t)fn->locals.len;
+  const HirLocal r = fn->places.ptr[cur_t->args[0].place].root;
+  const HirLocal skip_dst = cur_t->dst < nplaces ? fn->places.ptr[cur_t->dst].root : HIR_NO_LOCAL;
+  if (r >= nl) return false;
+  uint8_t sbuf[256];
+  uint8_t *bor = nl <= sizeof sbuf ? sbuf : ms_alloc(nl);
+  memset(bor, 0, nl);
+  bor[r] = 1;
+  MsCheckProgram *mp = (MsCheckProgram *)(uintptr_t)prog;
+  const MsFacts *facts = &prog->modules.ptr[fn->module].facts;
+  for (bool chg = true; chg;) {
+    chg = false;
+    for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+      const HirBlockData *bb = &fn->blocks.ptr[bi];
+      for (size_t si = 0; si < bb->stmts.len; si++) {
+        const HirStmt s = bb->stmts.ptr[si];
+        if (s.kind != HS_ASSIGN || s.dst >= nplaces || s.rvalue.kind == HRV_MAKE_TEXT) continue;
+        const HirLocal dr = fn->places.ptr[s.dst].root;
+        if (dr >= nl || bor[dr]) continue;
+        const uint16_t dfl = fn->locals.ptr[dr].flags;
+        const MsTy dty = fn->locals.ptr[dr].ty;
+        if ((dfl & (HIR_LF_ALIAS | HIR_LF_BY_REF)) == 0 && dty != MS_TY_NONE &&
+            hir_is_copy_ty(mp, dty) && !hir_is_look_or_ref(mp, dty)) continue;
+        bool hit = false;
+        if (s.rvalue.kind == HRV_MAKE_CLOSURE && hir != NULL && s.rvalue.ref_id < hir->funcs.len) {
+          const HirFunc *ch = &hir->funcs.ptr[s.rvalue.ref_id];
+          for (size_t k = 0; !hit && k < ch->captures.len; k++)
+            hit = ch->captures.ptr[k].outer_local < nl && bor[ch->captures.ptr[k].outer_local];
+        } else {
+          if (s.rvalue.a.place < nplaces && bor[fn->places.ptr[s.rvalue.a.place].root]) hit = true;
+          if (!hit && s.rvalue.b.place < nplaces && bor[fn->places.ptr[s.rvalue.b.place].root]) hit = true;
+          for (uint32_t k = 0; !hit && k < s.rvalue.nargs; k++)
+            hit = s.rvalue.args[k].place < nplaces && bor[fn->places.ptr[s.rvalue.args[k].place].root];
+        }
+        if (hit) { bor[dr] = 1; chg = true; }
+      }
+      const HirTerm *t = &bb->term;
+      if (t->kind != HT_CALL || t == cur_t) continue;
+      const MsCall *call = ms_facts_call(facts, t->ast);
+      bool arg_hit = t->value.place < nplaces && bor[fn->places.ptr[t->value.place].root];
+      for (uint32_t k = 0; !arg_hit && k < t->nargs; k++)
+        arg_hit = t->args[k].place < nplaces && bor[fn->places.ptr[t->args[k].place].root];
+      if (!arg_hit) continue;
+      if (t->dst < nplaces) {
+        const HirLocal dr = fn->places.ptr[t->dst].root;
+        const MsTy dty = fn->places.ptr[t->dst].ty;
+        const uint16_t dfl = dr < nl ? fn->locals.ptr[dr].flags : 0;
+        const bool is_clone = call != NULL && hir_call_is_clone(prog, call, t->expr, dty);
+        const bool can_ret_bor =
+            !is_clone && ((dfl & (HIR_LF_ALIAS | HIR_LF_BY_REF)) != 0 || call == NULL || call->constructor ||
+                          ms_ty_result_ref(&prog->types, call->callee_ty) || hir_is_look_or_ref(mp, dty) ||
+                          hir_call_borrow_arg_mask(mp, call, fn, t) != 0 ||
+                          (dty != MS_TY_NONE && (ms_ty_is(&prog->types, dty, MS_BUILTIN_Result) ||
+                                                 ms_ty_is(&prog->types, dty, MS_BUILTIN_Nullable))));
+        if (dr < nl && !bor[dr] && can_ret_bor &&
+            ((dfl & (HIR_LF_ALIAS | HIR_LF_BY_REF)) != 0 || dty == MS_TY_NONE ||
+             !hir_is_copy_ty(mp, dty) || hir_is_look_or_ref(mp, dty))) {
+          bor[dr] = 1;
+          chg = true;
+        }
+      }
+      if (call != NULL) {
+        for (uint32_t k = 0; k < t->nargs; k++) {
+          if (t->args[k].place >= nplaces) continue;
+          const uint32_t pk = hir_call_param_index(call, t->args[k], k);
+          const HirLocal ar = fn->places.ptr[t->args[k].place].root;
+          if (pk < call->arg_count && (call->args[pk].flags & MS_PARAM_VAR) != 0 && ar < nl && !bor[ar] &&
+              hir_is_look_or_ref(mp, fn->locals.ptr[ar].ty)) {
+            bor[ar] = 1;
+            chg = true;
+          }
+        }
+      }
+    }
+  }
+  bool live = false;
+  for (HirLocal u = 0; !live && u < nl; u++) {
+    if (u == r || u == skip_dst || !bor[u]) continue;
+    for (uint32_t p = pix->first[u]; p != HIR_NO_PLACE; p = pix->next[p]) {
+      if (live_st[p] == cur_st) { live = true; break; }
+    }
+  }
+  if (bor != sbuf) ms_free(bor);
+  return live;
+}

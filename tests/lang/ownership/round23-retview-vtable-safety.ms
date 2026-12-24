@@ -189,3 +189,47 @@ test "C6 pure look record cursor still advances while previous borrow is live" {
 	if first != null { expect_equal(first, "alpha1")? }
 	if second != null { expect_equal(second, "beta2")? }
 }
+
+type DoorRes {
+	tag String
+}
+
+fn move DoorRes.close() Void! => ok()
+
+fn consume_door_res(d DoorRes) UInt => d.tag.length()
+
+fn make_ok_text() String! => ok("hello" + " world")
+
+fn make_err_text() String! => error(Error("boom" + "!", kind: "EIO"))
+
+fn make_ok_door() DoorRes! => ok(DoorRes("oak" + "-door"))
+
+test "C5 dying Result does not move out while another borrow of it is live" {
+	r := make_ok_text()
+	v := r.get().view(0, 5)
+
+	if true {
+		x := r.get()
+		expect_equal(x, "hello world")?
+	}
+
+	expect_equal(v, "hello")?
+
+	er := make_err_text()
+	e := er.err().message.view(0, 4)
+	var out = Error("init")
+	out = er.err().clone()
+	expect_equal(out.message, "boom!")?
+	expect_equal(e, "boom")?
+
+	er2 := make_err_text()
+	summary := f"{er2.err().kind}:{er2.err().message}"
+	expect_equal(summary, "some(EIO):boom!")?
+
+	dr := make_ok_door()
+
+	if dr.is_ok() {
+		d := dr.get()
+		expect_equal(consume_door_res(d), 8)?
+	}
+}

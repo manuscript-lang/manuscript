@@ -254,7 +254,8 @@ static void block_liveness_backward(const MsCheckProgram *prog, HirProgram *hir,
     const bool is_ref_res = me != NULL && ms_ty_result_ref(&prog->types, me->ty);
     const bool dst_by_ref = t->dst < nplaces && (fn->locals.ptr[fn->places.ptr[t->dst].root].flags & HIR_LF_BY_REF) != 0;
     const bool res_take_ok = is_ref_res && t->nargs >= 1 && t->args[0].place < nplaces &&
-                             ms_ty_is(&prog->types, fn->places.ptr[t->args[0].place].ty, MS_BUILTIN_Result);
+                             ms_ty_is(&prog->types, fn->places.ptr[t->args[0].place].ty, MS_BUILTIN_Result) &&
+                             (!stamp || !hir_result_has_live_borrow(prog, hir, fn, pix, t, lw->live_st, lw->cur_st, nplaces));
     for (uint32_t i = 0; i < t->nargs; i++) {
       if (stamp && (!dst_by_ref || (i == 0 && res_take_ok))) {
         if (i == 0 && res_take_ok && t->args[0].mode == HIR_BORROW) t->args[0].mode = HIR_COPY;

@@ -158,5 +158,9 @@ typedef struct HirOwnState {
 void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, const HirProgram *hir,
                                      const HirFunc *fn, const HirOwnState *st, const HirLiveSet *lv,
                                      const HirLocal *carriers, uint32_t ncarriers);
+uint64_t hir_call_borrow_arg_mask(MsCheckProgram *prog, const MsCall *call, const HirFunc *fn, const HirTerm *t);
+bool hir_result_has_live_borrow(const MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn,
+                                const HirPlaceIndex *pix, const HirTerm *cur_t, const uint32_t *live_st,
+                                uint32_t cur_st, uint32_t nplaces);
 
 #endif
