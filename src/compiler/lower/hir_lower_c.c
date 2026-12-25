@@ -538,6 +538,11 @@ bool lower_hir_default_body(Lower *cx, const LowerDefault *item) {
          lower_fail(cx, "a field default could not be built");
 }
 
+static MsTy hl_prim_ty(Lower *cx, MsBuiltin b, const char *text) {
+  const MsName n = ms_names_intern(cx->program->names, ms_span_of_text(text));
+  return ms_ty_intern(&cx->program->types, &(MsTyDesc){.name = n, .id = n, .kind = MS_TY_PRIMITIVE, .builtin = (uint8_t)b});
+}
+
 MirValue lower_hir_vtable_native(Lower *cx, MirBuilder *b, MsTy recv, MsName op_name, const MirMethodSig *sig,
                                  MirTy data_ty, const MirValue *args, MirValue recv_slot) {
   const uint32_t nargs = sig->nparams + 1u;
@@ -562,10 +567,10 @@ MirValue lower_hir_vtable_native(Lower *cx, MirBuilder *b, MsTy recv, MsName op_
     local_tys[i] = mty;
     MsTy sty = i == 0 ? recv : lower_source_type(cx, mty);
     if (sty == MS_TY_NONE && mty == data_ty) sty = recv;
-    if (sty == MS_TY_NONE && mty == MIR_INT) sty = ms_ty_builtin(&cx->program->types, MS_BUILTIN_Int);
-    if (sty == MS_TY_NONE && mty == MIR_STR) sty = ms_ty_builtin(&cx->program->types, MS_BUILTIN_String);
-    if (sty == MS_TY_NONE && mty == MIR_BOOL) sty = ms_ty_builtin(&cx->program->types, MS_BUILTIN_Bool);
-    if (sty == MS_TY_NONE && mty == MIR_FLOAT) sty = ms_ty_builtin(&cx->program->types, MS_BUILTIN_Float);
+    if (sty == MS_TY_NONE && mty == MIR_INT) sty = hl_prim_ty(cx, MS_BUILTIN_Int, "Int");
+    if (sty == MS_TY_NONE && mty == MIR_STR) sty = hl_prim_ty(cx, MS_BUILTIN_String, "String");
+    if (sty == MS_TY_NONE && mty == MIR_BOOL) sty = hl_prim_ty(cx, MS_BUILTIN_Bool, "Bool");
+    if (sty == MS_TY_NONE && mty == MIR_FLOAT) sty = hl_prim_ty(cx, MS_BUILTIN_Float, "Float");
     locals[i] = (HirLocalInfo){.ty = sty, .flags = i == 0 ? HIR_LF_SELF : 0};
     if (i < nargs) cargs[i] = (MsCallArg){.source = MS_ARG_WRITTEN};
   }
