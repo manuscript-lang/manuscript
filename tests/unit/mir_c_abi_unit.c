@@ -289,6 +289,33 @@ int main(void) {
     mir_c_sig_free(&arm_sig);
   }
 
+  /* 17-32 byte non-HFA C structs must pass via memory (SysV) / address (AAPCS64) and return via sret on both,
+   * and AAPCS64 ADDRESS parameters must consume an integer register (or spill to memory when x0..x7 are full). */
+  {
+    const MirTy three_ints[] = {MIR_INT, MIR_INT, MIR_INT};
+    const MirTy four_ints[] = {MIR_INT, MIR_INT, MIR_INT, MIR_INT};
+    const MirTy t_big24 = add_c_struct(&m, "Big24", three_ints, 3);
+    const MirTy t_big32 = add_c_struct(&m, "Big32", four_ints, 4);
+    const MirTy params[] = {t_big24, t_big32};
+    const MirExtern def = make_extern(&m, params, 2, t_big24);
+    MirCSig sysv_sig, arm_sig;
+    check_classify(&layouts, &def, MIR_CABI_SYSV, &sysv_sig);
+    check_classify(&layouts, &def, MIR_CABI_AAPCS64, &arm_sig);
+    CHECK(sysv_sig.ret.pass == MIR_CPASS_SRET && sysv_sig.params[0].memory && sysv_sig.params[1].memory);
+    CHECK(arm_sig.ret.pass == MIR_CPASS_SRET && arm_sig.params[0].pass == MIR_CPASS_ADDRESS && !arm_sig.params[0].memory);
+    CHECK(arm_sig.params[1].pass == MIR_CPASS_ADDRESS && !arm_sig.params[1].memory && arm_sig.free_ints == 6);
+    mir_c_sig_free(&sysv_sig);
+    mir_c_sig_free(&arm_sig);
+
+    const MirTy full_params[] = {t_big24, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, MIR_INT, t_big24};
+    const MirExtern full_def = make_extern(&m, full_params, 9, MIR_VOID);
+    MirCSig arm_full;
+    check_classify(&layouts, &full_def, MIR_CABI_AAPCS64, &arm_full);
+    CHECK(arm_full.params[0].pass == MIR_CPASS_ADDRESS && !arm_full.params[0].memory);
+    CHECK(arm_full.params[8].pass == MIR_CPASS_ADDRESS && arm_full.params[8].memory && arm_full.free_ints == 0);
+    mir_c_sig_free(&arm_full);
+  }
+
   mir_layouts_free(&layouts);
   mir_module_free(&m);
   return failures == 0 ? 0 : 1;
