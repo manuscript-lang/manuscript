@@ -112,48 +112,56 @@ fn bit_length(value Int) UInt {
 	return (64 - leading_zeros(value.abs())).to_uint64() or 0
 }
 
-// The horizontal DCT of the 8 rows of the block at (x0, y0), row by row into `tmp`.
+// Reusable scratch buffers for forward 8x8 DCT and quantization.
+type JpegScratch {
+	tmp List[Int] = [0].repeated(BLOCK_AREA)
+	mirror List[Int] = [0].repeated(BLOCK)
+	folded List[Int] = [0].repeated(BLOCK_AREA)
+	levels List[Int] = [0].repeated(BLOCK_AREA)
+}
+
+// The horizontal DCT of the 8 rows of the block at (x0, y0), row by row into
+// `self.tmp`.
 //
 // The matrix is symmetric: row 7 - k is row k with the sign of odd columns flipped.
 // So a column's sum over eight inputs is a sum over four sums (even columns) or
 // four differences (odd columns) of mirrored inputs, half the multiplications.
-fn jpeg_rows(plane &List[Int], stride, x0, y0 UInt, var tmp, mirror &List[Int]) Void {
+fn var JpegScratch.rows(plane &List[Int], stride, x0, y0 UInt) Void {
 	for y in 0..BLOCK {
 		row := (y0 + y) * stride + x0
 
 		for k in 0..HALF_BLOCK {
 			a := plane[row + k] - 128
 			b := plane[row + 7 - k] - 128
-			mirror[k] = a + b
-			mirror[4 + k] = a - b
+			self.mirror[k] = a + b
+			self.mirror[4 + k] = a - b
 		}
 
 		for u in 0..BLOCK {
 			off := (u % 2) * 4
 			var sum = 0
 			for k in 0..HALF_BLOCK {
-				sum += jpeg_dct_matrix[k * 8 + u] * mirror[off + k]
+				sum += jpeg_dct_matrix[k * 8 + u] * self.mirror[off + k]
 			}
-			tmp[y * 8 + u] = sum
+			self.tmp[y * 8 + u] = sum
 		}
 	}
 }
 
 // Forward DCT and quantization of the 8x8 block at (x0, y0); writes 64 levels in
-// jpeg_zigzag order into `levels`.
-fn jpeg_forward(
-	plane &List[Int], stride, x0, y0 UInt, quant &List[UInt], var tmp, mirror, folded,
-	levels &List[Int]
+// jpeg_zigzag order into `self.levels`.
+fn var JpegScratch.forward(
+	plane &List[Int], stride, x0, y0 UInt, quant &List[UInt]
 ) Void {
-	jpeg_rows(plane, stride, x0, y0, tmp, mirror)
+	self.rows(plane, stride, x0, y0)
 
 	// Sums (indices 0..31) and differences (32..63) of rows k and 7 - k, per column.
 	for k in 0..HALF_BLOCK {
 		for u in 0..BLOCK {
-			a := tmp[k * 8 + u]
-			b := tmp[(7 - k) * 8 + u]
-			folded[k * 8 + u] = a + b
-			folded[32 + k * 8 + u] = a - b
+			a := self.tmp[k * 8 + u]
+			b := self.tmp[(7 - k) * 8 + u]
+			self.folded[k * 8 + u] = a + b
+			self.folded[32 + k * 8 + u] = a - b
 		}
 	}
 
@@ -164,13 +172,13 @@ fn jpeg_forward(
 		off := (v % 2) * 32
 		var sum = 0
 		for k in 0..HALF_BLOCK {
-			sum += jpeg_dct_matrix[k * 8 + v] * folded[off + k * 8 + u]
+			sum += jpeg_dct_matrix[k * 8 + v] * self.folded[off + k * 8 + u]
 		}
 
 		q := quant[zi].to_int_wrapping()
 		half := q * 8388608
 		scale := q * 16777216
-		levels[zi] = (
+		self.levels[zi] = (
 			if sum >= 0 {
 				(sum + half) / scale
 			} else {
@@ -429,10 +437,7 @@ type JpegScan {
 		jpeg_codes(jpeg_ac_luma_counts, jpeg_ac_luma_values),
 		jpeg_codes(jpeg_ac_chroma_counts, jpeg_ac_chroma_values)
 	]
-	tmp List[Int] = [0].repeated(BLOCK_AREA)
-	mirror List[Int] = [0].repeated(BLOCK)
-	folded List[Int] = [0].repeated(BLOCK_AREA)
-	levels List[Int] = [0].repeated(BLOCK_AREA)
+	scratch JpegScratch = JpegScratch()
 }
 
 // Ends the interval: pads to a byte, writes restart marker number `n`, and resets the
@@ -445,12 +450,9 @@ fn var JpegScan.restart(n UInt) Void {
 
 fn var JpegScan.emit_block(plane &List[Int], stride, x0, y0, ch UInt) Void {
 	ti UInt := if ch == 0 { 0 } else { 1 }
-	jpeg_forward(
-		plane, stride, x0, y0, self.quants[ti], self.tmp, self.mirror, self.folded,
-		self.levels
-	)
-	jpeg_emit(self.w, self.levels, self.pred[ch], self.dcs[ti], self.acs[ti])
-	self.pred[ch] = self.levels[0]
+	self.scratch.forward(plane, stride, x0, y0, self.quants[ti])
+	jpeg_emit(self.w, self.scratch.levels, self.pred[ch], self.dcs[ti], self.acs[ti])
+	self.pred[ch] = self.scratch.levels[0]
 }
 
 // Codes the MCU at (`mx`, `my`): its luma blocks, then one block per chroma plane.

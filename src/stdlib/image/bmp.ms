@@ -239,24 +239,38 @@ fn bmp_write_direct(
 	if info.alpha { pixels[out + 3] = data.get(at + 3) }
 }
 
-// Writes the palette pixel `x` of the row starting at `base` into `pixels[out..out+3]`.
-fn bmp_write_indexed(
-	info &BmpInfo, data &Bytes, base, x, out UInt, var pixels &List[UInt8]
+// Writes a palette row starting at `base` into `pixels[row_out..]`.
+fn bmp_write_indexed_row(
+	info &BmpInfo, data &Bytes, base, row_out UInt, var pixels &List[UInt8]
 ) Void! {
-	bit := x * info.bits
-	shift := (8 - info.bits - bit % 8).to_int_wrapping()
-	index := (
-		(data.get(base + bit / 8).to_uint64() >>> shift)
-		& (bmp_palette_full(info.bits) - 1)
-	)
-	if index >= info.palette_size {
-		return error(bad("BMP palette index out of range"))
-	}
+	for x in 0..info.width {
+		bit := x * info.bits
+		shift := (8 - info.bits - bit % 8).to_int_wrapping()
+		index := (
+			(data.get(base + bit / 8).to_uint64() >>> shift)
+			& (bmp_palette_full(info.bits) - 1)
+		)
+		if index >= info.palette_size {
+			return error(bad("BMP palette index out of range"))
+		}
 
-	p := info.palette_at + index * info.entry
-	pixels[out] = data.get(p + 2)
-	pixels[out + 1] = data.get(p + 1)
-	pixels[out + 2] = data.get(p)
+		p := info.palette_at + index * info.entry
+		out := row_out + x * 3
+		pixels[out] = data.get(p + 2)
+		pixels[out + 1] = data.get(p + 1)
+		pixels[out + 2] = data.get(p)
+	}
+}
+
+// Writes a direct-color row starting at `base` into `pixels[row_out..]`.
+fn bmp_write_direct_row(
+	info &BmpInfo, data &Bytes, base, row_out UInt, var pixels &List[UInt8]
+) Void {
+	m UInt := if info.alpha { 4 } else { 3 }
+	pixel_step := info.bits / 8
+	for x in 0..info.width {
+		bmp_write_direct(info, data, base + x * pixel_step, row_out + x * m, pixels)
+	}
 }
 
 // Decodes an uncompressed BMP, or a 32-bit BMP with bit-field masks, into a raster of 3
@@ -270,12 +284,9 @@ export fn decode_bmp(data &Bytes, max_pixels UInt?) Image! {
 	bmp_layout(info, data)?
 	bmp_masks(info, data)?
 
-	var m UInt = 3
-	if info.alpha { m = 4 }
-
+	m UInt := if info.alpha { 4 } else { 3 }
 	var pixels List[UInt8] = [0].repeated(count * m)
 	row_bytes := bmp_row(info)
-	pixel_step := info.bits / 8
 
 	for y in 0..info.height {
 		source_row := if info.top_down { y } else { info.height - 1 - y }
@@ -283,15 +294,9 @@ export fn decode_bmp(data &Bytes, max_pixels UInt?) Image! {
 		row_out := y * info.width * m
 
 		if info.bits < 24 {
-			for x in 0..info.width {
-				bmp_write_indexed(info, data, base, x, row_out + x * m, pixels)?
-			}
+			bmp_write_indexed_row(info, data, base, row_out, pixels)?
 		} else {
-			for x in 0..info.width {
-				bmp_write_direct(
-					info, data, base + x * pixel_step, row_out + x * m, pixels
-				)
-			}
+			bmp_write_direct_row(info, data, base, row_out, pixels)
 		}
 	}
 
