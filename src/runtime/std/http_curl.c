@@ -296,6 +296,13 @@ static void curl_op_start(MsServiceOp *op) {
     case CMD_START: do_start(c->transfer); break;
     case CMD_RESUME:
       if (is_active(c->transfer)) {
+        uv_mutex_lock(&c->transfer->lock);
+        const bool disc = c->transfer->discarding;
+        uv_mutex_unlock(&c->transfer->lock);
+        if (disc) {
+          curl_easy_setopt(c->transfer->easy, CURLOPT_LOW_SPEED_LIMIT, 1L);
+          curl_easy_setopt(c->transfer->easy, CURLOPT_LOW_SPEED_TIME, 1L);
+        }
         (void)curl_easy_pause(c->transfer->easy, CURLPAUSE_CONT);
         act(c->transfer->client, CURL_SOCKET_TIMEOUT, 0);
       }
@@ -577,6 +584,7 @@ uint8_t msstd_curl_transfer_start(void *c, const MsString *method, const MsStrin
   if (c == NULL) return MS_STATUS_CLOSED;
   const ClientHandle *cell = client_cell(c);
   if (atomic_load(&cell->client->closed)) return MS_STATUS_CLOSED;
+  if (has_dl && dl <= (uint64_t)ms_sys_monotonic_ns()) return MS_STATUS_TIMED_OUT;
   MsCurlTransfer *t = ms_alloc_zeroed(sizeof *t);
   atomic_init(&t->refs, 1);
   t->client = client_retain(cell->client);
@@ -678,7 +686,7 @@ static void transfer_discard(void *obj) {
   }
   t->closed = true;
   t->discarding = true;
-  const bool resume = t->paused;
+  const bool resume = !t->done;
   t->paused = false;
   t->staged.len = t->staged_pos = 0;
   uv_mutex_unlock(&t->lock);

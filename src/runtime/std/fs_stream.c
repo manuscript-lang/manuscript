@@ -235,8 +235,13 @@ uint8_t msstd_fs_file_write(void *h, int64_t offset, const MsBytes *data, uint8_
   if (pos && (offset < 0 || s->append)) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   if (data->len == 0) return MS_STATUS_OK;
   if (!pos && s->waitable) {
+#ifdef PIPE_BUF
+    const size_t max_step = PIPE_BUF < STREAM_CHUNK ? (size_t)PIPE_BUF : STREAM_CHUNK;
+#else
+    const size_t max_step = 512u;
+#endif
     for (size_t done = 0; done < data->len;) {
-      const size_t step = data->len - done < STREAM_CHUNK ? data->len - done : STREAM_CHUNK;
+      const size_t step = data->len - done < max_step ? data->len - done : max_step;
       const int64_t off = stream_offset(s);
       IoJob j = {.at = s->append ? -1 : off, .data = data->ptr + done, .len = step, .write = true};
       size_t n = 0;

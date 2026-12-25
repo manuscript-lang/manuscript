@@ -98,8 +98,12 @@ fn read_bounded[T](var source &Source[T], bound &Duration) T?! {
 
 	started := monotonic_ns()
 	got := next_within(source, nanos)
+
 	if got.is_error() and nanos_left(started, nanos.to_uint64() or 0) == 0 {
-		return error(Error("read timed out", kind: "ETIMEDOUT"))
+		kind := got.err().kind
+		if kind == "ETIMEDOUT" or kind == "EAGAIN" or kind == "EWOULDBLOCK" {
+			return error(Error("read timed out", kind: "ETIMEDOUT"))
+		}
 	}
 
 	return got

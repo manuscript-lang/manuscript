@@ -134,6 +134,12 @@ fn var RateLimiter.acquire() Void {
 
 fn refill_tokens(var limiter &RateLimiter) Void {
 	now := monotonic()
+
+	if limiter.tokens >= limiter.burst {
+		limiter.stamp = now
+		return
+	}
+
 	earned := now.difference(limiter.stamp).nanos / limiter.interval.nanos.max(1)
 	if earned <= 0 { return }
 
