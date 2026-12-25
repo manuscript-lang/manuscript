@@ -112,12 +112,26 @@ fn append_frame(
 	}
 
 	out.append_bytes(key.raw)
-	for i in 0..payload.length() {
-		out.append(
-			(
-				payload.get(i).to_int() ^ key.raw.get(i % 4).to_int()
-			).to_uint8_wrapping()
-		)
+	out.reserve(out.length() + payload.length())
+
+	k0 := key.raw.get(0)
+	k1 := key.raw.get(1)
+	k2 := key.raw.get(2)
+	k3 := key.raw.get(3)
+	n := payload.length()
+	var i UInt = 0
+
+	while i + 4 <= n {
+		out.append(payload.get(i) ^ k0)
+		out.append(payload.get(i + 1) ^ k1)
+		out.append(payload.get(i + 2) ^ k2)
+		out.append(payload.get(i + 3) ^ k3)
+		i += 4
+	}
+
+	while i < n {
+		out.append(payload.get(i) ^ key.raw.get(i % 4))
+		i += 1
 	}
 }
 
@@ -387,12 +401,20 @@ fn var WsDecoder.step_header() WsPoll? {
 fn var WsDecoder.append_masked(take UInt, to_control Bool) Void {
 	var phase = self.mask_pos % 4
 
-	for i in 0..take {
-		x := (self.byte_at(i) ^ self.key[phase]).to_uint8_wrapping()
+	if to_control {
+		self.control.reserve(self.control.length() + take)
 
-		if to_control { self.control.append(x) } else { self.message.append(x) }
+		for i in 0..take {
+			self.control.append((self.byte_at(i) ^ self.key[phase]).to_uint8_wrapping())
+			phase = (phase + 1) & 3
+		}
+	} else {
+		self.message.reserve(self.message.length() + take)
 
-		phase = (phase + 1) % 4
+		for i in 0..take {
+			self.message.append((self.byte_at(i) ^ self.key[phase]).to_uint8_wrapping())
+			phase = (phase + 1) & 3
+		}
 	}
 
 	self.mask_pos = phase

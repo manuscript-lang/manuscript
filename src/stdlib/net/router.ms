@@ -390,6 +390,22 @@ type Lookup {
 	found UInt?
 }
 
+fn route_matches(segments &List[Segment], parts &List[String]) Bool {
+	for index in 0..segments.length() {
+		match segments[index] {
+			Rest(_) => return true
+			Literal(text) => {
+				if index >= parts.length() or text != parts[index] { return false }
+			}
+			Param(_) => {
+				if index >= parts.length() or parts[index].is_empty() { return false }
+			}
+		}
+	}
+
+	return parts.length() == segments.length()
+}
+
 fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
 	var found UInt? = null
 	var fallback = false
@@ -398,20 +414,19 @@ fn lookup(routes &List[Route], method &String, parts &List[String]) Lookup {
 
 	for index in 0..routes.length() {
 		route := routes[index]
+		if not route_matches(route.segments, parts) { continue }
+
+		allow.append(route.method.clone())
+		if not serves(route.method, method) { continue }
+		if found != null and not (fallback and route.method == method) { continue }
+
 		captured := capture(route.segments, parts)
+		if captured == null { continue }
 
-		if captured != null {
-			allow.append(route.method.clone())
-
-			if (
-				serves(route.method, method)
-				and (found == null or (fallback and route.method == method))
-			) {
-				found = index
-				fallback = route.method != method
-				params = RouteParams(values: captured)
-			}
-		}
+		found = index
+		fallback = route.method != method
+		params = RouteParams(values: captured)
+		if not fallback { return Lookup(found: found, params: params, allow: allow) }
 	}
 
 	return Lookup(found: found, params: params, allow: allow)

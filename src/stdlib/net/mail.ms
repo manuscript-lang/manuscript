@@ -140,59 +140,67 @@ fn valid_address(address &String) Bool {
 	return not address.contains_any(" \t<>,;")
 }
 
-// The comma-separated pieces of an address list, split outside quotes and angle
-// brackets.
-type AddressSplit {
-	pieces List[String] = []
-	current String = ""
+type AddressScan {
 	quoted, escaped Bool = false
 	depth Int = 0
 }
 
-// Follows quotes and angle brackets: a comma inside either does not split.
-fn var AddressSplit.track(c &String) Void {
-	if c == "\"" { self.quoted = not self.quoted }
-	if not self.quoted and c == "<" { self.depth += 1 }
-	if not self.quoted and c == ">" { self.depth -= 1 }
-}
-
-// Reads the next character of the list.
-fn var AddressSplit.step(c &String) Void {
+fn var AddressScan.is_split(b UInt8) Bool {
 	if self.escaped {
 		self.escaped = false
-		self.current += c
-		return
+		return false
 	}
 
-	if self.quoted and c == "\\" {
+	if self.quoted and b == b'\\' {
 		self.escaped = true
-		self.current += c
-		return
+		return false
 	}
 
-	self.track(c)
-
-	if c == "," and not self.quoted and self.depth == 0 {
-		self.pieces.append(self.current.clone())
-		self.current = ""
-	} else {
-		self.current += c
+	if b == b'"' {
+		self.quoted = not self.quoted
+		return false
 	}
+
+	if self.quoted { return false }
+
+	if b == b'<' {
+		self.depth += 1
+		return false
+	}
+
+	if b == b'>' {
+		self.depth -= 1
+		return false
+	}
+
+	return b == b',' and self.depth == 0
+}
+
+fn split_addresses(text &String) List[String] {
+	raw := text.view_bytes()
+	var pieces = List[String]()
+	var start UInt = 0
+	var scan = AddressScan()
+
+	for i in 0..raw.length() {
+		if scan.is_split(raw[i]) {
+			pieces.append(text.view(start, i).clone())
+			start = i + 1
+		}
+	}
+
+	pieces.append(text.view(start, raw.length()).clone())
+	return pieces
 }
 
 // Parses a comma-separated address list, honoring quoted names and angle brackets.
 // Empty items (a trailing comma) are skipped, and empty text gives an empty list. An
 // invalid item returns `EBADMSG`.
 export fn parse_address_list(text &String) List[Address]! {
-	var split = AddressSplit()
-	for c in text.chars() {
-		split.step(c)
-	}
-	split.pieces.append(split.current.clone())
-
+	pieces := split_addresses(text)
 	var out = List[Address]()
 
-	for piece in split.pieces {
+	for piece in pieces {
 		if piece.trim().is_empty() { continue }
 
 		out.append(parse_address(piece)?)
