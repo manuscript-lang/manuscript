@@ -44,6 +44,7 @@ typedef struct EmitCx {
   const uint32_t *into_start, *into_from, *into_edge;
   const bool *borrowed, *is_iconst, *is_opt_none, *parks, *unwind_entry, *flag_tested;
   const uint8_t *ptr_tbaa;
+  uint8_t *always_faults;
   const MirBlock *forward;
   const int64_t *iconst;
   bool standalone;
