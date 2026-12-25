@@ -53,14 +53,27 @@ fn rule_at(rule &Footer, unix Int) ZoneAt {
 	if saving == null { return standard }
 
 	year := date_from_days(floor_div(saturating_local(unix, rule.std_offset), 86400)).year
-	begin := saturating_local(rule_seconds(saving.start, year), -rule.std_offset)
-	finish := saturating_local(rule_seconds(saving.end, year), -saving.offset)
+	var have = false
+	var best = 0
 	var summer = false
 
-	if begin < finish {
-		summer = unix >= begin and unix < finish
-	} else {
-		summer = not (unix >= finish and unix < begin)
+	for offset in -1..2 {
+		y := year + offset
+		begin := saturating_local(rule_seconds(saving.start, y), -rule.std_offset)
+
+		if begin <= unix and (not have or begin > best) {
+			have = true
+			best = begin
+			summer = true
+		}
+
+		finish := saturating_local(rule_seconds(saving.end, y), -saving.offset)
+
+		if finish <= unix and (not have or finish >= best) {
+			have = true
+			best = finish
+			summer = false
+		}
 	}
 
 	if not summer { return standard }

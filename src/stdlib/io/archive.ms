@@ -354,6 +354,16 @@ fn short_tar_member(tar &TarEntries, head &TarHeader, at UInt, ended Bool) UInt 
 	return 0
 }
 
+fn tar_pax_override(tar &TarEntries, head &TarHeader, at UInt, current UInt?) UInt?! {
+	if head.kind != TarType.PaxHeader { return ok(current) }
+
+	start := at - head.padded
+	found := tar_pax_size(tar.buffer.slice(start, start + head.size)?)?
+	if found != null { return ok(found) }
+
+	return ok(current)
+}
+
 // The byte length of the member at the start of the buffer, or 0 while its
 // end has not arrived. Once the input has ended (`ended`), a final member whose data is
 // complete but whose padding is short counts as whole, as `unpack` accepts it.
@@ -368,16 +378,15 @@ fn tar_member_length(tar &TarEntries, ended Bool) UInt! {
 
 		head := read_tar_header(tar, at, override)?
 		at += 512 + head.padded
+		if is_extension_header(head.kind) and at > MAX_SPECIAL {
+			return error(Error("invalid archive", kind: "EBADMSG"))
+		}
 		if tar.buffer.length() < at {
 			return ok(short_tar_member(tar, head, at, ended))
 		}
 		if not is_extension_header(head.kind) { return ok(at) }
 
-		if head.kind == TarType.PaxHeader {
-			start := at - head.padded
-			found := tar_pax_size(tar.buffer.slice(start, start + head.size)?)?
-			if found != null { override = found }
-		}
+		override = tar_pax_override(tar, head, at, override)?
 	}
 }
 
