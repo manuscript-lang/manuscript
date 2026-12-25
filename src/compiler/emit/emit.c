@@ -351,10 +351,9 @@ static void declare_extern(EmitCx *cx, const MirExtern *def) {
   MsStrBuild *out = cx->out;
   MsSpan result = emit_leaves(cx, def->ret);
   bool direct = emit_rt_direct(cx, def->ret), option = emit_rt_scalar_option(cx, def->ret);
-  const char *type = option ? "i8"
-                            : (direct && result.len == 1
-                                   ? (def->c_abi ? emit_leaf_kind(result.ptr[0])->mem : leaf_register_type(cx, def, result.ptr[0]))
-                                   : "void");
+  const EmitLeafKind *rk = direct && result.len == 1 ? emit_leaf_kind(result.ptr[0]) : NULL;
+  const bool rt_float = rk != NULL && rk->widen == EMIT_FPEXT && !emit_extern_is_c(cx, def);
+  const char *type = option ? "i8" : (rk != NULL ? (rt_float ? rk->reg : rk->mem) : "void");
   ms_strbuild_printf(out, "declare %s ", type);
   emit_symbol(out, ms_names_span(&cx->module->names, def->name));
   ms_strbuild_append_byte(out, '(');
@@ -596,6 +595,7 @@ static bool emit_unit(const MirModule *module, const MirData *data, const MirCgu
   if (options->places) { emit_debug_init(&debug); cx.debug = &debug; }
   EmitHints hints = {.arena = ms_arena_new()};
   hints.purity = MS_ARENA_NEW_ARRAY(&hints.arena, uint8_t, module->funcs.len);
+  cx.always_faults = MS_ARENA_NEW_ARRAY(&hints.arena, uint8_t, module->funcs.len);
   cx.parks = mir_parking_funcs(&hints.arena, module);
   bool ok = emit_func_list(&cx, &hints, cgu != NULL ? cgu->funcs : NULL, count, total_scopes, &scope_base, false, why);
   cx.avail = true;

@@ -124,7 +124,7 @@ static void flag_is_clear(EmitCx *cx, MsStrBuild *out) {
                      n, EMIT_TBAA_FLAG_TAG, n, n, n);
 }
 
-static bool func_always_faults(const MirModule *m, const MirFunc *f);
+static bool emit_always_faults(EmitCx *cx, uint32_t index);
 
 static bool *flag_tested_blocks(MsArena *arena, const EmitCx *cx, const MirFunc *func) {
   bool *tested = MS_ARENA_NEW_ARRAY(arena, bool, func->blocks.len + 1);
@@ -213,7 +213,7 @@ static bool emit_block(EmitCx *cx, uint32_t block, size_t *phi_pos, uint32_t *la
         const bool posts = (mir_call_ext(inst) && inst->imm.a < cx->module->externs.len &&
                             cx->module->externs.ptr[inst->imm.a].role == MR_POSTS_FAULT) ||
                            (mir_call_fn(inst) && inst->imm.a < cx->module->funcs.len &&
-                            func_always_faults(cx->module, &cx->module->funcs.ptr[inst->imm.a]));
+                            emit_always_faults(cx, inst->imm.a));
         if (posts) emit_assume_unwinding(cx);
       }
     }
@@ -263,16 +263,14 @@ static bool func_always_faults(const MirModule *m, const MirFunc *f) {
       const MirBlockData *blk = &f->blocks.ptr[b];
       const MirTerm *tm = &blk->term;
       bool true_faults = false;
-      if (tm->kind == MT_CONDBR) {
+      if (tm->kind == MT_CONDBR)
         for (size_t i = blk->insts.len; i > 0; i--) {
           const MirInst *in = &blk->insts.ptr[i - 1];
-          if (in->res == tm->value) {
-            true_faults = in->op == MOP_FaultSite ||
-                          (mir_call_ext(in) && in->imm.a < m->externs.len && m->externs.ptr[in->imm.a].role == MR_UNWINDING);
-            break;
-          }
+          if (in->res != tm->value) continue;
+          true_faults = in->op == MOP_FaultSite ||
+                        (mir_call_ext(in) && in->imm.a < m->externs.len && m->externs.ptr[in->imm.a].role == MR_UNWINDING);
+          break;
         }
-      }
       for (uint32_t k = 0; k < mir_term_ntargets(tm); k++) {
         const uint32_t s = mir_term_target_const(tm, k)->block;
         const bool edge_out = out || (true_faults && k == 0);
@@ -290,25 +288,18 @@ static bool func_always_faults(const MirModule *m, const MirFunc *f) {
   ms_arena_free(&a);
   return all_fault && any_post;
 }
-
 static bool func_unwind_hint(const EmitCx *cx, const MirFunc *f) {
   if (!cx->unwind_byte || f->linkage == ML_EXPORT || f->inline_hint != MINL_AUTO) return false;
   uint32_t insts = 0;
-  for (size_t b = 0; b < f->blocks.len; b++) {
-    insts += (uint32_t)f->blocks.ptr[b].insts.len;
-    if (insts > 60) return false;
-  }
+  for (size_t b = 0; b < f->blocks.len; b++) if ((insts += (uint32_t)f->blocks.ptr[b].insts.len) > 60) return false;
   return insts > 0;
 }
-
 static bool func_has_loop(const MirFunc *f) {
   const uint32_t nb = (uint32_t)f->blocks.len;
   if (nb == 0) return false;
   MsArena a = ms_arena_new();
   uint8_t *color = MS_ARENA_NEW_ARRAY(&a, uint8_t, nb);
-  uint32_t *blk = MS_ARENA_NEW_ARRAY(&a, uint32_t, nb);
-  uint32_t *edge = MS_ARENA_NEW_ARRAY(&a, uint32_t, nb);
-  uint32_t top = 1;
+  uint32_t *blk = MS_ARENA_NEW_ARRAY(&a, uint32_t, nb), *edge = MS_ARENA_NEW_ARRAY(&a, uint32_t, nb), top = 1;
   blk[0] = 0; edge[0] = 0; color[0] = 1;
   bool cyc = false;
   while (top > 0 && !cyc) {
@@ -323,12 +314,16 @@ static bool func_has_loop(const MirFunc *f) {
   ms_arena_free(&a);
   return cyc;
 }
-
+static bool emit_always_faults(EmitCx *cx, uint32_t index) {
+  if (cx->always_faults == NULL) return func_always_faults(cx->module, &cx->module->funcs.ptr[index]);
+  if (cx->always_faults[index] == 0) cx->always_faults[index] = func_always_faults(cx->module, &cx->module->funcs.ptr[index]) ? 2 : 1;
+  return cx->always_faults[index] == 2;
+}
 static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogram) {
   const MirFunc *func = &cx->module->funcs.ptr[index];
   MsStrBuild *out = cx->out;
   bool exported = func->linkage == ML_EXPORT || cx->module->entry == index, first = true;
-  const bool cold = !exported && func_always_faults(cx->module, func);
+  const bool cold = !exported && emit_always_faults(cx, index);
   const bool var_noalias = emit_func_allows_var_noalias(cx->module, func) && func_has_loop(func);
   MsSpan result = emit_leaves(cx, func->ret);
   const char *linkage = cx->avail ? (exported ? "available_externally " : "available_externally hidden ")
@@ -454,6 +449,9 @@ bool emit_function(EmitCx *cx, uint32_t index) {
   cx->is_iconst = is_iconst; cx->is_opt_none = is_opt_none; cx->iconst = iconst; cx->ptr_tbaa = ptr_tbaa;
   MirBlock *forward = MS_ARENA_NEW_ARRAY_UNINIT(&scratch, MirBlock, blocks + 1);
   for (uint32_t b = 0; b < blocks; b++) forward[b] = writes_nothing(func, uses, b) ? func->blocks.ptr[b].term.a.block : MIR_NONE;
+  for (uint32_t b = 0; b < blocks; b++)
+    for (uint32_t cur = forward[b], s = 0; cur != MIR_NONE && s < blocks; s++, cur = forward[cur])
+      if (cur == b) { forward[b] = MIR_NONE; break; }
   cx->forward = forward;
   uint32_t *start = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)blocks + 2);
   for (uint32_t s = 0; s < blocks; s++)
@@ -915,8 +913,12 @@ static void append_llvm_scopes(MsArena *arena, const MirModule *module, const Mi
     mark_mir_owners(mir_owner, &base, first_body, first_body + cgu->nfuncs, module, cgu->avail_funcs, cgu->navail_funcs);
   }
   size_t extra_cap = 0;
-  for (uint32_t i = 0; i < nllvm; i++)
-    if (llvm_scopes[i].orig_scope > 0 && llvm_scopes[i].orig_scope < first_body) extra_cap += first_body;
+  for (uint32_t i = 0; i < nllvm; i++) {
+    const uint32_t sid = llvm_scopes[i].orig_scope;
+    if (sid == 0 || sid >= first_body) continue;
+    extra_cap++;
+    for (uint32_t p = info->scopes[sid - 1].parent, g = 0; p > 0 && p < first_body && g < first_body; g++, p = info->scopes[p - 1].parent) extra_cap++;
+  }
   MirScope *scopes = MS_ARENA_NEW_ARRAY(arena, MirScope, (size_t)fixed + extra_cap + 1);
   for (uint32_t i = 0; i < info->nscopes; i++) scopes[i] = info->scopes[i];
   uint32_t total = fixed;
