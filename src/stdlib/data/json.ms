@@ -7,7 +7,7 @@ import (
 
 	JsonLimits, msstd_json_decode,
 	msstd_json_stringify from "@std/internal/abi/data.ms",
-	json_read_register from "@std/internal/json/decode.ms",
+	json_read_register from "@std/internal/json/stream.ms",
 	json_write_register from "@std/internal/json/write.ms",
 	invalid_data, invalid_input, limit_exceeded from "@std/internal/runtime/errors.ms",
 	ascii_json_space from "@std/internal/text/ascii.ms",
