@@ -117,7 +117,7 @@ def module : MirModule := {
 
 @[simp] def ms_verify_0 (g_0 : Int) (g_1 : Int) (g_2 : Int) : Except String Unit := do
   if !((decide (g_1 ≤ g_2))) then return () else do
-    let v_0 ← ms_fn_0 (g_0) (g_1) (g_2)
+    let v_0 ← msCall (ms_fn_0 (g_0) (g_1) (g_2))
     if ((decide (v_0 ≥ g_1))) then do
       if !((decide (v_0 ≤ g_2))) then .error "prove() assertion failed" else do
         return ()
