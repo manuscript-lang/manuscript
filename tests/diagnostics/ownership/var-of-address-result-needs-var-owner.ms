@@ -68,6 +68,7 @@ fn main() Void {
 // expect-error: MS3000 37:5 cannot mutate or bind `var` to immutable borrow `bx`; declare `bx` as `var` or pass `var`
 // expect-error: MS3000 42:5 cannot mutate or bind `var` to immutable borrow `b`; declare `b` as `var` or pass `var`
 // expect-error: MS3000 43:8 cannot mutate or bind `var` to immutable borrow `b`; declare `b` as `var` or pass `var`
-// expect-error: MS3000 48:5 cannot bind `var` to an immutable borrow; declare the owner as `var`
+// expect-error: MS3000 48:5 cannot mutate immutable `self`; write `fn var` in the method declaration
+// expect-error: MS3000 49:8 cannot mutate immutable `self`; write `fn var` in the method declaration
 // expect-error: MS3000 53:5 cannot mutate or bind `var` to immutable borrow `b`; declare `b` as `var` or pass `var`
 // expect-error: MS3000 54:5 cannot mutate or bind `var` to immutable borrow `b`; declare `b` as `var` or pass `var`
