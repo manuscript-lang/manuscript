@@ -93,6 +93,6 @@ fn test_overlapping_var_field_aliases() Void {
 // expect-error: MS3000 64:5 cannot mutate or bind `var` to immutable borrow `xs`; declare `xs` as `var` or pass `var`
 // expect-error: MS3000 72:16 argument overlaps with mutated `h` in the same call; avoid borrowing and mutating `h` together
 // expect-error: MS3000 87:5 cannot borrow `h` mutably while another borrow is active (at 86:5); finish using the earlier borrow first
-// expect-error: MS3000 88:5 argument overlaps with mutated `bad_a` in the same call; avoid borrowing and mutating `bad_a` together
-// expect-error: MS3000 88:5 argument overlaps with mutated `bad_b` in the same call; avoid borrowing and mutating `bad_b` together
+// expect-error: MS3000 88:5 argument overlaps with mutated `h` in the same call; avoid borrowing and mutating `h` together
+// expect-error: MS3000 88:5 argument overlaps with mutated `h` in the same call; avoid borrowing and mutating `h` together
 // expect-error: MS3000 87:5 cannot mutate `h` while a borrow of it is still live; finish using the borrow first, or clone before mutating

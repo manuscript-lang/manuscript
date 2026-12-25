@@ -150,7 +150,7 @@ typedef struct HirOwnState {
   MsArena *arena;
   uint8_t *f;
   uint64_t *orig_params, **orig_locals;
-  HirLocal *orig_local, *orig_imm_loc;
+  HirLocal *orig_local, *orig_imm_loc, *alias_src;
   HirPlaceId *alias_place;
   uint32_t *scope_depth, *orig_scope, nw;
 } HirOwnState;

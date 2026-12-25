@@ -972,6 +972,8 @@ void hir_report_imm_borrow_at(MsCheckProgram *prog, const HirFunc *fn, HirLocal 
                 sh ? "cannot mutate through shared borrow `%N`; call `%N.edit()` first to modify a copy-on-write borrow"
                    : "cannot mutate or bind `var` to immutable borrow `%N`; declare `%N` as `var` or pass `var`",
                 nm, nm);
+  } else if (fn->is_method && imm == 0) {
+    hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "cannot mutate immutable `self`; write `fn var` in the method declaration");
   } else if (fallback_anon) {
     hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "cannot bind `var` to an immutable borrow; declare the owner as `var`");
   }

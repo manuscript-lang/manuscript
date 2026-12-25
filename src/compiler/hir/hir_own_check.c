@@ -125,6 +125,7 @@ static bool merge_alias_place(OwnState *st, const HirFunc *fn, HirLocal dr, HirP
   HirPlaceId eff = ALIAS_PLACE_ANY;
   if (src_p < fn->places.len) {
     const HirPlace sp = fn->places.ptr[src_p];
+    if (st->alias_src[dr] == HIR_NO_LOCAL) st->alias_src[dr] = sp.root;
     if (st->alias_place[sp.root] != HIR_NO_PLACE) eff = st->alias_place[sp.root];
     else if (sp.proj_len > 0 && (is_field_proj(fn->projs.ptr[sp.proj_at].kind) || fn->projs.ptr[sp.proj_at].kind == HP_INDEX)) eff = src_p;
   }
@@ -145,6 +146,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
       .orig_locals = MS_ARENA_NEW_ARRAY(&scratch, uint64_t *, (size_t)nl + 1),
       .orig_local = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
       .orig_imm_loc = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
+      .alias_src = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
       .alias_place = MS_ARENA_NEW_ARRAY(&scratch, HirPlaceId, (size_t)nl + 1),
       .scope_depth = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nl + 1),
       .orig_scope = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nl + 1),
@@ -152,8 +154,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
   };
   uint8_t *ret_null_or_err = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, (size_t)nl + 1);
   for (uint32_t i = 0; i <= nl; i++) {
-    st.orig_local[i] = HIR_NO_LOCAL;
-    st.orig_imm_loc[i] = HIR_NO_LOCAL;
+    st.orig_local[i] = st.orig_imm_loc[i] = st.alias_src[i] = HIR_NO_LOCAL;
     st.alias_place[i] = HIR_NO_PLACE;
     if (i < nl) st.scope_depth[i] = i < fn->nparams ? 0u : fn->locals.ptr[i].pos.offset;
   }
@@ -289,7 +290,8 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           for (uint32_t k = 0, nops = ops == mops ? 2u : s.rvalue.nargs; k < nops; k++) {
             if (ops[k].place >= np) continue;
             const HirLocal sr = fn->places.ptr[ops[k].place].root;
-            if (os_has(&st, sr, OS_CARRIES) && is_look_or_ref(prog, dty)) changed |= merge_origin(prog, &st, fn, dr, sr, false, NULL);
+            if (is_look_or_ref(prog, dty) && (os_has(&st, sr, OS_CARRIES) || ops[k].mode == HIR_BORROW))
+              changed |= merge_origin(prog, &st, fn, dr, sr, ops[k].mode == HIR_BORROW && !is_pure_carrier(prog, &st, fn, sr), NULL);
           }
         } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
           const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
@@ -799,14 +801,12 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           }
         }
         if (call != NULL && pk < call->arg_count && (call->args[pk].flags & MS_PARAM_VAR) != 0) {
-          const bool var_look = (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0 && is_look_or_ref(prog, ap.ty) &&
-                                !ms_ty_is(&prog->types, ap.ty, MS_BUILTIN_Ref);
-          if (!var_look && os_has(&st, ar, OS_BORROWED) && os_has(&st, ar, OS_ORIG_IMM)) {
-            report_imm_borrow(prog, fn, &st, ar, t.pos, false);
-          } else if (!var_look && !os_has(&st, ar, OS_BORROWED) && (fn->locals.ptr[ar].flags & (HIR_LF_VAR | HIR_LF_TEMP | HIR_LF_MOVE)) == 0 &&
-                     local_display_name(fn, ar) != MS_NAME_EMPTY && !is_copy_ty(prog, ap.ty)) {
+          bool skip = (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0 && is_look_or_ref(prog, ap.ty) && !ms_ty_is(&prog->types, ap.ty, MS_BUILTIN_Ref);
+          if (!skip && ar == 0 && fn->is_method && t.value.place < np && fn->places.ptr[t.value.place].root < fn->nparams)
+            for (size_t a = 0; a < ms_ty_arg_count(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[0].ty)); a++) if (ms_ty_args(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[0].ty))[a] == ms_ty_unref(&prog->types, ap.ty)) skip = true;
+          if (!skip && os_has(&st, ar, OS_BORROWED) && os_has(&st, ar, OS_ORIG_IMM)) report_imm_borrow(prog, fn, &st, ar, t.pos, false);
+          else if (!skip && !os_has(&st, ar, OS_BORROWED) && (fn->locals.ptr[ar].flags & (HIR_LF_VAR | HIR_LF_TEMP | HIR_LF_MOVE)) == 0 && local_display_name(fn, ar) != MS_NAME_EMPTY && !is_copy_ty(prog, ap.ty))
             own_reportf(prog, fn->module, t.pos, "cannot mutate immutable `%N`; declare `%N` as `var` or pass `var`", local_display_name(fn, ar), local_display_name(fn, ar));
-          }
         }
       }
       const HirLocal callee_r = t.value.place < np ? fn->places.ptr[t.value.place].root : HIR_NO_LOCAL, dst_r = t.dst < np ? fn->places.ptr[t.dst].root : HIR_NO_LOCAL;
