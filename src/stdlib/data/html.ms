@@ -124,31 +124,69 @@ fn doctype_node(p &Parser, id UInt) HtmlNode {
 	return HtmlNode.Doctype(p.nodes[id].data.clone(), public_id, system_id)
 }
 
-// Copies node `id`, and everything under it, into an `HtmlNode`.
-fn node(p &Parser, id UInt) HtmlNode {
+type BuildFrame {
+	id, next_child UInt
+	children List[HtmlNode]
+}
+
+fn leaf_node(p &Parser, id UInt) HtmlNode? {
 	kind := p.nodes[id].kind
-	if kind == K_ELEMENT {
-		return HtmlNode.Element(
-			tag_name(p, id), namespace_name(p, id), attributes(p, id), children(p, id)
-		)
-	}
 	if kind == K_TEXT { return HtmlNode.Text(p.nodes[id].data.clone()) }
 	if kind == K_COMMENT { return HtmlNode.Comment(p.nodes[id].data.clone()) }
 	if kind == K_DOCTYPE { return doctype_node(p, id) }
 
-	return HtmlNode.Document(children(p, id))
+	return null
 }
 
-fn children(p &Parser, id UInt) List[HtmlNode] {
-	var out List[HtmlNode] = []
-	var at UInt = p.nodes[id].first
+fn finish_frame(p &Parser, frame BuildFrame) HtmlNode {
+	if p.nodes[frame.id].kind == K_ELEMENT {
+		return HtmlNode.Element(
+			tag_name(p, frame.id), namespace_name(p, frame.id), attributes(p, frame.id),
+			frame.children
+		)
+	}
+	return HtmlNode.Document(frame.children)
+}
 
-	while at != NONE {
-		out.append(node(p, at))
-		at = p.nodes[at].next
+// Copies node `root`, and everything under it, into an `HtmlNode` iteratively.
+fn node(p &Parser, root UInt) HtmlNode {
+	leaf := leaf_node(p, root)
+	if leaf != null { return leaf }
+
+	var stack List[BuildFrame] = [
+		BuildFrame(id: root, next_child: p.nodes[root].first, children: [])
+	]
+
+	while not stack.is_empty() {
+		top_i := stack.length() - 1
+		child := stack[top_i].next_child
+
+		if child != NONE {
+			stack[top_i].next_child = p.nodes[child].next
+
+			child_leaf := leaf_node(p, child)
+
+			if child_leaf != null {
+				stack[top_i].children.append(child_leaf)
+			} else {
+				stack.append(BuildFrame(
+					id: child, next_child: p.nodes[child].first, children: []
+				))
+			}
+
+			continue
+		}
+
+		frame := stack.pop()
+		if frame == null { break }
+
+		built := finish_frame(p, frame)
+		if stack.is_empty() { return built }
+
+		stack[stack.length() - 1].children.append(built)
 	}
 
-	return out
+	return HtmlNode.Document([])
 }
 
 fn attributes(p &Parser, id UInt) List[HtmlAttribute] {

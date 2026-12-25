@@ -265,14 +265,24 @@ fn lex_string(raw &Bytes, start, line UInt) Lexed! {
 	return error(syntax_error(line: line, reason: "unterminated string"))
 }
 
+fn bad_number_prefix(raw &Bytes, digits, end UInt) Bool {
+	if digits >= end { return true }
+	return raw[digits] == b'0' and digits + 1 < end and raw[digits + 1] != b'.'
+}
+
 fn valid_number(raw &Bytes, start, end UInt) Bool {
+	digits := if start < end and raw[start] == b'-' { start + 1 } else { start }
+	if bad_number_prefix(raw, digits, end) { return false }
+
 	var dots UInt = 0
 
-	for i in start..end {
+	for i in digits..end {
 		if raw[i] != b'.' { continue }
 
 		dots += 1
-		if dots > 1 or i + 1 >= end or not is_digit(raw[i + 1]) { return false }
+		if dots > 1 or i == digits or i + 1 >= end or not is_digit(raw[i + 1]) {
+			return false
+		}
 	}
 
 	return true
