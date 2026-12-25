@@ -20,13 +20,13 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
   target_compile_options(llhttp_static PRIVATE -msse4.2)
 endif()
 
-# PCRE2: 8-bit static library with Unicode properties, no JIT/pcre2grep/tests.
+# PCRE2: 8-bit static library with Unicode properties and JIT, no pcre2grep/tests.
 set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
 set(PCRE2_BUILD_PCRE2_8 ON CACHE BOOL "" FORCE)
 set(PCRE2_BUILD_PCRE2GREP OFF CACHE BOOL "" FORCE)
 set(PCRE2_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(PCRE2_SHOW_REPORT OFF CACHE BOOL "" FORCE)
-set(PCRE2_SUPPORT_JIT OFF CACHE BOOL "" FORCE)
+set(PCRE2_SUPPORT_JIT ON CACHE BOOL "" FORCE)
 set(PCRE2_SUPPORT_UNICODE ON CACHE BOOL "" FORCE)
 add_subdirectory(${MS_TP}/pcre2 EXCLUDE_FROM_ALL)
 target_compile_definitions(pcre2-8-static PUBLIC PCRE2_CODE_UNIT_WIDTH=8)
