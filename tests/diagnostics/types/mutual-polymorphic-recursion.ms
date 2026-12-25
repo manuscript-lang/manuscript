@@ -19,4 +19,6 @@ fn h[T](x Int) Int {
 fn main() Int {
 	return f[Int](1)
 }
-// expect-error: MS3040
+// expect-error: MS3040 16:12 recursive generic applications must preserve their parameters; a type may refer to itself only with the same type arguments (e.g. List[Node[T]] inside Node[T])
+// expect-error: MS3040 8:12 recursive generic applications must preserve their parameters; a type may refer to itself only with the same type arguments (e.g. List[Node[T]] inside Node[T])
+// expect-error: MS3040 12:12 recursive generic applications must preserve their parameters; a type may refer to itself only with the same type arguments (e.g. List[Node[T]] inside Node[T])
