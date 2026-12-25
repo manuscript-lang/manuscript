@@ -355,6 +355,29 @@ static void test_elides_clone_from_immutable_local(void) {
   mir_module_free(&m);
 }
 
+static void test_inlines_void_call_with_mir_none_res(void) {
+  MirModule m;
+  mir_module_init(&m);
+  m.inline_leaves = true;
+  MirBuilder lb;
+  mir_b_init(&lb, &m, mir_name(&m, ms_span_of_text("noop")), NULL, 0, MIR_VOID);
+  mir_b_ret(&lb, MIR_NONE);
+  uint32_t leaf = MIR_NONE;
+  CHECK(mir_b_finish(&lb, &leaf));
+
+  MirBuilder cb;
+  mir_b_init(&cb, &m, mir_name(&m, ms_span_of_text("caller_none")), NULL, 0, MIR_VOID);
+  (void)mir_b_emit(&cb, MOP_Call, NULL, 0, mir_imm_func(leaf), MIR_NONE);
+  mir_b_ret(&cb, MIR_NONE);
+  uint32_t caller = MIR_NONE;
+  CHECK(mir_b_finish(&cb, &caller));
+
+  CHECK(opt_leafinline(&m));
+  CHECK(verifies(&m));
+  CHECK(calls_in(&m, caller) == 0);
+  mir_module_free(&m);
+}
+
 int main(void) {
   test_copies_a_leaf_with_its_scope();
   test_leaves_other_bodies_as_calls();
@@ -363,5 +386,6 @@ int main(void) {
   test_specializes_closure_call();
   test_folds_safe_checked_div_rem();
   test_elides_clone_from_immutable_local();
+  test_inlines_void_call_with_mir_none_res();
   return failures == 0 ? 0 : 1;
 }

@@ -330,6 +330,7 @@ bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
       hl_close_array_elem(hl, hl_strided_ptr(hl->b, arr, ok, elem_stride), val, aelem, elem_closer);
     } else {
       mir_b_array_set(hl->b, arr, ok, val, aelem);
+      if (mir_needs_drop(hl->cx->module, aelem)) hl_emit_unwind_check(hl);
     }
     return true;
   }
@@ -347,8 +348,10 @@ bool hl_emit_array_call(HirLowerCtx *hl, const HirTerm *t, MirTy dst_ty) {
   if (elem_closer != MIR_NONE) {
     hl_close_array_elem(hl, ep, val, aelem, elem_closer);
   } else if (mir_needs_drop(hl->cx->module, aelem)) {
-    mir_b_drop(hl->b, mir_b_load(hl->b, ep, aelem));
+    const MirValue old = mir_b_take(hl->b, ep, aelem);
     mir_b_put(hl->b, ep, val);
+    mir_b_drop(hl->b, old);
+    hl_emit_unwind_check(hl);
   } else if (is_c_view || mir_is_c_struct(hl->cx->module, aelem)) {
     hl_c_store_val(hl, ep, val, aelem);
   } else {

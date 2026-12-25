@@ -989,12 +989,12 @@ MirValue mir_b_array_get(MirBuilder *b, MirValue arr, MirValue idx, MirTy elem) 
 void mir_b_array_set(MirBuilder *b, MirValue arr, MirValue idx, MirValue val, MirTy elem) {
   const MirValue at = array_elem_ptr(b, arr, idx, elem);
   const bool owns = mir_needs_drop(b->module, elem);
-  if (owns) mir_b_drop(b, mir_b_take(b, at, elem));
+  const MirValue old = owns ? mir_b_take(b, at, elem) : MIR_NONE;
   mir_b_store_or_put(b, at, val, owns);
+  if (owns) mir_b_drop(b, old);
 }
 
 void mir_b_free(MirBuilder *b, MirValue ptr) {
   const MirTy p = MIR_PTR;
   (void)mir_b_call_rt(b, mir_extern_get(b->module, ms_span_of_text("msrt_free"), &p, 1, MIR_VOID, true, MR_NONE), &ptr, 1);
 }
-
