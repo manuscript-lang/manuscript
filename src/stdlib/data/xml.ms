@@ -100,13 +100,6 @@ fn XmlNode.text() String {
 	return out
 }
 
-fn is_element_named(node &XmlNode, name &String) Bool {
-	return match node {
-		XmlElement(tag, _, _) => tag == name
-		_ => false
-	}
-}
-
 // Returns the first direct child element named `name` as a view, or null.
 fn hold XmlNode.find(name &String) &XmlNode? {
 	match self {
@@ -139,6 +132,13 @@ fn XmlNode.find_all(name &String) List[XmlNode] {
 	}
 
 	return out
+}
+
+fn is_element_named(node &XmlNode, name &String) Bool {
+	return match node {
+		XmlElement(tag, _, _) => tag == name
+		_ => false
+	}
 }
 
 fn collect_text(node &XmlNode, var out &String) Void {
