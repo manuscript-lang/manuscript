@@ -342,6 +342,7 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
         } else if (status != 0) {
           lean_ok = false;
           MsBytes log = {0};
+          const size_t before_lean = findings.len;
           if (ms_file_read(ms_strbuild_span(&log_path), &log)) {
             const MsSpan text = ms_span_of(log.ptr, log.len);
             size_t at = 0;
@@ -373,7 +374,7 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
             }
             ms_bytes_free(&log);
           }
-          if (findings.len == 0) {
+          if (findings.len == before_lean) {
             run_finding_list_push(&findings, (MsVerifyFinding){
                                                  .code = "MSV008",
                                                  .message = ms_span_of_text("Lean 4 verification failed"),

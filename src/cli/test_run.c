@@ -165,15 +165,6 @@ static size_t file_numbers(MsArena *arena, const MsSpanList *names, size_t **num
   return count;
 }
 
-static bool has_result(const TestEntryList *results, size_t index) {
-  for (size_t i = 0; i < results->len; i++) {
-    if (results->ptr[i].index == index) {
-      return true;
-    }
-  }
-  return false;
-}
-
 typedef struct Ended {
   bool *ended;     /* by file */
   MsSpan *why;     /* by file: the failure of the test the file ended on */
@@ -223,15 +214,20 @@ static size_t settle(const TestJob *job, const Together *run, size_t *remaining,
   Ended e = {.ended = MS_ARENA_NEW_ARRAY(job->arena, bool, run->records.files + 1),
              .why = MS_ARENA_NEW_ARRAY(job->arena, MsSpan, run->records.files + 1),
              .later = MS_ARENA_NEW_ARRAY(job->arena, MsSpan, run->records.files + 1)};
+  bool *seen = MS_ARENA_NEW_ARRAY(job->arena, bool, job->names->len + 1);
+  for (size_t i = 0; i < run->records.results.len; i++) {
+    const size_t idx = run->records.results.ptr[i].index;
+    if (idx < job->names->len) seen[idx] = true;
+  }
   for (size_t i = 0; i < left; i++) {
-    if (!has_result(&run->records.results, remaining[i])) {
+    if (!seen[remaining[i]]) {
       mark_ended(job, run, remaining[i], files[remaining[i]], &e);
     }
   }
   size_t next = 0;
   for (size_t i = 0; i < left; i++) {
     const size_t index = remaining[i];
-    if (has_result(&run->records.results, index)) {
+    if (seen[index]) {
       continue;
     }
     if (e.ended[files[index]]) {
