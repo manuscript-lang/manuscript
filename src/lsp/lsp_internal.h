@@ -81,6 +81,7 @@ typedef struct LspEditorToken {
 } LspEditorToken;
 MS_LIST_DEFINE(LspTokenList, lsp_token_list, LspEditorToken)
 void lsp_scan_tokens(MsSpan source, LspTokenList *tokens);
+LspRange lsp_diagnostic_range_in(const LspLines *lines, const LspTokenList *tokens, size_t offset);
 /* Whether the string token ends with its closing quotes (an unfinished one runs to the end of the text). */
 bool lsp_literal_closed(MsSpan source, const LspEditorToken *token);
 

@@ -188,19 +188,31 @@ static size_t diagnostic_end(MsSpan source, const LspEditorToken *token, size_t 
   return name == 0 ? token->end : offset + name;
 }
 
-LspRange lsp_diagnostic_range(MsSpan source, size_t offset) {
-  const LspPosition start = lsp_position(source, offset);
+LspRange lsp_diagnostic_range_in(const LspLines *lines, const LspTokenList *tokens, size_t offset) {
+  const LspPosition start = lsp_lines_position(lines, offset);
   LspRange range = {start, start};
-  LspTokenList tokens = {0};
-  lsp_scan_tokens(source, &tokens);
-  for (size_t i = 0; i < tokens.len; i++) {
-    const LspEditorToken *token = &tokens.ptr[i];
-    if (offset >= token->start && offset < token->end) {
-      range.end = lsp_position(source, diagnostic_end(source, token, offset));
+  size_t lo = 0, hi = tokens->len;
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    const LspEditorToken *token = &tokens->ptr[mid];
+    if (offset < token->start) hi = mid;
+    else if (offset >= token->end) lo = mid + 1;
+    else {
+      range.end = lsp_lines_position(lines, diagnostic_end(lines->source, token, offset));
       break;
     }
   }
+  return range;
+}
+
+LspRange lsp_diagnostic_range(MsSpan source, size_t offset) {
+  LspLines lines;
+  lsp_lines_init(&lines, source);
+  LspTokenList tokens = {0};
+  lsp_scan_tokens(source, &tokens);
+  const LspRange range = lsp_diagnostic_range_in(&lines, &tokens, offset);
   lsp_token_list_free(&tokens);
+  lsp_lines_free(&lines);
   return range;
 }
 

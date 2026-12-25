@@ -359,9 +359,12 @@ static void terse_trailing_return(const TerseScan *scan, const MsFunc *func) {
   if (!redundant) return;
   const MsSpan source = scan->module->source;
   size_t from = last->pos.offset, to = value == NULL ? from + 6 : value->end.offset;
+  if (value != NULL && !ms_lint_balance_parens(source, &from, &to)) return;
   while (from > 0 && (source.ptr[from - 1] == ' ' || source.ptr[from - 1] == '\t')) from--;
+  while (to < source.len && (source.ptr[to] == ' ' || source.ptr[to] == '\t')) to++;
   if (to + 1 < source.len && source.ptr[to] == '\r' && source.ptr[to + 1] == '\n') to += 2;
   else if (to < source.len && source.ptr[to] == '\n') to += 1;
+  else if (to < source.len) return;
   MsSpan line = {0};
   if (!span_of(scan, from, to, &line) || contains_text(line, "//") || from == 0 || source.ptr[from - 1] != '\n') return;
   report_fix(scan, "MSL128", "Drop the final return: the end of the function already returns it", last->pos, from, to,

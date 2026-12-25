@@ -746,8 +746,15 @@ static void skip_one(Scanner *s, Continuations *c) {
       if (advance(s) == '\\' && !raw && s->offset < s->n) advance(s);
     }
   } else if (s->src[s->offset] == '"') {
+    const uint32_t start_line = s->line;
     const bool fmt = s->offset > 0 && s->src[s->offset - 1] == 'f' && !(s->offset > 1 && ms_ascii_is_ident(s->src[s->offset - 2]));
-    (void)scan_string(s, fmt);
+    if (!scan_string(s, fmt) && s->line == start_line) {
+      while (s->offset < s->n && s->src[s->offset] != '\n') {
+        const uint8_t b = advance(s);
+        if (b == '"') break;
+        if (b == '\\' && s->offset < s->n && s->src[s->offset] != '\n') advance(s);
+      }
+    }
   } else {
     const uint8_t b = advance(s);
     if (b == '(' || b == '[' || b == '{') c->depth++;

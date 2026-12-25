@@ -216,13 +216,18 @@ static void report_dropped_promise(Scan *scan, const MsExpr *expr, const MsStmt 
       ms_span_of_text("This promise is dropped as soon as it is made, which cancels it; bind it and call wait() on it, "
                       "or pass it to wait_all"));
   if (!allow_fix || expr->kind != MS_E_CALL) return;
+  const MsSpan source = scan->module->source;
   if (statement != NULL) {
-    const MsSpan source = scan->module->source;
-    if (statement->pos.offset > expr->end.offset || expr->end.offset > source.len) return;
-    const MsSpan text = ms_span_of(source.ptr + statement->pos.offset, expr->end.offset - statement->pos.offset);
-    set_fix(found, statement->pos, expr->end, ms_message_format(scan->arena, "void %S | .wait()", text));
+    size_t from = statement->pos.offset, to = expr->end.offset;
+    if (from > to || to > source.len || !ms_lint_balance_parens(source, &from, &to)) return;
+    const MsSpan text = ms_span_of(source.ptr + from, to - from);
+    set_fix(found, (MsPos){.offset = (uint32_t)from}, (MsPos){.offset = (uint32_t)to},
+            ms_message_format(scan->arena, "void %S.wait()", text));
   } else {
-    set_fix(found, expr->end, expr->end, ms_span_of_text(" | .wait()"));
+    size_t from = expr->pos.offset, to = expr->end.offset;
+    if (from > to || to > source.len || !ms_lint_balance_parens(source, &from, &to)) return;
+    const MsPos at = {.offset = (uint32_t)to};
+    set_fix(found, at, at, ms_span_of_text(".wait()"));
   }
 }
 

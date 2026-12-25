@@ -376,8 +376,9 @@ void lsp_analysis_release(LspAnalysis *analysis) {
   free(analysis->overlay);
 }
 
-static void append_diagnostic(MsStrBuild *out, bool *first, MsSpan source, const Finding *finding) {
-  const LspRange range = lsp_diagnostic_range(source, finding->diag.pos.offset);
+static void append_diagnostic(MsStrBuild *out, bool *first, const LspLines *lines, const LspTokenList *tokens,
+                              const Finding *finding) {
+  const LspRange range = lsp_diagnostic_range_in(lines, tokens, finding->diag.pos.offset);
   if (!*first) ms_strbuild_append_byte(out, ',');
   *first = false;
   ms_strbuild_printf(out, "{\"range\":{\"start\":{\"line\":%zu,\"character\":%zu},\"end\":{\"line\":%zu,\"character\":%zu}},",
@@ -441,6 +442,10 @@ static MsString diagnostics_of(LspDoc *doc, const LspDocList *docs) {
   MsStrBuild out = ms_strbuild_new();
   bool first = true;
   const MsSpan source = ms_string_span(&doc->text);
+  LspLines lines;
+  lsp_lines_init(&lines, source);
+  LspTokenList tokens = {0};
+  lsp_scan_tokens(source, &tokens);
   for (size_t i = 0; i < analysis.checked.findings.len; i++) {
     const Finding *finding = &analysis.checked.findings.ptr[i];
     const MsSpan file = lsp_absolute_file(analysis.arena, analysis.checked.graph.source_root, finding->file);
@@ -455,7 +460,7 @@ static MsString diagnostics_of(LspDoc *doc, const LspDocList *docs) {
     }
     if (repeated) continue;
     if (!ms_cstr_equal(finding->phase, "parse") && in_recovered(&analysis, file, finding->diag.pos.offset)) continue;
-    append_diagnostic(&out, &first, source, finding);
+    append_diagnostic(&out, &first, &lines, &tokens, finding);
   }
   FindingList entry_findings = {0};
   if (analysis.resolved && analysis.checked.findings.len == 0) {
@@ -464,7 +469,7 @@ static MsString diagnostics_of(LspDoc *doc, const LspDocList *docs) {
     ms_require_main(analysis.arena, &analysis.checked.program, ms_entry_module(&analysis.checked.program, &analysis.checked.graph),
                     !is_project_entry(&analysis, doc), &entry_findings);
   }
-  for (size_t i = 0; i < entry_findings.len; i++) append_diagnostic(&out, &first, source, &entry_findings.ptr[i]);
+  for (size_t i = 0; i < entry_findings.len; i++) append_diagnostic(&out, &first, &lines, &tokens, &entry_findings.ptr[i]);
   finding_list_free(&entry_findings);
   /* The advisories: the lint rules over the checked program, or the lexical ones alone when it did not load. */
   MsLintFindingList lint = {0};
@@ -478,7 +483,7 @@ static MsString diagnostics_of(LspDoc *doc, const LspDocList *docs) {
     const MsSpan file = lsp_absolute_file(analysis.arena, analysis.checked.graph.source_root, item->file);
     if (!ms_span_equal(file, ms_string_span(&doc->path))) continue;
     if (in_recovered(&analysis, file, item->pos.offset)) continue;
-    const LspRange range = lsp_diagnostic_range(source, item->pos.offset);
+    const LspRange range = lsp_diagnostic_range_in(&lines, &tokens, item->pos.offset);
     if (!first) ms_strbuild_append_byte(&out, ',');
     first = false;
     ms_strbuild_printf(&out,
@@ -492,6 +497,8 @@ static MsString diagnostics_of(LspDoc *doc, const LspDocList *docs) {
     ms_strbuild_append_byte(&out, '}');
   }
   ms_lint_finding_list_free(&lint);
+  lsp_token_list_free(&tokens);
+  lsp_lines_free(&lines);
   lsp_analysis_release(&analysis);
   return ms_strbuild_finish(&out);
 }

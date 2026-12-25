@@ -100,7 +100,22 @@ static bool constant_start(MsSpan source) {
   size_t name = identifier_length(source);
   if (name == 0 || ms_ascii_is_digit(source.ptr[0]))
     return false;
-  return ms_span_starts_with_text(trim_start(slice(source, name, source.len)), ":=");
+  MsSpan rest = trim_start(slice(source, name, source.len));
+  if (ms_span_starts_with_text(rest, ":="))
+    return true;
+  if (rest.len == 0 || (!ms_ascii_is_ident_start(rest.ptr[0]) && rest.ptr[0] != '&' && rest.ptr[0] != '['))
+    return false;
+  /* Typed top-level constant: `NAME Type := value` on the same line. */
+  size_t depth = 0;
+  for (size_t i = 0; i + 1 < rest.len; i++) {
+    const uint8_t c = rest.ptr[i];
+    if (c == '\n' || c == '\r' || c == '"' || c == '{' || c == ';') return false;
+    if (c == '/' && (rest.ptr[i + 1] == '/' || rest.ptr[i + 1] == '*')) return false;
+    if (c == '(' || c == '[') depth++;
+    else if (c == ')' || c == ']') { if (depth == 0) return false; depth--; }
+    else if (depth == 0 && c == ':' && rest.ptr[i + 1] == '=') return true;
+  }
+  return false;
 }
 
 static bool function_start(MsSpan source) {
@@ -108,10 +123,14 @@ static bool function_start(MsSpan source) {
   if (!after_keyword(source, "fn", &rest))
     return false;
   rest = trim_start(rest);
+  MsSpan next = {0};
+  if (after_keyword(rest, "var", &next) || after_keyword(rest, "move", &next) || after_keyword(rest, "hold", &next)) {
+    rest = trim_start(next);
+  }
   if (rest.len == 0 || !ms_ascii_is_ident_start(rest.ptr[0]))
     return false;
   MsSpan after = trim_start(slice(rest, identifier_length(rest), rest.len));
-  return after.len != 0 && (after.ptr[0] == '(' || after.ptr[0] == '[');
+  return after.len != 0 && (after.ptr[0] == '(' || after.ptr[0] == '[' || after.ptr[0] == '.');
 }
 
 static bool opaque_start(MsSpan source) {
