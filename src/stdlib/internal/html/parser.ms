@@ -121,7 +121,7 @@ fn run(var p &Parser) Void {
 		eof := p.tok_ty == T_ERROR
 		parse_current_token(p)
 
-		if p.oe.length() > p.max_open {
+		if p.oe.length() > p.max_open or p.nodes.length() > p.max_alloc {
 			p.exceeded = true
 			break
 		}
@@ -163,8 +163,9 @@ fn within_limits(p &Parser, max_depth, max_nodes UInt) Bool {
 // levels; exceeding either is an `EOVERFLOW` error.
 export fn html_build_tree(src Bytes, max_depth, max_nodes UInt) Parser! {
 	max_open := if max_depth < 9000000000000000000 { max_depth + 64 } else { max_depth }
+	max_alloc := if max_nodes < 4500000000000000000 { max_nodes * 2 + 64 } else { max_nodes }
 	size := src.length()
-	var p = Parser(src: src, size: size, max_open: max_open)
+	var p = Parser(src: src, size: size, max_open: max_open, max_alloc: max_alloc)
 	run(p)
 	if p.exceeded { return error(html_limit_error()) }
 	if not within_limits(p, max_depth, max_nodes) { return error(html_limit_error()) }
@@ -201,7 +202,7 @@ export type Node {
 // generated tables), or its `data` text when the tag is not a known atom.
 export type Parser {
 	src Bytes
-	size, max_open UInt
+	size, max_open, max_alloc UInt
 	exceeded Bool = false
 	// Tokenizer state.
 	eof Bool = false

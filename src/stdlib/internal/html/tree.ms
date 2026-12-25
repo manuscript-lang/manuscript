@@ -187,7 +187,7 @@ export fn foster_parent(var p &Parser, n UInt) Void {
 	if table != NONE { before = p.nodes[table].prev }
 
 	if before != NONE and p.nodes[before].kind == K_TEXT and p.nodes[n].kind == K_TEXT {
-		p.nodes[before].data = p.nodes[before].data.concat(p.nodes[n].data)
+		p.nodes[before].data += p.nodes[n].data
 		p.nodes[n].data = ""
 		return
 	}
@@ -208,7 +208,7 @@ export fn add_text(var p &Parser, text &String) Void {
 	l := p.nodes[t].last
 
 	if l != NONE and p.nodes[l].kind == K_TEXT {
-		p.nodes[l].data = p.nodes[l].data.concat(text)
+		p.nodes[l].data += text
 		return
 	}
 
