@@ -104,21 +104,26 @@ MS_NODISCARD bool parse_result_type(Parser *p, MsTypeRef **out) {
 }
 
 MS_NODISCARD static bool type_suffix(Parser *p, MsTypeRef *t, size_t lo, MsTypeRef **out) {
+  size_t depth_added = 0;
   for (;;) {
     const char *name;
     if (parse_take(p, MS_T_Question)) name = "Nullable";
     else if (parse_take(p, MS_T_Bang)) {
       MsToken bang = parse_previous(p), nx = parse_peek(p);
       if (nx.kind == MS_T_Name && nx.lo == bang.hi) {
-        MsTypeRef *error; if (!named_type(p, &error)) return false;
+        MsTypeRef *error; if (!named_type(p, &error)) { p->depth -= depth_added; return false; }
         if (p->speculative == 0) {
-          if (error->args.len != 0 || !ms_span_is_text(ms_names_span(p->names, error->name), "Error"))
+          if (error->args.len != 0 || !ms_span_is_text(ms_names_span(p->names, error->name), "Error")) {
+            p->depth -= depth_added;
             return parse_fail(p, nx, parse_fmt(p, "a result's failure is always Error; write %S and return error(Error(\"...\"))", ms_span_of(p->source.ptr + lo, bang.hi - lo)));
+          }
           offset_list_push(p->redundant_error, (MsOffsetRange){(uint32_t)nx.lo, (uint32_t)nx.hi});
         }
       }
       name = "Result";
-    } else { *out = t; return true; }
+    } else { p->depth -= depth_added; *out = t; return true; }
+    if (!parse_enter(p)) { p->depth -= depth_added; return false; }
+    depth_added++;
     MsTypeRefs args = {MS_ARENA_NEW_ARRAY(p->arena, MsTypeRef *, 1), 1}; args.ptr[0] = t;
     t = parse_mk_named_type(p, t->pos, parse_intern(p, name), args);
   }

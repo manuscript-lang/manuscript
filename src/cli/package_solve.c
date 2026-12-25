@@ -13,10 +13,15 @@ MsSpan ms_lock_text(MsArena *arena, const MsLockEntry *entries, size_t count) {
   ms_strbuild_append_text(&text, "# Written by `ms install`. Commit it: it pins each package to a commit and a "
                                  "content hash.\n");
   for (size_t i = 0; i < count; i++) {
-    ms_strbuild_printf(&text, "\"%.*s\" = \"%.*s %.*s sha256:%.*s\"\n", (int)entries[i].id.len,
-                       (const char *)entries[i].id.ptr, (int)entries[i].spec.len, (const char *)entries[i].spec.ptr,
-                       (int)entries[i].revision.len, (const char *)entries[i].revision.ptr,
-                       (int)entries[i].sha256.len, (const char *)entries[i].sha256.ptr);
+    MsStrBuild val = ms_strbuild_new();
+    ms_strbuild_printf(&val, "%.*s %.*s sha256:%.*s", (int)entries[i].spec.len, (const char *)entries[i].spec.ptr,
+                       (int)entries[i].revision.len, (const char *)entries[i].revision.ptr, (int)entries[i].sha256.len,
+                       (const char *)entries[i].sha256.ptr);
+    ms_strbuild_append(&text, ms_project_quote(arena, entries[i].id));
+    ms_strbuild_append_text(&text, " = ");
+    ms_strbuild_append(&text, ms_project_quote(arena, ms_strbuild_span(&val)));
+    ms_strbuild_append_byte(&text, '\n');
+    ms_strbuild_free(&val);
   }
   return ms_message_take_builder(arena, &text);
 }
@@ -297,13 +302,13 @@ static bool pick_repo(Solver *s, MsSpan repo, const Ask *const *list, size_t nli
     choice_list_push(next, pinned);
     return true;
   }
-  MsBucket seen[64];
+  MsBucket *seen = MS_ARENA_NEW_ARRAY(s->arena, MsBucket, nwants);
   size_t count = 0;
   for (size_t i = 0; i < nwants; i++) {
     const MsBucket b = ms_version_bucket(&wants[i]->dep->requirement.ver);
     size_t j = 0;
     while (j < count && ms_bucket_compare(seen[j], b) != 0) j++;
-    if (j == count && count < 64) seen[count++] = b;
+    if (j == count) seen[count++] = b;
   }
   for (size_t i = 1; i < count; i++) {
     for (size_t j = i; j > 0 && ms_bucket_compare(seen[j], seen[j - 1]) < 0; j--) {
