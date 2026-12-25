@@ -876,6 +876,7 @@ MirValue hl_emit_default_arg(HirLowerCtx *hl, const HirTerm *t, const MsCall *ca
   if (di.expr == NULL) return hl_emit_default_val(hl, expr_mod, NULL, dst_ty);
   HirProgram *hir = ms_hir_attach(cx->program);
   const uint32_t hid = ms_hir_build_default_func(hir, cx->program, expr_mod, di.prev, di.rec_def, di.self_ty, di.expr);
+  if (hid == HIR_NO_FUNC || hid >= hir->funcs.len) return MIR_NONE;
   const HirFunc *hfn = &hir->funcs.ptr[hid];
   const LowerSubst dsubst = {di.vars, di.args, di.nvars};
   const MirTy drecv = di.self_ty != MS_TY_NONE ? lower_type(cx, &dsubst, di.self_ty) : MIR_VOID;
