@@ -331,16 +331,16 @@ fn move WritePermit.drop() Void {
 // is dropped: `permit` is a local that drops at the end of the call.
 export fn fs_start_write(path &String, data &Writable, mode Int) Promise[Void] {
 	payload := data.view_bytes().clone()
-	held := msstd_fs_pool(true, payload.length().to_int() or 0)
 	owned := path.clone()
+	permit := WritePermit(held: msstd_fs_pool(true, payload.length().to_int() or 0))
 	return promise(
-		() => write_held(owned, payload, mode, held),
+		() => write_held(owned, payload, mode, permit),
 		options: PromiseOptions(placement: Placement.Here)
 	)
 }
 
-fn write_held(path &String, data &Bytes, mode Int, held Bool) Void! {
-	permit := WritePermit(held: held)
+fn write_held(path &String, data &Bytes, mode Int, permit &WritePermit) Void! {
+	void permit
 	return msstd_fs_write_file(path, data, mode)
 }
 

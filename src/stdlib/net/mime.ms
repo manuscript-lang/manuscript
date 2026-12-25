@@ -679,23 +679,29 @@ fn var MultipartParts.hold_tail(rem &Bytes) Void! {
 fn var MultipartParts.finish_pending(rem &Bytes, end UInt, var out &List[Part]) Void! {
 	self.pending.append_bytes(rem.view(0, end))
 
-	drained := self.pending.drain()
-	has_head := not self.head_bytes.is_empty()
-	part := if has_head {
-		make_part_with_body(self.head_bytes, drained.clone())
-	} else {
-		make_part(drained)
+	if not self.head_bytes.is_empty() {
+		part := make_part_with_body(self.head_bytes, self.pending.drain())
+
+		if part.is_error() {
+			self.buffer = rem.clone()
+			return error(part.into_err())
+		}
+
+		self.head_bytes = "".to_bytes()
+		self.pending_size = 0
+		out.append(part.get())
+		return ok()
 	}
 
+	drained := self.pending.drain()
+	part := make_part(drained)
+
 	if part.is_error() {
-		if not has_head {
-			self.pending.append_bytes(drained.view(0, self.pending_size))
-		}
+		self.pending.append_bytes(drained.view(0, self.pending_size))
 		self.buffer = rem.clone()
 		return error(part.into_err())
 	}
 
-	if has_head { self.head_bytes = "".to_bytes() }
 	self.pending_size = 0
 	out.append(part.get())
 }
