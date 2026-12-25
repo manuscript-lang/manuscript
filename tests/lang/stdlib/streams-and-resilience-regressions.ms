@@ -7,7 +7,7 @@ import (
 	lines from "@std/io/steps.ms",
 	from_bytes from "@std/io/streams.ms",
 	expect_equal, expect_false, expect_true from "@std/test/test.ms",
-	milliseconds, nanoseconds, sleep from "@std/time.ms",
+	hours, milliseconds, monotonic, nanoseconds from "@std/time.ms",
 )
 
 test "ReadStream.next(timeout: 0) preserves non-timeout errors" {
@@ -37,8 +37,21 @@ test "DecompressingSource latches EOF decompression errors across repeated next 
 
 test "RateLimiter does not bank fractional refill credit while full" {
 	var limiter = rate_limiter(10, burst: 1)?
-	sleep(milliseconds(60)).wait()?
+	expect_equal(limiter.interval, milliseconds(100))?
+
+	// Scale the interval so time spent running the test cannot supply a token.
+	// Simulate 60% of an interval while full, then 50% after taking the token.
+	limiter.interval = hours(10)
+	limiter.stamp = limiter.stamp.shift(hours(-6))
+
+	before := monotonic()
 	expect_true(limiter.try_acquire())?
-	sleep(milliseconds(50)).wait()?
+	expect_true(limiter.stamp.compare(before) >= 0)?
+	expect_true(limiter.stamp.compare(monotonic()) <= 0)?
+	limiter.stamp = limiter.stamp.shift(hours(-5))
 	expect_false(limiter.try_acquire())?
+
+	// The failed attempt must retain the half interval earned while empty.
+	limiter.stamp = limiter.stamp.shift(hours(-5))
+	expect_true(limiter.try_acquire())?
 }
