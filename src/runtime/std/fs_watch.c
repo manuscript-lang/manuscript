@@ -22,13 +22,135 @@ typedef struct MsFsWatcher {
   uv_mutex_t lock;
   WatchEvent *queue;
   size_t head, count, capacity;
+  size_t *ev_buckets, ev_cap, ev_used;
   MsString terminal_text, root;
   WatchRow *rows;
+  WatchRow **row_buckets;
+  size_t row_cap, row_len;
   size_t active_rows;
   MsServiceOp *stop_op;
   uint8_t terminal;
   bool recursive, closed, ended, lock_ready, ignore_overflow, rescan_overflow, started, ready;
 } MsFsWatcher;
+static uint64_t watch_span_hash(MsSpan s) {
+  uint64_t h = 14695981039346656037ULL;
+  for (size_t i = 0; i < s.len; i++) h = (h ^ (uint64_t)s.ptr[i]) * 1099511628211ULL;
+  return h;
+}
+static uint64_t ev_key_hash(MsSpan path, bool rename) {
+  return watch_span_hash(path) ^ (rename ? 0x9e3779b97f4a7c15ULL : 0ULL);
+}
+static void ev_hash_clear(MsFsWatcher *w) {
+  if (w->ev_buckets != NULL && w->ev_cap > 0) __builtin_memset(w->ev_buckets, 0, w->ev_cap * sizeof(size_t));
+  w->ev_used = 0;
+}
+static void ev_hash_rebuild(MsFsWatcher *w) {
+  size_t cap = 16;
+  while (cap < w->count * 2 + 8) cap *= 2;
+  ms_free(w->ev_buckets);
+  w->ev_buckets = ms_alloc_zeroed(cap * sizeof(size_t));
+  w->ev_cap = cap;
+  w->ev_used = 0;
+  const size_t mask = cap - 1;
+  for (size_t i = 0; i < w->count; i++) {
+    const size_t slot = (w->head + i) % w->capacity;
+    const WatchEvent *ev = &w->queue[slot];
+    if (ev->rescan) continue;
+    size_t idx = (size_t)ev_key_hash(ms_string_span(&ev->path), ev->rename) & mask;
+    while (w->ev_buckets[idx] != 0) idx = (idx + 1) & mask;
+    w->ev_buckets[idx] = slot + 1;
+    w->ev_used++;
+  }
+}
+static bool ev_hash_has(const MsFsWatcher *w, MsSpan path, bool rename) {
+  if (w->ev_cap == 0 || w->count == 0) return false;
+  const size_t mask = w->ev_cap - 1;
+  size_t idx = (size_t)ev_key_hash(path, rename) & mask;
+  for (;;) {
+    const size_t entry = w->ev_buckets[idx];
+    if (entry == 0) return false;
+    if (entry != SIZE_MAX) {
+      const WatchEvent *ev = &w->queue[entry - 1];
+      if (!ev->rescan && ev->rename == rename && ms_span_equal(ms_string_span(&ev->path), path)) return true;
+    }
+    idx = (idx + 1) & mask;
+  }
+}
+static void ev_hash_insert(MsFsWatcher *w, size_t slot) {
+  if (w->ev_cap == 0 || (w->ev_used + 1) * 4 > w->ev_cap * 3) {
+    ev_hash_rebuild(w);
+    return;
+  }
+  const WatchEvent *ev = &w->queue[slot];
+  const size_t mask = w->ev_cap - 1;
+  size_t idx = (size_t)ev_key_hash(ms_string_span(&ev->path), ev->rename) & mask;
+  while (w->ev_buckets[idx] != 0 && w->ev_buckets[idx] != SIZE_MAX) idx = (idx + 1) & mask;
+  if (w->ev_buckets[idx] == 0) w->ev_used++;
+  w->ev_buckets[idx] = slot + 1;
+}
+static void ev_hash_remove(MsFsWatcher *w, size_t slot, MsSpan path, bool rename) {
+  if (w->count == 0) {
+    ev_hash_clear(w);
+    return;
+  }
+  if (w->ev_cap == 0) return;
+  const size_t mask = w->ev_cap - 1;
+  size_t idx = (size_t)ev_key_hash(path, rename) & mask;
+  for (;;) {
+    const size_t entry = w->ev_buckets[idx];
+    if (entry == 0) return;
+    if (entry == slot + 1) {
+      w->ev_buckets[idx] = SIZE_MAX;
+      return;
+    }
+    idx = (idx + 1) & mask;
+  }
+}
+static void row_hash_rebuild(MsFsWatcher *w) {
+  size_t n = 0;
+  for (WatchRow *r = w->rows; r != NULL; r = r->next) n++;
+  if (n == 0) {
+    ms_free(w->row_buckets);
+    w->row_buckets = NULL;
+    w->row_cap = 0;
+    w->row_len = 0;
+    return;
+  }
+  size_t cap = 16;
+  while (cap < n * 2 + 8) cap *= 2;
+  ms_free(w->row_buckets);
+  w->row_buckets = ms_alloc_zeroed(cap * sizeof(WatchRow *));
+  w->row_cap = cap;
+  w->row_len = 0;
+  const size_t mask = cap - 1;
+  for (WatchRow *r = w->rows; r != NULL; r = r->next) {
+    size_t idx = (size_t)watch_span_hash(ms_string_span(&r->path)) & mask;
+    while (w->row_buckets[idx] != NULL) idx = (idx + 1) & mask;
+    w->row_buckets[idx] = r;
+    w->row_len++;
+  }
+}
+static bool row_hash_has(const MsFsWatcher *w, MsSpan path) {
+  if (w->row_cap == 0) return false;
+  const size_t mask = w->row_cap - 1;
+  size_t idx = (size_t)watch_span_hash(path) & mask;
+  while (w->row_buckets[idx] != NULL) {
+    if (ms_span_equal(ms_string_span(&w->row_buckets[idx]->path), path)) return true;
+    idx = (idx + 1) & mask;
+  }
+  return false;
+}
+static void row_hash_insert(MsFsWatcher *w, WatchRow *r) {
+  if (w->row_cap == 0 || (w->row_len + 1) * 4 > w->row_cap * 3) {
+    row_hash_rebuild(w);
+    return;
+  }
+  const size_t mask = w->row_cap - 1;
+  size_t idx = (size_t)watch_span_hash(ms_string_span(&r->path)) & mask;
+  while (w->row_buckets[idx] != NULL) idx = (idx + 1) & mask;
+  w->row_buckets[idx] = r;
+  w->row_len++;
+}
 static void watcher_wake(MsFsWatcher *w) { ms_wake_slot_wake(&w->token); }
 /* Parks on the armed `tok` up to `to`; false when cancelled. */
 static bool watcher_wait(MsFsWatcher *w, uint64_t tok, int64_t to) {
@@ -47,12 +169,9 @@ static void set_terminal(MsFsWatcher *w, uint8_t st, MsSpan txt) {
 }
 static void queue_event(MsFsWatcher *w, MsSpan path, bool rename) {
   uv_mutex_lock(&w->lock);
-  for (size_t i = 0; i < w->count; i++) {
-    const WatchEvent *ev = &w->queue[(w->head + i) % w->capacity];
-    if (!ev->rescan && ev->rename == rename && ms_span_equal(ms_string_span(&ev->path), path)) {
-      uv_mutex_unlock(&w->lock);
-      return;
-    }
+  if (ev_hash_has(w, path, rename)) {
+    uv_mutex_unlock(&w->lock);
+    return;
   }
   if (w->count >= w->capacity) {
     if (w->rescan_overflow) {
@@ -60,11 +179,14 @@ static void queue_event(MsFsWatcher *w, MsSpan path, bool rename) {
       w->head = 0;
       w->count = 1;
       w->queue[0] = (WatchEvent){.path = ms_string_clone(&w->root), .rescan = true};
+      ev_hash_clear(w);
     } else if (!w->ignore_overflow && w->terminal == MS_STATUS_OK)
       w->terminal = MS_STATUS_LIMIT_EXCEEDED;
   } else {
-    w->queue[(w->head + w->count) % w->capacity] = (WatchEvent){.path = ms_string_from_span(path), .rename = rename};
+    const size_t slot = (w->head + w->count) % w->capacity;
+    w->queue[slot] = (WatchEvent){.path = ms_string_from_span(path), .rename = rename};
     w->count++;
+    ev_hash_insert(w, slot);
   }
   uv_mutex_unlock(&w->lock);
   watcher_wake(w);
@@ -98,9 +220,7 @@ static uint8_t tree_add(MsFsWatcher *w, MsSpan path, size_t depth, MsSpan detail
   if (code != 0) return ms_std_uv_at(code, "lstat", path, detail, err);
   const bool is_dir = ms_fs_is_directory(&st);
   if (depth > 0 && !is_dir) return MS_STATUS_OK;
-  bool have = false;
-  for (WatchRow *r = w->rows; r != NULL && !have; r = r->next) have = ms_span_equal(ms_string_span(&r->path), path);
-  if (!have) {
+  if (!row_hash_has(w, path)) {
     WatchRow *r = ms_alloc_zeroed(sizeof *r);
     r->path = ms_string_from_span(path);
     r->owner = w;
@@ -124,6 +244,7 @@ static uint8_t tree_add(MsFsWatcher *w, MsSpan path, size_t depth, MsSpan detail
     }
     r->next = w->rows;
     w->rows = r;
+    row_hash_insert(w, r);
   }
   if (!is_dir || !w->recursive || ms_sys_fs_watch_recursive() || depth > MAX_DEPTH) return MS_STATUS_OK;
   MsStackCStr dir_text;
@@ -216,6 +337,7 @@ static void watch_event(uv_fs_event_t *handle, const char *filename, int events,
   bool fresh = rename && exists && w->recursive && ms_fs_is_directory(&st);
   if (rename && !ms_sys_fs_watch_recursive()) {
     if (!exists) {
+      bool removed = false;
       WatchRow **link = &w->rows;
       while (*link != NULL) {
         WatchRow *r = *link;
@@ -224,9 +346,11 @@ static void watch_event(uv_fs_event_t *handle, const char *filename, int events,
             (rspan.len > full.len && ms_span_starts_with(rspan, full) && ms_path_is_separator(rspan.ptr[full.len]))) {
           *link = r->next;
           row_close(r);
+          removed = true;
         } else
           link = &r->next;
       }
+      if (removed) row_hash_rebuild(w);
       fresh = false;
     } else if (fresh) {
       MsErr werr = {0};
@@ -300,6 +424,8 @@ void ms_fs_watch_free(void *handle) {
   for (size_t i = 0; w->queue != NULL && i < w->count; i++)
     ms_string_release(&w->queue[(w->head + i) % w->capacity].path);
   ms_free(w->queue);
+  ms_free(w->ev_buckets);
+  ms_free(w->row_buckets);
   ms_string_release(&w->terminal_text);
   ms_string_release(&w->root);
   if (w->lock_ready) uv_mutex_destroy(&w->lock);
@@ -403,9 +529,11 @@ uint8_t ms_fs_watch_next(void *handle, MsFsEvent *out, MsErr *err) {
       return ms_std_status(st, err);
     }
     if (w->count > 0) {
-      WatchEvent ev = w->queue[w->head];
+      const size_t slot = w->head;
+      WatchEvent ev = w->queue[slot];
       w->head = (w->head + 1) % w->capacity;
       w->count--;
+      if (!ev.rescan) ev_hash_remove(w, slot, ms_string_span(&ev.path), ev.rename);
       uv_mutex_unlock(&w->lock);
       *out = (MsFsEvent){.path = ms_bytes_from_span(ms_string_span(&ev.path)),
                          .kind = ev.rescan ? 2 : (ev.rename ? 1 : 0)};

@@ -421,13 +421,9 @@ export fn w_undo(var w &JsonWriter) Void {
 	if w.status != MS_STATUS_OK or n == 0 { return }
 
 	top := w.levels[n - 1]
-
 	if top.undo_length < w.out.length() {
-		kept := w.out.view(0, top.undo_length).clone()
-		w.out.clear()
-		w.out.append_bytes(kept)
+		w.out.buf.truncate_plain(top.undo_length)
 	}
-
 	w.levels[n - 1] = JsonLevel(
 		count: top.undo_count, undo_length: top.undo_length, undo_count: top.undo_count
 	)

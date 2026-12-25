@@ -112,13 +112,13 @@ export fn count(var context &Context, depth UInt) Void! {
 }
 
 export fn source_line(context &Context, row UInt) UInt {
-	if context.split_line != NO_ROW and row > context.split_line { return row }
+	void context
 	return row + 1
 }
 
 export fn source_column(context &Context, row UInt, column Int) Int {
 	var result = column
-	if context.split_line != NO_ROW and row == context.split_line + 1 { result += 4 }
+	if context.split_line != NO_ROW and row == context.split_line { result += 4 }
 	if row == context.shift_row { result += context.shift_column }
 	return result
 }
