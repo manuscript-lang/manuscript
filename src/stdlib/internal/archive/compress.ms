@@ -14,10 +14,11 @@ import (
 export COMPRESS_DEFLATE := ZLIB_DEFLATE
 WS_DEFLATE_LEVEL := 1
 NO_LIMIT := -1
+MAX_LIMIT := 9223372036854775807
 
 fn limit_of(max_bytes UInt?) Int {
 	if max_bytes == null { return NO_LIMIT }
-	return max_bytes.to_int() or NO_LIMIT
+	return max_bytes.to_int() or MAX_LIMIT
 }
 
 export type ZlibEncoder {

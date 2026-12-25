@@ -20,8 +20,11 @@ fn class_matches(atom &GlobAtom, c Int) Bool {
 fn step_character(
 	chars &List[Int], frame &Frame, atom &GlobAtom, from &BitSet, var next &BitSet
 ) Void {
-	for at in 0..frame.len {
-		if not from.contains(at) { continue }
+	var pos UInt = 0
+
+	while pos < frame.len {
+		at := from.next(pos)
+		if at == null or at >= frame.len { break }
 
 		c := chars[frame.start + at]
 		accepted := (
@@ -30,32 +33,48 @@ fn step_character(
 			or (atom.kind == AtomKind.Class and class_matches(atom, c))
 		)
 		if accepted { void next.add(at + 1) }
+		pos = at + 1
 	}
+}
+
+type GroupMemo {
+	frame Frame
+	stride UInt
+	entries List[BitSet?]
+}
+
+fn new_group_memo(frame &Frame, group_count UInt) GroupMemo {
+	stride := frame.len + 1
+	total := group_count * stride
+	var entries = List[BitSet?](reserve: total)
+
+	for i in 0..total {
+		void i
+		entries.append(null)
+	}
+
+	return GroupMemo(frame: frame.clone(), stride: stride, entries: entries)
 }
 
 type RepeatState {
 	seen, pending BitSet
-	pos UInt = 0
 }
 
-fn var RepeatState.push(e UInt) Void {
-	if self.seen.contains(e) { return }
+fn var RepeatState.push_set(bits &BitSet, var next &BitSet) Void {
+	var pos UInt = 0
 
-	void self.seen.add(e)
-	void self.pending.add(e)
-}
-
-fn repeat_alternative(
-	chars &List[Int], frame &Frame, alt &GlobSeq, var state &RepeatState,
-	var next &BitSet
-) Void {
-	reached := seq_ends(chars, frame, alt, state.pos)
-
-	for e in 0..(frame.len + 1) {
-		if not reached.contains(e) { continue }
+	while true {
+		e := bits.next(pos)
+		if e == null { break }
 
 		void next.add(e)
-		state.push(e)
+
+		if not self.seen.contains(e) {
+			void self.seen.add(e)
+			void self.pending.add(e)
+		}
+
+		pos = e + 1
 	}
 }
 
@@ -65,31 +84,29 @@ type GroupStep {
 }
 
 fn GroupStep.repeat(
-	chars &List[Int], frame &Frame, atom &GlobAtom, var next &BitSet
+	chars &List[Int], atom &GlobAtom, var memo &GroupMemo, var next &BitSet
 ) Void {
 	var state = RepeatState(seen: BitSet(), pending: BitSet())
 	void state.seen.add(self.at)
-	for e in 0..(frame.len + 1) {
-		if self.accepted.contains(e) { state.push(e) }
-	}
+	state.push_set(self.accepted, next)
 
 	while true {
 		first := state.pending.next(0)
 		if first == null { break }
 
-		state.pos = first
-		state.pending.remove(state.pos)
-		for alt in atom.alternatives {
-			repeat_alternative(chars, frame, alt, state, next)
-		}
+		pos := first
+		state.pending.remove(pos)
+
+		reached := group_accepted(chars, atom, pos, memo)
+		state.push_set(reached, next)
 	}
 }
 
 fn GroupStep.apply(
-	chars &List[Int], frame &Frame, atom &GlobAtom, var next &BitSet
+	chars &List[Int], atom &GlobAtom, var memo &GroupMemo, var next &BitSet
 ) Void {
 	if atom.group_kind == GroupKind.Not {
-		for e in self.at..(frame.len + 1) {
+		for e in self.at..(memo.frame.len + 1) {
 			if not self.accepted.contains(e) { void next.add(e) }
 		}
 		return
@@ -100,26 +117,38 @@ fn GroupStep.apply(
 		void next.add(self.at)
 	}
 	if atom.group_kind == GroupKind.OneOrMore or atom.group_kind == GroupKind.ZeroOrMore {
-		self.repeat(chars, frame, atom, next)
+		self.repeat(chars, atom, memo, next)
 	}
 }
 
-fn group_accepted(chars &List[Int], frame &Frame, atom &GlobAtom, at UInt) BitSet {
+fn group_accepted(
+	chars &List[Int], atom &GlobAtom, at UInt, var memo &GroupMemo
+) BitSet {
+	slot := atom.group_id * memo.stride + at
+	cached := memo.entries[slot]
+	if cached != null { return cached.clone() }
+
 	var accepted = BitSet()
 	for alt in atom.alternatives {
-		accepted = accepted.union(seq_ends(chars, frame, alt, at))
+		accepted = accepted.union(seq_ends(chars, alt, at, memo))
 	}
+	memo.entries[slot] = accepted.clone()
 	return accepted
 }
 
 fn step_group(
-	chars &List[Int], frame &Frame, atom &GlobAtom, from &BitSet, var next &BitSet
+	chars &List[Int], atom &GlobAtom, from &BitSet, var memo &GroupMemo,
+	var next &BitSet
 ) Void {
-	for at in 0..(frame.len + 1) {
-		if not from.contains(at) { continue }
+	var pos UInt = 0
 
-		step := GroupStep(at: at, accepted: group_accepted(chars, frame, atom, at))
-		step.apply(chars, frame, atom, next)
+	while pos <= memo.frame.len {
+		at := from.next(pos)
+		if at == null or at > memo.frame.len { break }
+
+		step := GroupStep(at: at, accepted: group_accepted(chars, atom, at, memo))
+		step.apply(chars, atom, memo, next)
+		pos = at + 1
 	}
 }
 
@@ -133,18 +162,19 @@ fn step_star(len UInt, from &BitSet, var next &BitSet) Void {
 }
 
 fn step_atom(
-	chars &List[Int], frame &Frame, atom &GlobAtom, from &BitSet, var next &BitSet
+	chars &List[Int], atom &GlobAtom, from &BitSet, var memo &GroupMemo,
+	var next &BitSet
 ) Void {
 	match atom.kind {
-		Star => step_star(frame.len, from, next)
-		Group => step_group(chars, frame, atom, from, next)
-		Any => step_character(chars, frame, atom, from, next)
-		Class => step_character(chars, frame, atom, from, next)
-		Literal => step_character(chars, frame, atom, from, next)
+		Star => step_star(memo.frame.len, from, next)
+		Group => step_group(chars, atom, from, memo, next)
+		Any => step_character(chars, memo.frame, atom, from, next)
+		Class => step_character(chars, memo.frame, atom, from, next)
+		Literal => step_character(chars, memo.frame, atom, from, next)
 	}
 }
 
-fn seq_ends(chars &List[Int], frame &Frame, seq &GlobSeq, from_pos UInt) BitSet {
+fn seq_ends(chars &List[Int], seq &GlobSeq, from_pos UInt, var memo &GroupMemo) BitSet {
 	var cur = BitSet()
 	void cur.add(from_pos)
 
@@ -152,7 +182,7 @@ fn seq_ends(chars &List[Int], frame &Frame, seq &GlobSeq, from_pos UInt) BitSet 
 		if cur.next(0) == null { break }
 
 		var next = BitSet()
-		step_atom(chars, frame, atom, cur, next)
+		step_atom(chars, atom, cur, memo, next)
 		cur = next
 	}
 
@@ -160,7 +190,8 @@ fn seq_ends(chars &List[Int], frame &Frame, seq &GlobSeq, from_pos UInt) BitSet 
 }
 
 fn matches_whole(chars &List[Int], frame &Frame, seq &GlobSeq) Bool {
-	return seq_ends(chars, frame, seq, 0).contains(frame.len)
+	var memo = new_group_memo(frame, seq.group_count)
+	return seq_ends(chars, seq, 0, memo).contains(frame.len)
 }
 
 MAX_PATTERN_BYTES UInt := 4096
