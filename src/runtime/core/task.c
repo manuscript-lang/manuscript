@@ -526,7 +526,10 @@ bool ms_task_read_whole(bool on) {
 }
 
 bool ms_task_reads_whole(void) { return ms_task_running()->read_whole; }
-bool ms_task_read_limit_passed(void) { return ms_task_running()->read_limit <= ms_sched_now(); }
+bool ms_task_read_limit_passed(void) {
+  const MsTask *const task = ms_task_running();
+  return !ms_task_shielded(task) && task->read_limit <= ms_sched_now();
+}
 
 void ms_task_limit_current_at(int64_t at_ns) {
   MsTask *const task = ms_task_running();
@@ -586,12 +589,14 @@ MsTaskStatus ms_task_run_main(MsTaskEntry entry, void *arg, uint32_t flags, uint
   (void)ms_task_running();
   const MsTaskHandle handle = ms_task_spawn(entry, arg, flags, MS_TASK_ROOT_STACK);
   if (handle == 0) return MS_TASK_NO_STACK;
+  MsTask *const previous = sched->main_task;
   sched->main_task = ms_task_lookup(sched, handle);
   ms_shield_enter();
   sched->waiting_roots++;
   const MsTaskStatus status = ms_task_join(handle, outcome, message);
   sched->waiting_roots--;
   ms_shield_exit();
+  sched->main_task = previous;
   return status;
 }
 

@@ -450,16 +450,40 @@ static void test_promise_end_cancels_deferred(void) {
 extern int64_t msrt_group_new(void);
 extern void msrt_group_free(int64_t group_id);
 extern MsPromise msrt_promise_sleep(int64_t ns);
+extern void msrt_promise_limit(int64_t id, int64_t ns);
+extern void msrt_promise_on_cancel(int64_t id, int64_t cancel_id);
+extern int64_t msrt_cancel_new(void);
+extern void msrt_cancel_fire(int64_t id);
+extern void msrt_cancel_free(int64_t id);
 
 static void spin_sleep_ns(int64_t ns) {
   const int64_t until = ms_sys_monotonic_ns() + ns;
   while (ms_sys_monotonic_ns() < until) ms_sys_yield();
 }
 
+static void run_main_noop(void *unused) { (void)unused; }
+
+typedef struct ShieldedSleepClosure {
+  MsObj header;
+  void (*code)(struct ShieldedSleepClosure *, int64_t);
+} ShieldedSleepClosure;
+
+static void shielded_sleep_drop(MsObj *obj) { (void)obj; }
+
+static void shielded_sleep_code(ShieldedSleepClosure *self, int64_t id) {
+  (void)self;
+  ms_shield_enter();
+  (void)ms_task_sleep(30000000);
+  ms_shield_exit();
+  int64_t v = 1;
+  static const MsTypeDesc int_desc = {.size = sizeof(int64_t), .align = _Alignof(int64_t), .kind = MS_KIND_INT};
+  ms_promise_put(id, (uint8_t *)&v, &int_desc, false);
+}
+
 static void test_group_and_wait_any_timeout_beats_later_timers(void) {
   /* Reproduce a late scheduler wakeup where task->read_limit expires first and later timer promises
-   * also become due in the same ms_park_expire() pass. Both ms_group_next and ms_promise_wait_any
-   * must report timeout rather than returning a member that completed after the deadline. */
+   * also become due in the same ms_park_expire() pass. ms_group_next, ms_promise_wait_any, and
+   * ms_promise_wait must all report timeout rather than returning a member completed after the deadline. */
   const int64_t saved = ms_task_read_limit(1);
   const MsPromise p0 = msrt_promise_sleep(1000000);
   const MsPromise p1 = msrt_promise_sleep(2000000);
@@ -482,6 +506,61 @@ static void test_group_and_wait_any_timeout_beats_later_timers(void) {
   ms_task_read_limit_restore(saved2);
   ms_promise_drop(q0);
   ms_promise_drop(q1);
+
+  const int64_t saved3 = ms_task_read_limit(1);
+  const MsPromise r0 = msrt_promise_sleep(1000000);
+  spin_sleep_ns(5000000);
+  CHECK(ms_promise_wait(r0, -1) == MS_PROMISE_TIMEOUT);
+  ms_task_read_limit_restore(saved3);
+  ms_promise_drop(r0);
+}
+
+static void test_shielded_read_limit_and_wait_spin(void) {
+  /* ms_task_read_limit_passed() must ignore expired read_limit while shielded. */
+  const int64_t saved = ms_task_read_limit(1);
+  spin_sleep_ns(1000000);
+  CHECK(ms_task_read_limit_passed());
+  ms_shield_enter();
+  CHECK(!ms_task_read_limit_passed());
+  ms_shield_exit();
+  CHECK(ms_task_read_limit_passed());
+  ms_task_read_limit_restore(saved);
+
+  /* ms_promise_wait must exit with MS_PROMISE_TIMEOUT (not busy-spin) when both cell->limit and
+   * task->read_limit expire while a shielded runner is still pending. */
+  ShieldedSleepClosure cls = {.header = {.drop = shielded_sleep_drop}, .code = shielded_sleep_code};
+  const MsPromise p = ms_promise_start_here(&cls.header, NULL);
+  msrt_promise_limit(p, 1);
+  const int64_t saved_rl = ms_task_read_limit(1000000);
+  const int64_t started = ms_sys_monotonic_ns();
+  CHECK(ms_promise_wait(p, -1) == MS_PROMISE_TIMEOUT);
+  CHECK(ms_sys_monotonic_ns() - started < 25000000);
+  ms_task_read_limit_restore(saved_rl);
+  ms_promise_drop(p);
+
+  /* ms_task_run_main must restore sched->main_task after joining the root task. */
+  MsSched *const sched = ms_sched();
+  MsTask *const before = sched->main_task;
+  uint8_t outcome = 0;
+  MsFaultText msg = {0};
+  CHECK(ms_task_run_main(run_main_noop, NULL, 0, &outcome, &msg) == MS_TASK_OK);
+  ms_fault_text_free(&msg);
+  CHECK(sched->main_task == before);
+
+  /* Switching cancel-switch registrations on a promise must not corrupt or self-loop lists. */
+  const int64_t s1 = msrt_cancel_new();
+  const int64_t s2 = msrt_cancel_new();
+  const MsPromise cp = msrt_promise_sleep(50000000);
+  msrt_promise_on_cancel(cp, s1);
+  msrt_promise_on_cancel(cp, s1);
+  msrt_promise_on_cancel(cp, s2);
+  msrt_cancel_fire(s1);
+  CHECK(!ms_promise_done(cp));
+  msrt_cancel_fire(s2);
+  CHECK(ms_promise_wait(cp, 0) == MS_PROMISE_CANCELLED);
+  ms_promise_drop(cp);
+  msrt_cancel_free(s1);
+  msrt_cancel_free(s2);
 }
 
 static void test_deadline_and_stop_remote(void) {
@@ -672,6 +751,7 @@ int main(void) {
   test_fault_inside_shield_and_nested_guard();
   test_promise_end_cancels_deferred();
   test_group_and_wait_any_timeout_beats_later_timers();
+  test_shielded_read_limit_and_wait_spin();
   test_deadline_and_stop_remote();
   test_map_set_clone_unwind();
   test_frames();

@@ -206,10 +206,10 @@ bool ms_promise_end(MsPromise id) {
     if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0) (void)promise_claim_queued(row);
     if ((meta_flags(cell_meta(cell)) & FLAG_DEFERRED) != 0) (void)pwait_drop_closure_local(id, cell);
     m = cell_meta(cell);
-    if ((meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE)) != 0) {
+    if ((meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE | FLAG_LISTENING)) != 0) {
       if (meta_state(m) == STATE_PENDING) promise_request_cancel(id);
       ms_shield_enter();
-      while (promise_cell_any(id, &m) != NULL && (meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE)) != 0)
+      while (promise_cell_any(id, &m) != NULL && (meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE | FLAG_LISTENING)) != 0)
         (void)pwait_park_on(id, -1, true);
       ms_shield_exit();
     }
@@ -283,8 +283,17 @@ void promise_release_result(MsPromiseCell *cell) {
       ms_free(d);
       return;
     }
-    ms_slot_drop_owned(cell->desc, bytes);
-    ms_free(cell->result);
+    const MsTypeDesc *const desc = cell->desc;
+    uint8_t *const heap = cell->result;
+    uint64_t small[PROMISE_SMALL_WORDS];
+    const bool is_small = cell->small_result;
+    if (is_small) __builtin_memcpy(small, cell->small, sizeof small);
+    cell->result = NULL;
+    cell->small_result = false;
+    cell->desc = NULL;
+    ms_slot_drop_owned(desc, is_small ? (uint8_t *)small : heap);
+    ms_free(heap);
+    return;
   }
   cell->result = NULL;
   cell->small_result = false;
@@ -423,31 +432,37 @@ static inline MS_ALWAYS_INLINE int64_t pwait_wait_cell(MsPromise id, int64_t tim
     }
     cell = promise_cell_any(id, &m);
     if (cell == NULL) return MS_PROMISE_CLOSED;
-    const int64_t done = pwait_outcome_meta(m);
-    if (done >= 0) {
-      *settled = cell;
-      return done;
-    }
     if (woke == MS_WAIT_TIMEOUT) {
       const int64_t now = ms_sched_now();
       const int64_t limit = atomic_load_explicit(&cell->limit, memory_order_acquire);
       const bool promise_limit_fired = (limit != NO_TIME && limit <= now) || ((meta_flags(m) & FLAG_TIMED_OUT) != 0);
-      const bool waiter_expired = waiter_deadline != NO_TIME && waiter_deadline <= now;
-      if (promise_limit_fired && !waiter_expired) {
-        if (limit != NO_TIME && limit <= now) {
-          if (!foreign) {
-            promise_timer_fire((uint64_t)id, limit);
-          } else {
-            (void)cell_update_flags(cell, promise_id_gen(id), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
-            promise_stop(id, false);
-          }
-        }
-        deadline = waiter_deadline;
-        continue;
+      const bool waiter_expired = (waiter_deadline != NO_TIME && waiter_deadline <= now) || ms_task_read_limit_passed();
+      if (waiter_expired || !promise_limit_fired) {
+        if (asked == NO_TIME)
+          (void)cell_update_flags(cell, promise_id_gen(id), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
+        promise_stop(id, false);
+        return MS_PROMISE_TIMEOUT;
       }
-      if (asked == NO_TIME) (void)cell_update_flags(cell, promise_id_gen(id), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
-      promise_stop(id, false);
-      return MS_PROMISE_TIMEOUT;
+      const int64_t done = pwait_outcome_meta(m);
+      if (done >= 0) {
+        *settled = cell;
+        return done;
+      }
+      if (limit != NO_TIME && limit <= now) {
+        if (!foreign) {
+          promise_timer_fire((uint64_t)id, limit);
+        } else {
+          (void)cell_update_flags(cell, promise_id_gen(id), FLAG_TIMED_OUT, 0, memory_order_seq_cst);
+          promise_stop(id, false);
+        }
+      }
+      deadline = waiter_deadline;
+      continue;
+    }
+    const int64_t done = pwait_outcome_meta(m);
+    if (done >= 0) {
+      *settled = cell;
+      return done;
     }
   }
 }
