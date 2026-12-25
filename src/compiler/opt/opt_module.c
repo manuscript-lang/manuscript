@@ -160,9 +160,13 @@ static void leaf_copy_block(MirModule *m, MirFunc *f, const LeafMap *map, const 
     t.cases = MS_ARENA_NEW_ARRAY(&m->arena, MirCase, (size_t)t.ncases + 1);
     for (uint32_t c = 0; c < t.ncases; c++) t.cases[c] = (MirCase){cb->term.cases[c].value, leaf_map_target(m, map, &cb->term.cases[c].target)};
   } else if (t.kind == MT_RET) {
-    MirValue arg = t.value == MIR_NONE ? MIR_NONE : map->value[t.value];
-    if (arg == MIR_NONE) { arg = mir_new_value(f, MIR_VOID); mir_inst_list_push(&blk.insts, opt_inst_make(m, MOP_Const, NULL, 0, (MirImm){0}, arg, leaf_map_loc(map, cb->term_loc, call->loc))); }
-    opt_term_set_br(&t, (MirTarget){.block = cont, .args = mir_args_copy(m, &arg, 1), .nargs = 1});
+    if (call->res == MIR_NONE) {
+      opt_term_set_br(&t, (MirTarget){.block = cont, .args = NULL, .nargs = 0});
+    } else {
+      MirValue arg = t.value == MIR_NONE ? MIR_NONE : map->value[t.value];
+      if (arg == MIR_NONE) { arg = mir_new_value(f, MIR_VOID); mir_inst_list_push(&blk.insts, opt_inst_make(m, MOP_Const, NULL, 0, (MirImm){0}, arg, leaf_map_loc(map, cb->term_loc, call->loc))); }
+      opt_term_set_br(&t, (MirTarget){.block = cont, .args = mir_args_copy(m, &arg, 1), .nargs = 1});
+    }
   }
   blk.term = t; blk.term_loc = leaf_map_loc(map, cb->term_loc, call->loc);
   f->blocks.ptr[at] = blk;
@@ -173,7 +177,7 @@ static bool leaf_is_hidden(const MirFunc *f) { return f->glue || f->loc.file == 
 static void leaf_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, const MirFunc *callee) {
   const MirInst call = f->blocks.ptr[bi].insts.ptr[ii];
   MirBlockData *head = &f->blocks.ptr[bi], rest = mir_block_empty();
-  mir_block_param_list_push(&rest.params, (MirBlockParam){call.res, callee->ret_borrowed ? MM_BORROW : MM_MOVE});
+  if (call.res != MIR_NONE) mir_block_param_list_push(&rest.params, (MirBlockParam){call.res, callee->ret_borrowed ? MM_BORROW : MM_MOVE});
   for (size_t k = ii + 1; k < head->insts.len; k++) mir_inst_list_push(&rest.insts, head->insts.ptr[k]);
   rest.term = head->term; rest.term_loc = head->term_loc; rest.cold = head->cold; head->insts.len = ii;
   const MirBlock cont = mir_new_block(f); f->blocks.ptr[cont] = rest;

@@ -176,7 +176,7 @@ static void hl_emit_plain_extern(HirLowerCtx *hl, const HirTerm *t, const MsCall
     for (uint32_t i = 0; i < cnt; i++) {
       MirTy pty = tys[i];
       if (is_var && i >= nfixed) {
-        if (pty == MIR_INT8 || pty == MIR_INT16 || pty == MIR_UINT8 || pty == MIR_UINT16) pty = MIR_INT32;
+        if (pty == MIR_BOOL || pty == MIR_INT8 || pty == MIR_INT16 || pty == MIR_UINT8 || pty == MIR_UINT16) pty = MIR_INT32;
         else if (pty == MIR_FLOAT32) pty = MIR_FLOAT;
         if (pty != tys[i]) vals[i] = mir_b_emit1(hl->b, MOP_Conv, vals[i], mir_imm_none(), pty);
       }

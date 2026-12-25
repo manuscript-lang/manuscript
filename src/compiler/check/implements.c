@@ -253,6 +253,8 @@ bool ms_check_contract_only_reads(MsCheckProgram *program, MsTy contract) {
   if (ms_ty_kind(t, contract) != MS_TY_CONTRACT || ms_ty_is(t, contract, MS_BUILTIN_TypeSet)) return false;
   const MsDef *def = contract_def(program, contract); const MsTy own = program->symbols.ptr[def->symbol].ty;
   for (size_t i = 0; i < def->operations.len; i++) {
+    const MsMethod *m = operation_method(program, def, &def->operations.ptr[i]);
+    if (m != NULL && (m->mutating || m->consuming)) return false;
     const MsTy result = ms_ty_row(t, def->operations.ptr[i].ty)->result;
     if (result != MS_TY_NONE && ms_ty_mentions(t, result, own)) return false;
   }

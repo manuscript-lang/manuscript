@@ -263,8 +263,10 @@ void hl_store_place(HirLowerCtx *hl, HirPlaceId pid, MirValue val) {
         hl_c_store_val(hl, mir_b_emit1(hl->b, MOP_Conv, ptr, mir_imm_none(), MIR_PTR), val, ld->elem);
         return;
       }
-      if (mir_needs_drop(hl->cx->module, ld->elem)) mir_b_drop(hl->b, mir_b_load(hl->b, ptr, ld->elem));
-      mir_b_store_or_put(hl->b, ptr, val, mir_needs_drop(hl->cx->module, ld->elem));
+      const bool owns = mir_needs_drop(hl->cx->module, ld->elem);
+      const MirValue old = owns ? mir_b_take(hl->b, ptr, ld->elem) : MIR_NONE;
+      mir_b_store_or_put(hl->b, ptr, val, owns);
+      if (owns) { mir_b_drop(hl->b, old); hl_emit_unwind_check(hl); }
       return;
     }
   }
