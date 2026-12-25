@@ -91,11 +91,12 @@ test "promise discarding a parking Closeable result on cancel or foreign drop do
 // --- 2. Shape text formatting stops on unwind and does not leak ---
 type BoomText {
 	id Int
-	calls WriteStream[Int]
+	calls &Pipe[Int]
 }
 
 fn BoomText.to_string() String {
-	void self.calls.write(self.id)
+	var w = self.calls.writer()
+	void w.write(self.id)
 	if self.id == 1 { panic("boom-to-string") }
 	return f"ok-{self.id}"
 }
@@ -105,17 +106,12 @@ type BoomPair {
 }
 
 fn format_list_boom(calls &Pipe[Int]) String! {
-	xs := [
-		BoomText(id: 1, calls: calls.writer()), BoomText(id: 2, calls: calls.writer())
-	]
+	xs := [BoomText(id: 1, calls: calls), BoomText(id: 2, calls: calls)]
 	return ok(f"{xs}")
 }
 
 fn format_record_boom(calls &Pipe[Int]) String! {
-	pair := BoomPair(
-		a: BoomText(id: 1, calls: calls.writer()),
-		b: BoomText(id: 2, calls: calls.writer())
-	)
+	pair := BoomPair(a: BoomText(id: 1, calls: calls), b: BoomText(id: 2, calls: calls))
 	return ok(f"{pair}")
 }
 

@@ -708,7 +708,7 @@ static void fz_report_one(MsCheckProgram *prog, const HirFunc *fn, const HirOwnS
   const bool map_val_only = (mode & FZ_MAP_VAL_ONLY) != 0, is_move = (mode & FZ_MOVE) != 0;
   for (uint32_t ci = 0; ci < ncarriers; ci++) {
     const HirLocal h = carriers[ci];
-    if (h == owner || h == skip_holder || h == skip_alias) continue;
+    if (h == owner || h == skip_holder || h == skip_alias || (skip_alias < fn->locals.len && fz_borrows_from(st, skip_alias, h))) continue;
     const uint32_t slot = lv->slot[h];
     if (slot == UINT32_MAX || !hir_live_bit(cur, slot) || !fz_borrows_from(st, h, owner)) continue;
     if (map_val_only && !fz_os_has(st, h, OS_FULL_BORROW)) continue;
@@ -742,8 +742,8 @@ static void fz_report(MsCheckProgram *prog, const HirFunc *fn, const HirOwnState
   fz_report_one(prog, fn, st, lv, cur, carriers, ncarriers, owner, skip_holder, HIR_NO_LOCAL, access_place, mode, pos, reported);
   if (owner >= fn->locals.len || (mode & FZ_MOVE) != 0 || !fz_os_has(st, owner, OS_CARRIES)) return;
   const uint16_t of = fn->locals.ptr[owner].flags;
-  if ((of & HIR_LF_ALIAS) == 0 || ((mode & FZ_ONLY_VAR_ALIAS) == 0 && (of & HIR_LF_VAR) == 0 && (of & (HIR_LF_TEMP | HIR_LF_BY_REF)) != (HIR_LF_TEMP | HIR_LF_BY_REF))) return;
   const HirPlaceId ap = st->alias_place[owner];
+  if ((of & HIR_LF_ALIAS) == 0 || ((mode & FZ_ONLY_VAR_ALIAS) == 0 && (of & HIR_LF_VAR) == 0 && ((of & (HIR_LF_TEMP | HIR_LF_BY_REF)) != (HIR_LF_TEMP | HIR_LF_BY_REF) || (ap < fn->places.len && hir_is_look_or_ref(prog, fn->locals.ptr[fn->places.ptr[ap].root].ty))))) return;
   for (uint32_t p = 0; p < fn->nparams && p < 60; p++) {
     if (((st->orig_params[owner] >> p) & 1u) == 0) continue;
     const bool has_ap = ap < fn->places.len && fn->places.ptr[ap].root == p;
