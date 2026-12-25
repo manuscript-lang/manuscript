@@ -108,6 +108,11 @@ static LspRange fix_range(const Actions *actions, const MsDiag *diag) {
 
 /* The checker's machine-applicable fixes, the edits `ms check --fix` applies. */
 static void checker_fixes(Actions *actions, LspAnalysis *analysis, MsArena *scratch) {
+  if (analysis->checked.findings.len == 0) return;
+  LspLines lines;
+  lsp_lines_init(&lines, actions->source);
+  LspTokenList tokens = {0};
+  lsp_scan_tokens(actions->source, &tokens);
   for (size_t i = 0; i < analysis->checked.findings.len; i++) {
     const Finding *finding = &analysis->checked.findings.ptr[i];
     if (finding->lint_code != NULL || !finding->diag.has_fix) continue;
@@ -120,9 +125,9 @@ static void checker_fixes(Actions *actions, LspAnalysis *analysis, MsArena *scra
     LspRange shown;
     if (prelude) {
       if (!diag->has_end) continue;
-      shown = (LspRange){lsp_position(actions->source, diag->pos.offset), lsp_position(actions->source, diag->end.offset)};
+      shown = (LspRange){lsp_lines_position(&lines, diag->pos.offset), lsp_lines_position(&lines, diag->end.offset)};
     } else {
-      shown = lsp_diagnostic_range(actions->source, diag->pos.offset);
+      shown = lsp_diagnostic_range_in(&lines, &tokens, diag->pos.offset);
     }
     if (!eligible(actions, shown)) continue;
     MsStrBuild title = ms_strbuild_new();
@@ -143,6 +148,8 @@ static void checker_fixes(Actions *actions, LspAnalysis *analysis, MsArena *scra
     ms_strbuild_free(&edits);
     ms_strbuild_free(&diagnostic);
   }
+  lsp_token_list_free(&tokens);
+  lsp_lines_free(&lines);
 }
 
 /* Trailing whitespace and the missing final newline. */

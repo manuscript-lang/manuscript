@@ -6,6 +6,7 @@
 #include "base/file.h"
 #include "base/path.h"
 #include "base/strbuild.h"
+#include "compiler/syntax/lex.h"
 #include "tooling/checked_input.h"
 #include "tooling/decl_header.h"
 #include "tooling/findings.h"
@@ -13,6 +14,7 @@
 #include "tooling/json_value.h"
 #include "tooling/lint.h"
 #include "tooling/occurrence.h"
+#include "tooling/partial.h"
 
 static int failures = 0;
 
@@ -885,6 +887,75 @@ static void test_round28_decl_header_comments(void) {
   ms_arena_free(&arena);
 }
 
+static void test_round29_lint_partial_skim(void) {
+  MsArena arena = ms_arena_new();
+  /* MSL115: autofix emits valid `.wait()` method call instead of removed pipe syntax. */
+  const char *src115a = "import promise from \"@std/concurrency/promise.ms\"\n"
+                        "fn work() Int! { return ok(1) }\n"
+                        "fn main() Void {\n\tpromise(work)\n}\n";
+  MsStrBuild fix115a = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "r29_115a.ms", src115a, "MSL115", &fix115a));
+  CHECK(has_substr(ms_strbuild_span(&fix115a), "void promise(work).wait()"));
+  CHECK(!has_substr(ms_strbuild_span(&fix115a), "| .wait()"));
+  CHECK(checks_cleanly(&arena, "r29_115a_ok.ms", ms_strbuild_span(&fix115a)));
+  ms_strbuild_free(&fix115a);
+
+  const char *src115b = "import promise from \"@std/concurrency/promise.ms\"\n"
+                        "fn work() Int! { return ok(1) }\n"
+                        "fn main() Void {\n\t_ := promise(work)\n}\n";
+  MsStrBuild fix115b = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "r29_115b.ms", src115b, "MSL115", &fix115b));
+  CHECK(has_substr(ms_strbuild_span(&fix115b), "_ := promise(work).wait()"));
+  CHECK(checks_cleanly(&arena, "r29_115b_ok.ms", ms_strbuild_span(&fix115b)));
+  ms_strbuild_free(&fix115b);
+
+  /* MSL128: parenthesized trailing return balances parens without leaving a stray `)`. */
+  const char *src128 = "fn helper() Void { return }\nfn demo() Void {\n\thelper()\n\treturn (void)\n}\n";
+  MsStrBuild fix128 = ms_strbuild_new();
+  CHECK(apply_single_fix(&arena, "r29_128.ms", src128, "MSL128", &fix128));
+  CHECK(!has_substr(ms_strbuild_span(&fix128), "return (void)"));
+  CHECK(checks_cleanly(&arena, "r29_128_ok.ms", ms_strbuild_span(&fix128)));
+  ms_strbuild_free(&fix128);
+
+  /* Partial parser recovers typed top-level constants and receiver methods after a broken decl. */
+  const char *src_part = "fn broken() Void {\n\tx := (\n\nMAX_ITEMS UInt := 100\n\n"
+                         "type Point {\n\tvar x Int\n}\nfn Point.norm() Int {\n\treturn self.x\n}\n"
+                         "fn var Point.reset() Void {\n\tself.x = 0\n}\n";
+  MsNames names;
+  ms_names_init(&names);
+  MsModule mod = {0};
+  MsDiag *diags = NULL;
+  size_t ndiags = 0;
+  (void)ms_parse_partial(&arena, &names, ms_span_of_text(src_part), &mod, &diags, &ndiags);
+  bool saw_const = false, saw_norm = false, saw_reset = false;
+  for (uint32_t i = 0; i < mod.ndecls; i++) {
+    const MsDecl *d = mod.decls[i];
+    if (d->kind == MS_D_IMPL) {
+      for (uint32_t m = 0; m < d->u.impl.methods.len; m++) {
+        const MsSpan s = ms_names_span(&names, d->u.impl.methods.ptr[m]->func.name);
+        if (ms_span_is_text(s, "norm")) saw_norm = true;
+        if (ms_span_is_text(s, "reset")) saw_reset = true;
+      }
+      continue;
+    }
+    MsName nm = 0;
+    if (ms_decl_name(d, &nm) && ms_span_is_text(ms_names_span(&names, nm), "MAX_ITEMS")) saw_const = true;
+  }
+  CHECK(saw_const && saw_norm && saw_reset);
+  ms_names_free(&names);
+
+  /* ms_lex_skim preserves string/code parity after an invalid escape inside a single-line string. */
+  const char *src_skim = "fn main() Void {\n\ts := \"hello \\q world\"\n\tx := \"ok\"\n}\n";
+  MsSkimSpan *spans = NULL;
+  const size_t nspans = ms_lex_skim(&arena, ms_span_of_text(src_skim), &spans);
+  CHECK(nspans == 2);
+  if (nspans == 2) {
+    CHECK(spans[0].kind == MS_SKIM_TEXT && ms_span_is_text(ms_span_of((const uint8_t *)src_skim + spans[0].start, spans[0].end - spans[0].start), "\"hello \\q world\""));
+    CHECK(spans[1].kind == MS_SKIM_TEXT && ms_span_is_text(ms_span_of((const uint8_t *)src_skim + spans[1].start, spans[1].end - spans[1].start), "\"ok\""));
+  }
+  ms_arena_free(&arena);
+}
+
 int main(void) {
   test_empty_graph_does_not_sort_null();
   test_absolute_file_is_not_prefixed();
@@ -904,5 +975,6 @@ int main(void) {
   test_round26_tooling_soundness();
   test_round27_decl_header_multiline();
   test_round28_decl_header_comments();
+  test_round29_lint_partial_skim();
   return failures == 0 ? 0 : 1;
 }

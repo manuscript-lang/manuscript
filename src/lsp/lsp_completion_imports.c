@@ -281,29 +281,6 @@ static void add_exports(Completer *c, MsSpan text, MsSpan path, bool bundled, co
 /* The bundled modules a user may import: not the internal ones, and not the two that hold only prelude names. */
 static bool public_module(MsSpan name) { return ms_std_source_listed(name); }
 
-static bool has_public_export(MsSpan name, MsSpan text) {
-  MsArena arena = ms_arena_new();
-  MsNames names;
-  ms_names_init(&names);
-  MsModule module;
-  MsDiag diag;
-  bool found = false;
-  if (ms_parse(&arena, &names, text, &module, &diag)) {
-    MsStrBuild file = ms_strbuild_new();
-    ms_std_path(&file, name);
-    for (uint32_t d = 0; d < module.ndecls && !found; d++) {
-      MsName declared;
-      const MsDecl *decl = module.decls[d];
-      found = decl->is_exported && ms_decl_name(decl, &declared) &&
-              !ms_check_is_prelude_declaration(ms_strbuild_span(&file), ms_names_span(&names, declared));
-    }
-    ms_strbuild_free(&file);
-  }
-  ms_names_free(&names);
-  ms_arena_free(&arena);
-  return found;
-}
-
 static void add_path(Completer *c, MsSpan path, bool directory) {
   MsStrBuild text = ms_strbuild_new();
   ms_strbuild_append(&text, path);
@@ -358,16 +335,19 @@ static void list_directory(Completer *c, MsArena *arena, MsSpan directory, MsSpa
 
 /* The module paths that start with `prefix`: bundled modules, the project's `@` names and, after `./`, `../` or an `@` name's
  * slash, the entries of that directory. */
-static void path_items(Completer *c, const LspDoc *doc, MsSpan prefix) {
-  size_t count = 0;
-  const MsStdSource *sources = ms_std_sources(&count);
-  MsStrBuild path = ms_strbuild_new();
-  for (size_t i = 0; i < count; i++) {
-    if (!public_module(sources[i].name) || !has_public_export(sources[i].name, sources[i].text)) continue;
-    ms_std_path(&path, sources[i].name);
-    if (ms_span_starts_with(ms_strbuild_span(&path), prefix)) add_path(c, ms_strbuild_span(&path), false);
+static void path_items(Completer *c, const LspDoc *doc, const LspDocList *docs, MsSpan prefix) {
+  if (prefix.len == 0 || ms_span_starts_with(ms_span_of_text("@std/"), prefix) || ms_span_starts_with_text(prefix, "@std/")) {
+    ImportableList scratch = {0};
+    const ImportableList *bundled = bundled_exports(docs, &scratch);
+    MsSpan last = {0};
+    for (size_t i = 0; i < bundled->len; i++) {
+      const MsSpan path = ms_string_span(&bundled->ptr[i].path);
+      if (ms_span_equal(path, last)) continue;
+      last = path;
+      if (ms_span_starts_with(path, prefix)) add_path(c, path, false);
+    }
+    importable_list_release(&scratch);
   }
-  ms_strbuild_free(&path);
   MsArena arena = ms_arena_new();
   MsManifest manifest = {0};
   const bool has_manifest = project_names(&arena, doc, &manifest);
@@ -478,7 +458,7 @@ bool lsp_import_items(Completer *c, const LspDoc *doc, const LspDocList *docs) {
     c->start = quote + 1;
     c->end = c->offset;
     while (c->end < c->source.len && c->source.ptr[c->end] != '"' && c->source.ptr[c->end] != '\n') c->end++;
-    path_items(c, doc, ms_span_of(c->source.ptr + c->start, c->offset - c->start));
+    path_items(c, doc, docs, ms_span_of(c->source.ptr + c->start, c->offset - c->start));
     if (c->items.len > 1) qsort(c->items.ptr, c->items.len, sizeof(Item), lsp_completion_compare_item);
     return true;
   }
