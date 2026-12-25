@@ -274,7 +274,7 @@ static void statement(Body *body, const MsStmt *stmt) {
   case MS_S_CALL: body->statement_match = stmt->u.expr; body_check_call_statement(body, stmt, body_expr(body, stmt->u.expr, MS_TY_NONE)); break;
   case MS_S_RETURN: {
     const MsTyTable *t = &body->program->types;
-    const bool prev_settled = body->returned != MS_TY_NONE && !ms_ty_has_invalid(t, body->returned) && !body_has_foreign_variable(body, body->returned);
+    const bool prev_settled = body->settling && body->returned != MS_TY_NONE && !ms_ty_has_invalid(t, body->returned) && !body_has_foreign_variable(body, body->returned);
     const MsTy want = body->result != MS_TY_NONE ? body->result : (prev_settled ? body->returned : MS_TY_NONE);
     if (stmt->u.expr != NULL) {
       body->saw_return = true;
@@ -282,10 +282,10 @@ static void statement(Body *body, const MsStmt *stmt) {
       const bool settles = body->returned_expr != NULL && (ms_ty_has_invalid(t, body->returned) || body_has_foreign_variable(body, body->returned)) && !ms_ty_has_invalid(t, returned) && !body_has_foreign_variable(body, returned);
       if (settles && uninferred_call(body, body->returned_expr)) (void)body_expr(body, body->returned_expr, returned);
       if (body->returned == MS_TY_NONE || settles) { body->returned_expr = stmt->u.expr; body->returned = returned; }
-    } else if (want == MS_TY_NONE) {
+    } else if (body->settling && want == MS_TY_NONE) {
       body->saw_return = true;
       if (body->returned == MS_TY_NONE) body->returned = body_primitive(body, MS_BUILTIN_Void);
-    } else if (!body->quiet && !ms_ty_has_invalid(t, want) && !result_is_unit(t, want)) {
+    } else if (want != MS_TY_NONE && !body->quiet && !ms_ty_has_invalid(t, want) && !result_is_unit(t, want)) {
       body_reportf(body, stmt->pos, MS_CHECK_TYPE, "bare return requires Void or Void!; this function returns %T, so write %s", want,
                    ms_ty_unwrap_result(t, want) != MS_TY_NONE ? "'return ok(value)' for success or 'return error(e)' for failure" : "'return <value>'");
     }
@@ -383,7 +383,7 @@ static void field_defaults(Body *body, MsParams fields, const MsSymbol *owner) {
 }
 
 static void declaration(Body *body, const MsDecl *decl) {
-  body->next_local = 0; body->result = MS_TY_NONE;
+  body->next_local = 0; body->result = MS_TY_NONE; body->returned = MS_TY_NONE; body->returned_expr = NULL; body->saw_return = false; body->settling = false;
   switch ((MsDeclKind)decl->kind) {
   case MS_D_FN: {
     const MsSymbol *sym = symbol_of(body, decl);
