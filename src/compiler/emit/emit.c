@@ -1,11 +1,14 @@
 /* compiler/emit/emit.c: LLVM IR module driver, declarations, static data, and in-process object generation. */
 #include "compiler/emit/emit_cx.h"
 
+#include "base/alloc.h"
 #include "base/fatal.h"
 #include "base/file.h"
 #include "compiler/llvm/llvm_inproc.h"
 #include "compiler/mir/mir_analysis.h"
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 typedef struct EmitHints { MsArena arena; uint8_t *purity; } EmitHints;
 
@@ -169,16 +172,36 @@ bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled) {
 static const char *const RUNTIME_DESCS[] = {
     "msrt_desc_int", "msrt_desc_float", "msrt_desc_float32", "msrt_desc_bool", "msrt_desc_string", "msrt_desc_bytes"};
 
+static int cmp_reloc_offset(const void *a, const void *b) {
+  const uint32_t oa = ((const MirReloc *)a)->offset, ob = ((const MirReloc *)b)->offset;
+  return oa < ob ? -1 : oa > ob ? 1 : 0;
+}
+
 static void write_words(const EmitCx *cx, const MirDataSym *sym) {
   if (sym->bytes.len == 0 && sym->nrelocs == 0) {
     ms_strbuild_printf(cx->out, "[%u x i8] zeroinitializer", sym->size);
     return;
   }
-  uint32_t words = (sym->size + 7) / 8;
+  const MirReloc *relocs = sym->relocs;
+  MirReloc *sorted = NULL;
+  bool in_order = true;
+  for (uint32_t r = 1; r < sym->nrelocs; r++) {
+    if (sym->relocs[r].offset < sym->relocs[r - 1].offset) { in_order = false; break; }
+  }
+  if (!in_order) {
+    sorted = ms_alloc((size_t)sym->nrelocs * sizeof(MirReloc));
+    memcpy(sorted, sym->relocs, (size_t)sym->nrelocs * sizeof(MirReloc));
+    qsort(sorted, sym->nrelocs, sizeof(MirReloc), cmp_reloc_offset);
+    relocs = sorted;
+  }
+  const uint32_t words = (sym->size + 7) / 8;
+  uint32_t r = 0;
   ms_strbuild_printf(cx->out, "[%u x i64] [", words);
   for (uint32_t w = 0; w < words; w++) {
+    const uint32_t off = w * 8;
     const MirReloc *reloc = NULL;
-    for (uint32_t r = 0; r < sym->nrelocs; r++) if (sym->relocs[r].offset == w * 8) reloc = &sym->relocs[r];
+    while (r < sym->nrelocs && relocs[r].offset < off) r++;
+    while (r < sym->nrelocs && relocs[r].offset == off) reloc = &relocs[r++];
     ms_strbuild_printf(cx->out, "%si64 ", w == 0 ? "" : ", ");
     if (reloc != NULL) {
       ms_strbuild_append_text(cx->out, "ptrtoint (ptr ");
@@ -186,12 +209,13 @@ static void write_words(const EmitCx *cx, const MirDataSym *sym) {
       ms_strbuild_append_text(cx->out, " to i64)");
     } else {
       uint64_t val = 0;
-      for (uint32_t b = 0; b < 8 && w * 8 + b < sym->size && w * 8 + b < sym->bytes.len; b++)
-        val |= (uint64_t)sym->bytes.ptr[w * 8 + b] << (8 * b);
+      for (uint32_t b = 0; b < 8 && off + b < sym->size && off + b < sym->bytes.len; b++)
+        val |= (uint64_t)sym->bytes.ptr[off + b] << (8 * b);
       ms_strbuild_printf(cx->out, "%lld", (long long)val);
     }
   }
   ms_strbuild_append_byte(cx->out, ']');
+  if (sorted != NULL) ms_free(sorted);
 }
 
 static void emit_ext_data(const EmitCx *cx, const MirDataSym *sym) {

@@ -557,7 +557,7 @@ static void sysv(const CStruct *s, MirCArg *arg, CRegs *regs, bool result) {
     }
   }
   const uint32_t count = (s->layout.size + 7) / 8; uint32_t ints = 0, floats = 0;
-  if (count > MIR_C_MAX_PARTS) {
+  if (count > 2) {
     if (result) { arg->pass = MIR_CPASS_SRET; c_take(regs, 1, 0); }
     else to_memory(s, arg);
     return;
@@ -598,8 +598,11 @@ static void aapcs64(const CStruct *s, MirCArg *arg, CRegs *regs, bool result, bo
     c_take(regs, 0, hfa_count); return;
   }
   const uint32_t count = (s->layout.size + 7) / 8;
-  if (count > MIR_C_MAX_PARTS) {
-    arg->pass = result ? MIR_CPASS_SRET : MIR_CPASS_ADDRESS;
+  if (count > 2) {
+    if (result) { arg->pass = MIR_CPASS_SRET; return; }
+    arg->pass = MIR_CPASS_ADDRESS;
+    if (regs->ints > 0) c_take(regs, 1, 0);
+    else arg->memory = true;
     return;
   }
   for (uint32_t eight = 0; eight < count; eight++) arg->parts[arg->nparts++] = (MirCPart){MIR_CPART_I64, eight * 8};
