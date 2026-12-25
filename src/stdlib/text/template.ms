@@ -304,7 +304,7 @@ fn var Run.include(name &Expr, depth UInt) Void! {
 	partial := self.partials.get(key)
 	if partial == null { return error(unknown_partial_error(name: key)) }
 
-	return self.nodes(partial, depth + 1)
+	return self.nodes(partial.clone(), depth + 1)
 }
 
 // The names a `for` loop binds: the item, or the position or key when `second` is set.

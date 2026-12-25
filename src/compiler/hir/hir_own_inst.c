@@ -742,7 +742,7 @@ static void fz_report(MsCheckProgram *prog, const HirFunc *fn, const HirOwnState
   fz_report_one(prog, fn, st, lv, cur, carriers, ncarriers, owner, skip_holder, HIR_NO_LOCAL, access_place, mode, pos, reported);
   if (owner >= fn->locals.len || (mode & FZ_MOVE) != 0 || !fz_os_has(st, owner, OS_CARRIES)) return;
   const uint16_t of = fn->locals.ptr[owner].flags;
-  if ((of & HIR_LF_ALIAS) == 0 || ((mode & FZ_ONLY_VAR_ALIAS) == 0 && (of & HIR_LF_VAR) == 0)) return;
+  if ((of & HIR_LF_ALIAS) == 0 || ((mode & FZ_ONLY_VAR_ALIAS) == 0 && (of & HIR_LF_VAR) == 0 && (of & (HIR_LF_TEMP | HIR_LF_BY_REF)) != (HIR_LF_TEMP | HIR_LF_BY_REF))) return;
   const HirPlaceId ap = st->alias_place[owner];
   for (uint32_t p = 0; p < fn->nparams && p < 60; p++) {
     if (((st->orig_params[owner] >> p) & 1u) == 0) continue;
@@ -795,7 +795,9 @@ void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, con
         const HirPlace ap = fn->places.ptr[t.args[k].place];
         const HirLocal ar = ap.root;
         const uint32_t pk = hir_call_param_index(call, t.args[k], k);
-        const bool mutates = call != NULL && pk < call->arg_count && (call->args[pk].flags & MS_PARAM_VAR) != 0 && (fn->locals.ptr[ar].flags & HIR_LF_VAR) != 0;
+        const uint16_t arf = fn->locals.ptr[ar].flags;
+        const bool mutates = call != NULL && pk < call->arg_count && (call->args[pk].flags & MS_PARAM_VAR) != 0 &&
+                             ((arf & HIR_LF_VAR) != 0 || (arf & (HIR_LF_TEMP | HIR_LF_BY_REF)) == (HIR_LF_TEMP | HIR_LF_BY_REF));
         const MsMethodEntry *rme =
             k == 0 && call != NULL && call->callee.kind == MS_REF_METHOD
                 ? ms_check_method_at(prog, call->callee.decl.module, call->callee.decl.node)
@@ -809,7 +811,7 @@ void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, con
         const bool map_val_only = mutates && ap.proj_len > 0 && ms_ty_is(&prog->types, ms_ty_unref(&prog->types, fn->locals.ptr[ar].ty), MS_BUILTIN_Map);
         const uint8_t fmode = (uint8_t)((mutates ? (ap.proj_len > 0 ? FZ_FIELD_OK : 0) : moves ? FZ_MOVE : FZ_ONLY_VAR_ALIAS) | (map_val_only ? FZ_MAP_VAL_ONLY : 0));
         if (cur != NULL) fz_report(prog, fn, st, lv, cur, carriers, ncarriers, ar, dst_r, t.args[k].place, fmode, t.pos, reported);
-        if (mutates && fz_local_name(fn, ar) != MS_NAME_EMPTY && !reported[ar]) {
+        if (mutates && !reported[ar] && (fz_local_name(fn, ar) != MS_NAME_EMPTY || (fn->is_method && ar == 0) || (arf & HIR_LF_ALIAS) != 0)) {
           for (uint32_t j = 0; j < t.nargs && !reported[ar]; j++) {
             if (j == k || t.args[j].place >= np) continue;
             const HirPlace jp = fn->places.ptr[t.args[j].place];
@@ -820,12 +822,13 @@ void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, con
             const HirLocal kr = fn->places.ptr[kp].root;
             const bool ov = ((jm || !hir_is_copy_ty(prog, jp.ty) || ms_ty_is(&prog->types, jp.ty, MS_BUILTIN_Ref)) && hir_places_overlap(prog, fn, kp, je)) ||
                             (fz_borrows_from(st, jp.root, kr) && (!hir_is_copy_ty(prog, jp.ty) || fz_os_has(st, jp.root, OS_BORROWED)) && !fz_place_disjoint(prog, fn, st, jp.root, kp)) ||
-                            ((fn->locals.ptr[ar].flags & HIR_LF_ALIAS) != 0 && fz_borrows_from(st, ar, jp.root) && !fz_place_disjoint(prog, fn, st, ar, je));
+                            ((arf & HIR_LF_ALIAS) != 0 && fz_borrows_from(st, ar, jp.root) && !fz_place_disjoint(prog, fn, st, ar, je));
             if (ov) {
               reported[ar] = true;
-              hir_reportf(prog, fn->module, t.pos, MS_CHECK_TYPE,
-                          "argument overlaps with mutated `%N` in the same call; avoid borrowing and mutating `%N` together",
-                          fz_local_name(fn, ar), fz_local_name(fn, ar));
+              const MsName dnm = fz_local_name(fn, kr);
+              if (dnm != MS_NAME_EMPTY) hir_reportf(prog, fn->module, t.pos, MS_CHECK_TYPE, "argument overlaps with mutated `%N` in the same call; avoid borrowing and mutating `%N` together", dnm, dnm);
+              else if (fn->is_method && kr == 0) hir_reportf(prog, fn->module, t.pos, MS_CHECK_TYPE, "argument overlaps with mutated `self` in the same call; avoid borrowing and mutating `self` together");
+              else hir_reportf(prog, fn->module, t.pos, MS_CHECK_TYPE, "argument overlaps with a mutated value in the same call; avoid borrowing and mutating the same value together");
             }
           }
         }

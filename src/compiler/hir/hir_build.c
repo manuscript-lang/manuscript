@@ -313,7 +313,7 @@ static HirPlaceId hb_try_branch(HirBuilder *b, HirPlaceId inner, MsTy inner_ty, 
   b->fn->blocks.ptr[err_bb].cold = true;
   const uint32_t try_t0 = (uint32_t)b->live_temps.len;
   HirPlaceId err_ret = inner;
-  if (inner != HIR_NO_PLACE && (b->fn->locals.ptr[b->fn->places.ptr[inner].root].flags & HIR_LF_TEMP) == 0)
+  if (inner != HIR_NO_PLACE && ((b->fn->locals.ptr[b->fn->places.ptr[inner].root].flags & HIR_LF_TEMP) == 0 || b->fn->places.ptr[inner].proj_len > 0))
     err_ret = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = inner_ty, .a = hb_op(inner, 0)}, inner_ty, pos, 0);
   const HirLocal keep_err = err_ret != HIR_NO_PLACE ? b->fn->places.ptr[err_ret].root : HIR_NO_LOCAL;
   hb_emit_temps_dead(b, 0, keep_err, pos, ast);
@@ -703,11 +703,10 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
           const HirLocal cap = hb_capture(b, MS_REF_LOCAL, ref->local, stmt->u.assign.name, vty, stmt->pos, stmt->id);
           if (cap != HIR_NO_LOCAL) dst = hb_place_local(b, cap, vty);
         }
-        if (dst == HIR_NO_PLACE) {
-          dst = hb_place_local(b, hb_ensure_local(b, ref->local, stmt->u.assign.name, vty, stmt->pos, stmt->id, HIR_LF_VAR), vty);
-        }
-      } else if (ref != NULL && ref->kind == MS_REF_PARAM && ref->local < b->fn->locals.len) {
-        dst = hb_place_local(b, ref->local, vty);
+        if (dst == HIR_NO_PLACE) dst = hb_place_local(b, hb_ensure_local(b, ref->local, stmt->u.assign.name, vty, stmt->pos, stmt->id, HIR_LF_VAR), vty);
+      } else if (ref != NULL && ref->kind == MS_REF_PARAM) {
+        if (ref->local < b->fn->nparams && ref->local < b->fn->locals.len && (!b->fn->is_lambda || b->fn->locals.ptr[ref->local].name == stmt->u.assign.name)) dst = hb_place_local(b, ref->local, vty);
+        else { const HirLocal cap = hb_capture(b, MS_REF_PARAM, ref->local, stmt->u.assign.name, vty, stmt->pos, stmt->id); if (cap != HIR_NO_LOCAL) dst = hb_place_local(b, cap, vty); }
       }
     }
     const HirPlaceId rhs = hb_place_of_expr(b, stmt->u.assign.value);
