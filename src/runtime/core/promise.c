@@ -642,12 +642,22 @@ static void prm_taken_entry(void *argument) {
   ms_shield_exit();
 }
 
-static void prm_drop_obj_async_entry(void *argument) {
-  MsObj *const closure = (MsObj *)__builtin_assume_aligned(argument, _Alignof(MsObj));
+static MsFaultText prm_no_stacks_message(void) {
+  static const char prm_no_stacks_text[] = "cannot start the work: out of stacks";
+  MsFaultText message = {.bytes = ms_alloc(sizeof prm_no_stacks_text - 1), .length = sizeof prm_no_stacks_text - 1};
+  __builtin_memcpy(message.bytes, prm_no_stacks_text, sizeof prm_no_stacks_text - 1);
+  return message;
+}
+
+static void prm_drop_taken_entry(void *argument) {
+  PrmWork *const work = argument;
+  const MsPromise id = work->id;
+  MsObj *const closure = work->closure;
+  ms_free(work);
   ms_shield_enter();
-  MsFaultText drop_msg = {0};
-  (void)promise_drop_closure(closure, MS_GUARD_CANCELLED, &drop_msg);
-  ms_fault_text_free(&drop_msg);
+  MsFaultText message = prm_no_stacks_message();
+  (void)promise_drop_closure(closure, MS_GUARD_FAULT, &message);
+  prm_work_ended(id, MS_GUARD_FAULT, message);
   ms_shield_exit();
 }
 
@@ -655,19 +665,17 @@ bool promise_run_taken(MsPromise id, MsObj *closure) {
   PrmWork *const work = ms_alloc(sizeof *work);
   *work = (PrmWork){.id = id, .closure = closure};
   if (ms_task_spawn(prm_taken_entry, work, MS_SPAWN_DETACHED, 0) != 0) return true;
-  static const char prm_no_stacks_text[] = "cannot start the work: out of stacks";
-  MsFaultText message = {.bytes = ms_alloc(sizeof prm_no_stacks_text - 1), .length = sizeof prm_no_stacks_text - 1};
-  __builtin_memcpy(message.bytes, prm_no_stacks_text, sizeof prm_no_stacks_text - 1);
-  bool handed_off = false;
   if (closure != NULL && !ms_sched_can_park()) {
     MsMail *const mail = ms_mail_alloc();
     *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_DROP_CLOSURE, .b = (uint64_t)id, .p = closure};
-    if (ms_isolate_post(promise_owner_of(id), mail))
-      handed_off = true;
-    else
-      ms_mail_free(mail);
+    if (ms_isolate_post(promise_owner_of(id), mail)) {
+      ms_free(work);
+      return false;
+    }
+    ms_mail_free(mail);
   }
-  if (!handed_off) (void)promise_drop_closure(closure, MS_GUARD_FAULT, &message);
+  MsFaultText message = prm_no_stacks_message();
+  (void)promise_drop_closure(closure, MS_GUARD_FAULT, &message);
   ms_free(work);
   prm_send_ended(id, MS_GUARD_FAULT, message);
   return false;
@@ -751,13 +759,20 @@ void promise_mail(MsMail *mail) {
       if (promise_cell_settled(cell, cell_meta_relaxed(cell))) promise_free_row((size_t)row);
     }
   } else if (op == MAIL_DROP_CLOSURE) {
-    if (mail->p != NULL) {
-      if (ms_task_spawn(prm_drop_obj_async_entry, mail->p, MS_SPAWN_DETACHED, 0) == 0) {
-        MsFaultText drop_msg = {0};
-        (void)promise_drop_closure((MsObj *)__builtin_assume_aligned(mail->p, _Alignof(MsObj)), MS_GUARD_CANCELLED,
-                                   &drop_msg);
-        ms_fault_text_free(&drop_msg);
-      }
+    const ptrdiff_t row = promise_row_of(id);
+    if (row >= 0) {
+      MsPromiseCell *const cell = promise_at((size_t)row);
+      if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_QUEUED) != 0) (void)promise_claim_queued((size_t)row);
+      cell->closure = NULL;
+    }
+    MsObj *const closure = mail->p != NULL ? (MsObj *)__builtin_assume_aligned(mail->p, _Alignof(MsObj)) : NULL;
+    PrmWork *const work = ms_alloc(sizeof *work);
+    *work = (PrmWork){.id = id, .closure = closure};
+    if (ms_task_spawn(prm_drop_taken_entry, work, MS_SPAWN_DETACHED, 0) == 0) {
+      ms_free(work);
+      MsFaultText message = prm_no_stacks_message();
+      (void)promise_drop_closure(closure, MS_GUARD_FAULT, &message);
+      prm_work_ended(id, MS_GUARD_FAULT, message);
     }
   } else if (op == MAIL_ENDED) {
     const ptrdiff_t row = promise_row_of(id);

@@ -461,6 +461,7 @@ static void wrk_main(void *argument) {
   if (index == MS_NO_ISOLATE) {
     atomic_store(&self->failed, 1);
     ms_sched_teardown();
+    if (wrk_config.finish != NULL) wrk_config.finish();
     return;
   }
   atomic_store_explicit(&self->isolate, index, memory_order_release);
