@@ -100,6 +100,13 @@ fn XmlNode.text() String {
 	return out
 }
 
+fn is_element_named(node &XmlNode, name &String) Bool {
+	return match node {
+		XmlElement(tag, _, _) => tag == name
+		_ => false
+	}
+}
+
 // Returns the first direct child element named `name` as a view, or null.
 fn hold XmlNode.find(name &String) &XmlNode? {
 	match self {
@@ -107,7 +114,7 @@ fn hold XmlNode.find(name &String) &XmlNode? {
 			var i UInt = 0
 
 			while i < children.length() {
-				if children[i].tag() == name { return children[i] }
+				if is_element_named(children[i], name) { return children[i] }
 
 				i += 1
 			}
@@ -120,7 +127,18 @@ fn hold XmlNode.find(name &String) &XmlNode? {
 
 // Returns every direct child element named `name`, in order.
 fn XmlNode.find_all(name &String) List[XmlNode] {
-	return self.children().filter(child => child.tag() == name)
+	var out = List[XmlNode]()
+
+	match self {
+		XmlElement(_, _, children) => {
+			for child in children {
+				if is_element_named(child, name) { out.append(child.clone()) }
+			}
+		}
+		_ => void
+	}
+
+	return out
 }
 
 fn collect_text(node &XmlNode, var out &String) Void {

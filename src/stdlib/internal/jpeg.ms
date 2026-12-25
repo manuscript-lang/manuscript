@@ -342,7 +342,14 @@ fn var JpegBits.refine_runs(
 		if rs == null { return zi }
 
 		r := rs / 16
-		is_value := rs % 16 != 0
+		size := rs % 16
+
+		if size > 1 {
+			self.failed = true
+			return zi
+		}
+
+		is_value := size != 0
 
 		if not is_value and r != 15 {
 			self.eobrun = self.run_length(data, r)
@@ -617,9 +624,9 @@ fn JpegColor.store_cmyk(var pixels &List[UInt8], at UInt, s &List[Int]) Void {
 	var tk = s[3]
 
 	if self.adobe == 2 {
-		t0 = 255 - ycc_red(s[0], s[2])
-		t1 = 255 - ycc_green(s[0], s[1], s[2])
-		t2 = 255 - ycc_blue(s[0], s[1])
+		t0 = 255 - byte(ycc_red(s[0], s[2])).to_int()
+		t1 = 255 - byte(ycc_green(s[0], s[1], s[2])).to_int()
+		t2 = 255 - byte(ycc_blue(s[0], s[1])).to_int()
 	}
 
 	if self.adobe == NO_CODE {

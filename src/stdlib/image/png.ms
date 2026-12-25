@@ -187,6 +187,15 @@ fn png_data_chunk(var info &PngInfo, data &Bytes, chunk &Chunk) Void! {
 
 	if chunk.kind == CHUNK_TRNS {
 		if info.idat_seen { return error(bad("PNG transparency after pixel data")) }
+		if info.color == PngColor.GrayAlpha or info.color == PngColor.Rgba {
+			return error(bad("PNG transparency chunk not allowed for alpha color type"))
+		}
+		if info.color == PngColor.Gray and chunk.length != 2 {
+			return error(bad("bad PNG gray transparency chunk length"))
+		}
+		if info.color == PngColor.Rgb and chunk.length != 6 {
+			return error(bad("bad PNG RGB transparency chunk length"))
+		}
 
 		info.transparency = png_bytes(data, chunk)
 		return ok(void)
@@ -261,6 +270,12 @@ fn png_check(info &PngInfo) Void! {
 	}
 	if info.color == PngColor.Indexed and info.palette.is_empty() {
 		return error(bad("indexed PNG without a palette"))
+	}
+	if (
+		info.color == PngColor.Indexed
+		and info.transparency.length() * 3 > info.palette.length()
+	) {
+		return error(bad("PNG transparency exceeds palette size"))
 	}
 }
 

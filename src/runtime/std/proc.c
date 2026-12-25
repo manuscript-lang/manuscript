@@ -282,7 +282,10 @@ static void child_spawn_op(MsServiceOp *base) {
     }
     uv_read_start((uv_stream_t *)&r->pipes[1], on_alloc, on_read);
     uv_read_start((uv_stream_t *)&r->pipes[2], on_alloc, on_read);
-    if (r->timeout_ns >= 0) uv_timer_start(&r->deadline, on_deadline, (uint64_t)(r->timeout_ns / 1000000), 0);
+    if (r->timeout_ns >= 0) {
+      const uint64_t ms = r->timeout_ns == 0 ? 0 : (uint64_t)(r->timeout_ns - 1) / 1000000 + 1;
+      uv_timer_start(&r->deadline, on_deadline, ms, 0);
+    }
   }
   c->started = true;
   ms_service_op_done(base, 0);
