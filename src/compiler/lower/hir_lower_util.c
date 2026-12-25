@@ -33,7 +33,7 @@ void hl_emit_live_cleanup(HirLowerCtx *hl, bool unwind_pause) {
       const uint32_t idx = i - 1;
       if (hl->res_closer[idx] == MIR_NONE || hl->res_live[idx] == MIR_NONE) continue;
       if (hl->borrowed_local != NULL && hl->borrowed_local[idx] != 0 && hl->borrowed_local[idx] != 4) continue;
-      if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, true, true);
+      if (!hl_emit_res_field_unwind(hl, idx)) hl_emit_guarded_cleanup(hl, idx, true, false);
     }
     hl_call_void_rt(hl, "msrt_shield_exit");
     if (unwind_pause) hl_call_void_rt(hl, "msrt_unwinding_resume");
@@ -629,7 +629,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
           needs_slot[hfn->places.ptr[s.dst].root] = 1;
         }
         if (s.rvalue.a.place < hfn->places.len &&
-            (s.rvalue.kind == HRV_ADDR_OF || s.rvalue.kind == HRV_ITER_INIT ||
+            (s.rvalue.kind == HRV_ADDR_OF || (s.rvalue.kind == HRV_ITER_INIT && s.rvalue.op == 0) ||
              (s.rvalue.kind == HRV_REF &&
               (hfn->locals.ptr[hfn->places.ptr[s.rvalue.a.place].root].flags & HIR_LF_VAR) != 0))) {
           needs_slot[hfn->places.ptr[s.rvalue.a.place].root] = 1;
@@ -666,10 +666,11 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
       if (t.nargs == 3) mark_place_slot(hfn, t.args[0].place, needs_slot);
       continue;
     }
+    const MirTy dst_mty = t.dst < hfn->places.len ? hl_place_mty(cx, subst, hfn, t.dst, recv_mty) : MIR_VOID;
+    const bool ret_ref = dst_mty != MIR_NONE && dst_mty != MIR_VOID && mir_ty_holds_borrow_or_ref(cx->module, dst_mty);
     for (uint32_t i = 0; i < call->arg_count && i < t.nargs; i++) {
-      if ((call->args[i].flags & MS_PARAM_VAR) != 0) {
+      if ((call->args[i].flags & MS_PARAM_VAR) != 0 || (ret_ref && (call->args[i].flags & MS_PARAM_HOLD) != 0))
         mark_place_slot(hfn, hl_call_arg_op(&t, call, i).place, needs_slot);
-      }
     }
     if (t.value.place != HIR_NO_PLACE) {
       const MirTy cty = hl_place_mty(cx, subst, hfn, t.value.place, recv_mty);
@@ -689,9 +690,12 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
       const MsMethodEntry *entry = ms_check_method_at(cx->program, call->callee.decl.module, call->callee.decl.node);
       if (entry != NULL && entry->source != NULL && entry->source->mutating) mark_place_slot(hfn, t.args[0].place, needs_slot);
     }
-    const MirTy dst_mty = t.dst < hfn->places.len ? hl_place_mty(cx, subst, hfn, t.dst, recv_mty) : MIR_VOID;
-    if (dst_mty != MIR_NONE && dst_mty != MIR_VOID && mir_ty_holds_borrow_or_ref(cx->module, dst_mty)) {
-      for (uint32_t j = 0; j < t.nargs; j++) mark_place_slot(hfn, t.args[j].place, needs_slot);
+    if (ret_ref) {
+      if ((call->callee.kind == MS_REF_TYPE || call->callee.kind == MS_REF_CASE) && dst_mty != MIR_PTR)
+        for (uint32_t j = 0; j < t.nargs; j++) mark_place_slot(hfn, t.args[j].place, needs_slot);
+      else if ((call->callee.kind == MS_REF_METHOD || call->callee.kind == MS_REF_OPERATION) && t.nargs >= 1 &&
+               hir_declared_view_result(cx->program, &call->callee))
+        mark_place_slot(hfn, t.args[0].place, needs_slot);
     }
   }
   for (size_t i = 0; i < nlocals; i++) {

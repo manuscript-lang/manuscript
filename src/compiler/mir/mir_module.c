@@ -609,7 +609,8 @@ static bool rc_inst_parks(const MirModule *module, const MirFunc *func, const bo
 
 static bool parks_non_rc(const MirModule *module, const MirInst *inst) {
   return mir_call_ind(inst) || mir_call_method(inst) || inst->op == MOP_FaultSite || mir_release_is_iface_destroy(inst) ||
-         (mir_call_ext(inst) && !module->externs.ptr[inst->imm.a].noreturn && !module->externs.ptr[inst->imm.a].leaf);
+         (mir_call_ext(inst) && !module->externs.ptr[inst->imm.a].noreturn && !module->externs.ptr[inst->imm.a].leaf &&
+          module->externs.ptr[inst->imm.a].role != MR_SHIELD_ENTER);
 }
 static bool parks_directly(const MirModule *m, const MirFunc *f, const MirInst *i) { return parks_non_rc(m, i) || rc_inst_parks(m, f, NULL, i); }
 bool mir_inst_parks(const MirModule *m, const MirFunc *f, const bool *p, const MirInst *i) { return parks_non_rc(m, i) || (mir_call_fn(i) && p[i->imm.a]) || rc_inst_parks(m, f, p, i); }
@@ -636,7 +637,8 @@ bool *mir_parking_funcs(MsArena *arena, const MirModule *module) {
 }
 
 bool mir_unwind_step(const MirModule *module, const MirFunc *func, const bool *parks, const MirInst *inst, MirUnwindState *state) {
-  if (mir_call_ext(inst) && module->externs.ptr[inst->imm.a].role == MR_UNWINDING) { *state = (MirUnwindState){.site = MIR_NONE}; return true; }
+  const uint8_t r = mir_call_ext(inst) ? module->externs.ptr[inst->imm.a].role : (uint8_t)MR_NONE;
+  if (r == MR_UNWINDING || r == MR_SHIELD_ENTER) { *state = (MirUnwindState){.site = MIR_NONE}; return r == MR_UNWINDING; }
   if (inst->op == MOP_FaultSite) *state = (MirUnwindState){.pending = state->pending, .faulted = true, .site = inst->res};
   else if (mir_inst_parks(module, func, parks, inst)) state->pending = true;
   return false;
@@ -987,14 +989,11 @@ static MirValue array_elem_ptr(MirBuilder *b, MirValue arr, MirValue idx, MirTy 
 }
 MirValue mir_b_array_get(MirBuilder *b, MirValue arr, MirValue idx, MirTy elem) { return mir_b_load(b, array_elem_ptr(b, arr, idx, elem), elem); }
 void mir_b_array_set(MirBuilder *b, MirValue arr, MirValue idx, MirValue val, MirTy elem) {
-  const MirValue at = array_elem_ptr(b, arr, idx, elem);
-  const bool owns = mir_needs_drop(b->module, elem);
+  const MirValue at = array_elem_ptr(b, arr, idx, elem); const bool owns = mir_needs_drop(b->module, elem);
   const MirValue old = owns ? mir_b_take(b, at, elem) : MIR_NONE;
-  mir_b_store_or_put(b, at, val, owns);
-  if (owns) mir_b_drop(b, old);
+  mir_b_store_or_put(b, at, val, owns); if (owns) mir_b_drop(b, old);
 }
 
 void mir_b_free(MirBuilder *b, MirValue ptr) {
-  const MirTy p = MIR_PTR;
-  (void)mir_b_call_rt(b, mir_extern_get(b->module, ms_span_of_text("msrt_free"), &p, 1, MIR_VOID, true, MR_NONE), &ptr, 1);
+  const MirTy p = MIR_PTR; (void)mir_b_call_rt(b, mir_extern_get(b->module, ms_span_of_text("msrt_free"), &p, 1, MIR_VOID, true, MR_NONE), &ptr, 1);
 }

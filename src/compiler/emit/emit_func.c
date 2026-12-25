@@ -118,7 +118,7 @@ static bool func_is_drop(const EmitCx *cx) {
 }
 
 static void flag_is_clear(EmitCx *cx, MsStrBuild *out) {
-  if (func_is_drop(cx)) return;
+  if (!cx->unwind_byte || func_is_drop(cx)) return;
   const uint32_t n = cx->next++;
   ms_strbuild_printf(out, "  %%uc%u = load i8, ptr %%ubp, !tbaa !%d\n  %%uz%u = icmp eq i8 %%uc%u, 0\n  call void @llvm.assume(i1 %%uz%u)\n",
                      n, EMIT_TBAA_FLAG_TAG, n, n, n);

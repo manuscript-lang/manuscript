@@ -169,6 +169,7 @@ uint32_t lower_drop_thunk(Lower *cx, const char *prefix, MirTy ty);
 const MsSymbol *lower_find_std_fn(const Lower *cx, MsSpan name, bool require_external);
 const char *fn_native_repr(MsSpan type);
 MirRole fn_native_role(MsSpan name);
+bool fn_native_is_leaf(MsSpan name);
 bool fn_number_bits(MsSpan text, uint64_t *out);
 MirValue lower_slot_eq(Lower *cx, MirBuilder *b, MirValue left, MirValue right, MirTy ty);
 MirValue lower_slot_hash(Lower *cx, MirBuilder *b, MirValue value, MirTy ty);

@@ -190,6 +190,20 @@ MirRole fn_native_role(MsSpan name) {
   return MR_NONE;
 }
 
+bool fn_native_is_leaf(MsSpan name) {
+  static const char *const LEAVES[] = {
+      "msrt_string_split",      "msrt_string_contains",   "msrt_string_starts_with", "msrt_string_ends_with",
+      "msrt_string_index_of",   "msrt_string_last_index_of", "msrt_string_count",    "msrt_string_compare",
+      "msrt_string_parse_int",  "msrt_string_parse_uint", "msrt_string_parse_float", "msrt_string_trim",
+      "msrt_string_trim_start", "msrt_string_trim_end",   "msrt_string_trim_by",     "msrt_string_to_bytes",
+      "msrt_string_chars",
+  };
+  for (size_t i = 0; i < MS_COUNT_OF(LEAVES); i++) {
+    if (ms_span_is_text(name, LEAVES[i])) return true;
+  }
+  return false;
+}
+
 bool fn_number_bits(MsSpan text, uint64_t *out) {
   uint8_t byte_val = 0;
   if (ms_decode_byte_literal(text, &byte_val)) {
