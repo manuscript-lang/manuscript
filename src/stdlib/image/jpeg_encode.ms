@@ -117,10 +117,7 @@ fn bit_length(value Int) UInt {
 // The matrix is symmetric: row 7 - k is row k with the sign of odd columns flipped.
 // So a column's sum over eight inputs is a sum over four sums (even columns) or
 // four differences (odd columns) of mirrored inputs, half the multiplications.
-fn jpeg_rows(plane &List[Int], stride, x0, y0 UInt) List[Int] {
-	var tmp = [0].repeated(64)
-	var mirror = [0].repeated(8)
-
+fn jpeg_rows(plane &List[Int], stride, x0, y0 UInt, var tmp, mirror &List[Int]) Void {
 	for y in 0..BLOCK {
 		row := (y0 + y) * stride + x0
 
@@ -140,18 +137,17 @@ fn jpeg_rows(plane &List[Int], stride, x0, y0 UInt) List[Int] {
 			tmp[y * 8 + u] = sum
 		}
 	}
-
-	return tmp
 }
 
-// Forward DCT and quantization of the 8x8 block at (x0, y0); returns 64 levels in
-// jpeg_zigzag order.
-fn jpeg_forward(plane &List[Int], stride, x0, y0 UInt, quant &List[UInt]) List[Int] {
-	tmp := jpeg_rows(plane, stride, x0, y0)
+// Forward DCT and quantization of the 8x8 block at (x0, y0); writes 64 levels in
+// jpeg_zigzag order into `levels`.
+fn jpeg_forward(
+	plane &List[Int], stride, x0, y0 UInt, quant &List[UInt], var tmp, mirror, folded,
+	levels &List[Int]
+) Void {
+	jpeg_rows(plane, stride, x0, y0, tmp, mirror)
 
 	// Sums (indices 0..31) and differences (32..63) of rows k and 7 - k, per column.
-	var folded = [0].repeated(BLOCK_AREA)
-
 	for k in 0..HALF_BLOCK {
 		for u in 0..BLOCK {
 			a := tmp[k * 8 + u]
@@ -160,8 +156,6 @@ fn jpeg_forward(plane &List[Int], stride, x0, y0 UInt, quant &List[UInt]) List[I
 			folded[32 + k * 8 + u] = a - b
 		}
 	}
-
-	var levels = [0].repeated(BLOCK_AREA)
 
 	for zi in 0..BLOCK_AREA {
 		at := jpeg_zigzag[zi]
@@ -184,8 +178,6 @@ fn jpeg_forward(plane &List[Int], stride, x0, y0 UInt, quant &List[UInt]) List[I
 			}
 		)
 	}
-
-	return levels
 }
 
 fn jpeg_emit(
@@ -437,6 +429,10 @@ type JpegScan {
 		jpeg_codes(jpeg_ac_luma_counts, jpeg_ac_luma_values),
 		jpeg_codes(jpeg_ac_chroma_counts, jpeg_ac_chroma_values)
 	]
+	tmp List[Int] = [0].repeated(BLOCK_AREA)
+	mirror List[Int] = [0].repeated(BLOCK)
+	folded List[Int] = [0].repeated(BLOCK_AREA)
+	levels List[Int] = [0].repeated(BLOCK_AREA)
 }
 
 // Ends the interval: pads to a byte, writes restart marker number `n`, and resets the
@@ -449,9 +445,12 @@ fn var JpegScan.restart(n UInt) Void {
 
 fn var JpegScan.emit_block(plane &List[Int], stride, x0, y0, ch UInt) Void {
 	ti UInt := if ch == 0 { 0 } else { 1 }
-	levels := jpeg_forward(plane, stride, x0, y0, self.quants[ti])
-	jpeg_emit(self.w, levels, self.pred[ch], self.dcs[ti], self.acs[ti])
-	self.pred[ch] = levels[0]
+	jpeg_forward(
+		plane, stride, x0, y0, self.quants[ti], self.tmp, self.mirror, self.folded,
+		self.levels
+	)
+	jpeg_emit(self.w, self.levels, self.pred[ch], self.dcs[ti], self.acs[ti])
+	self.pred[ch] = self.levels[0]
 }
 
 // Codes the MCU at (`mx`, `my`): its luma blocks, then one block per chroma plane.

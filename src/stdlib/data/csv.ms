@@ -298,7 +298,9 @@ fn needs_quotes(field, specials &String) Bool {
 	if field.contains_any(specials) { return true }
 
 	first := field.scalar_at(0)
-	if first <= 32 or first >= 127 { return field.chars()[0].trim() == "" }
+	if first <= 32 or first >= 127 {
+		return field.trim_start().length() != field.length()
+	}
 
 	return field == "\\."
 }

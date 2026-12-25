@@ -390,7 +390,9 @@ fn Bytes.float64_be(at UInt) Float! {
 // Joins the parts end to end into one new Bytes; an empty list gives empty bytes.
 // It allocates once and copies each part once, unlike repeated `concat`.
 export fn join(parts &List[Bytes]) Bytes {
-	total := parts.map(part => part.length()).sum()
+	var total UInt = 0
+	for part in parts { total += part.length() }
+
 	var out = BytesBuilder()
 	out.reserve(total)
 	for part in parts {

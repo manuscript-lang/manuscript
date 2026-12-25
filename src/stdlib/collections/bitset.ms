@@ -54,7 +54,11 @@ fn BitSet.contains(index UInt) Bool {
 
 // Returns the number of members.
 fn BitSet.length() UInt {
-	return self.words.map(word => count_ones(word).to_uint64() or 0).sum()
+	var total UInt = 0
+	for word in self.words {
+		total += count_ones(word).to_uint64() or 0
+	}
+	return total
 }
 
 // Reports whether the set has no members.

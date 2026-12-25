@@ -218,28 +218,31 @@ fn bmp_masks(var info &BmpInfo, data &Bytes) Void! {
 	info.alpha = info.bits == 32 and (not info.bitfields or info.masks[3] != 0)
 }
 
-// The [r, g, b, a] of the 24- or 32-bit pixel at `at`; callers pass offsets inside
-// the pixel rows.
-fn bmp_direct(info &BmpInfo, data &Bytes, at UInt) List[UInt] {
+// Writes the 24- or 32-bit pixel at `at` into `pixels[out..out+m]`.
+fn bmp_write_direct(
+	info &BmpInfo, data &Bytes, at, out UInt, var pixels &List[UInt8]
+) Void {
 	if info.bitfields {
 		v := data.uint32_le(at).get_or(0).to_uint64()
-		a := if info.alpha { mask_channel(v, info.shifts[3], info.peaks[3]) } else { 255 }
-		return [
-			mask_channel(v, info.shifts[0], info.peaks[0]),
-			mask_channel(v, info.shifts[1], info.peaks[1]),
-			mask_channel(v, info.shifts[2], info.peaks[2]), a
-		]
+		pixels[out] = byte_up(mask_channel(v, info.shifts[0], info.peaks[0]))
+		pixels[out + 1] = byte_up(mask_channel(v, info.shifts[1], info.peaks[1]))
+		pixels[out + 2] = byte_up(mask_channel(v, info.shifts[2], info.peaks[2]))
+		if info.alpha {
+			pixels[out + 3] = byte_up(mask_channel(v, info.shifts[3], info.peaks[3]))
+		}
+		return
 	}
 
-	a := if info.alpha { data.get(at + 3).to_uint64() } else { 255 }
-	return [
-		data.get(at + 2).to_uint64(), data.get(at + 1).to_uint64(),
-		data.get(at).to_uint64(), a
-	]
+	pixels[out] = data.get(at + 2)
+	pixels[out + 1] = data.get(at + 1)
+	pixels[out + 2] = data.get(at)
+	if info.alpha { pixels[out + 3] = data.get(at + 3) }
 }
 
-// The [r, g, b, a] of the palette pixel `x` of the row starting at `base`.
-fn bmp_indexed(info &BmpInfo, data &Bytes, base, x UInt) List[UInt]! {
+// Writes the palette pixel `x` of the row starting at `base` into `pixels[out..out+3]`.
+fn bmp_write_indexed(
+	info &BmpInfo, data &Bytes, base, x, out UInt, var pixels &List[UInt8]
+) Void! {
 	bit := x * info.bits
 	shift := (8 - info.bits - bit % 8).to_int_wrapping()
 	index := (
@@ -251,21 +254,9 @@ fn bmp_indexed(info &BmpInfo, data &Bytes, base, x UInt) List[UInt]! {
 	}
 
 	p := info.palette_at + index * info.entry
-	return ok(
-		[
-			data.get(p + 2).to_uint64(), data.get(p + 1).to_uint64(),
-			data.get(p).to_uint64(), 255
-		]
-	)
-}
-
-// The [r, g, b, a] of pixel (`x`, `y`), counting rows from the top of the picture.
-fn bmp_pixel(info &BmpInfo, data &Bytes, x, y UInt) List[UInt]! {
-	source_row := if info.top_down { y } else { info.height - 1 - y }
-	base := info.offset + source_row * bmp_row(info)
-	if info.bits < 24 { return bmp_indexed(info, data, base, x) }
-
-	return ok(bmp_direct(info, data, base + x * (info.bits / 8)))
+	pixels[out] = data.get(p + 2)
+	pixels[out + 1] = data.get(p + 1)
+	pixels[out + 2] = data.get(p)
 }
 
 // Decodes an uncompressed BMP, or a 32-bit BMP with bit-field masks, into a raster of 3
@@ -283,13 +274,23 @@ export fn decode_bmp(data &Bytes, max_pixels UInt?) Image! {
 	if info.alpha { m = 4 }
 
 	var pixels List[UInt8] = [0].repeated(count * m)
+	row_bytes := bmp_row(info)
+	pixel_step := info.bits / 8
 
 	for y in 0..info.height {
-		for x in 0..info.width {
-			rgba := bmp_pixel(info, data, x, y)?
-			out := (y * info.width + x) * m
-			for c in 0..m {
-				pixels[out + c] = byte_up(rgba[c])
+		source_row := if info.top_down { y } else { info.height - 1 - y }
+		base := info.offset + source_row * row_bytes
+		row_out := y * info.width * m
+
+		if info.bits < 24 {
+			for x in 0..info.width {
+				bmp_write_indexed(info, data, base, x, row_out + x * m, pixels)?
+			}
+		} else {
+			for x in 0..info.width {
+				bmp_write_direct(
+					info, data, base + x * pixel_step, row_out + x * m, pixels
+				)
 			}
 		}
 	}
