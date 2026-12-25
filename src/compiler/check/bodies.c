@@ -272,19 +272,25 @@ static void statement(Body *body, const MsStmt *stmt) {
   case MS_S_BIND: stmt_bind(body, stmt); break;
   case MS_S_ASSIGN: stmt_assign(body, stmt); break;
   case MS_S_CALL: body->statement_match = stmt->u.expr; body_check_call_statement(body, stmt, body_expr(body, stmt->u.expr, MS_TY_NONE)); break;
-  case MS_S_RETURN:
+  case MS_S_RETURN: {
+    const MsTyTable *t = &body->program->types;
+    const bool prev_settled = body->returned != MS_TY_NONE && !ms_ty_has_invalid(t, body->returned) && !body_has_foreign_variable(body, body->returned);
+    const MsTy want = body->result != MS_TY_NONE ? body->result : (prev_settled ? body->returned : MS_TY_NONE);
     if (stmt->u.expr != NULL) {
       body->saw_return = true;
-      const MsTy returned = body->result == MS_TY_NONE && body->hint != MS_TY_NONE ? body_expr(body, stmt->u.expr, body->hint) : body_expect(body, stmt->u.expr, body->result, CONTEXT_TEXT("the return value"));
-      const MsTyTable *t = &body->program->types;
+      const MsTy returned = want == MS_TY_NONE && body->hint != MS_TY_NONE ? body_expr(body, stmt->u.expr, body->hint) : body_expect(body, stmt->u.expr, want, CONTEXT_TEXT("the return value"));
       const bool settles = body->returned_expr != NULL && (ms_ty_has_invalid(t, body->returned) || body_has_foreign_variable(body, body->returned)) && !ms_ty_has_invalid(t, returned) && !body_has_foreign_variable(body, returned);
       if (settles && uninferred_call(body, body->returned_expr)) (void)body_expr(body, body->returned_expr, returned);
       if (body->returned == MS_TY_NONE || settles) { body->returned_expr = stmt->u.expr; body->returned = returned; }
-    } else if (!body->quiet && body->result != MS_TY_NONE && !ms_ty_has_invalid(&body->program->types, body->result) && !result_is_unit(&body->program->types, body->result)) {
-      body_reportf(body, stmt->pos, MS_CHECK_TYPE, "bare return requires Void or Void!; this function returns %T, so write %s", body->result,
-                   ms_ty_unwrap_result(&body->program->types, body->result) != MS_TY_NONE ? "'return ok(value)' for success or 'return error(e)' for failure" : "'return <value>'");
+    } else if (want == MS_TY_NONE) {
+      body->saw_return = true;
+      if (body->returned == MS_TY_NONE) body->returned = body_primitive(body, MS_BUILTIN_Void);
+    } else if (!body->quiet && !ms_ty_has_invalid(t, want) && !result_is_unit(t, want)) {
+      body_reportf(body, stmt->pos, MS_CHECK_TYPE, "bare return requires Void or Void!; this function returns %T, so write %s", want,
+                   ms_ty_unwrap_result(t, want) != MS_TY_NONE ? "'return ok(value)' for success or 'return error(e)' for failure" : "'return <value>'");
     }
     break;
+  }
   case MS_S_IF: stmt_if(body, stmt); break;
   case MS_S_WHILE: {
     (void)body_expect(body, stmt->u.loop.cond, body_primitive(body, MS_BUILTIN_Bool), CONTEXT_TEXT("a while condition"));
@@ -583,9 +589,14 @@ static MsFlow stmt_flow(const FallCtx *ctx, const MsStmt *stmt) {
 
 MsFlow ms_check_stmt_flow(const MsCheckProgram *program, const MsFacts *facts, const MsStmt *stmt) { return stmt_flow(&(FallCtx){program, facts}, stmt); }
 
-void ms_check_fallthrough_body(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsPos pos, MsTy result) {
-  if (!ms_check_is_user_module(program, module) || func->external || result == MS_TY_NONE || ms_ty_has_invalid(&program->types, result) || result_is_unit(&program->types, result)) return;
-  const MsFlow end = block_flow(&(FallCtx){program, &program->modules.ptr[module].facts}, func->body);
+void ms_check_fallthrough_stmts(MsCheckProgram *program, uint32_t module, MsStmts stmts, MsPos pos, MsTy result) {
+  if (!ms_check_is_user_module(program, module) || result == MS_TY_NONE || ms_ty_has_invalid(&program->types, result) || result_is_unit(&program->types, result)) return;
+  const MsFlow end = block_flow(&(FallCtx){program, &program->modules.ptr[module].facts}, stmts);
   if (!end.falls || end.unsure) return;
   ms_check_reportf(program, module, pos, MS_CODE(3000, 6), "reachable fallthrough in function returning %T; end every path with 'return <%T>' (or make the last branch return)", result, result);
+}
+
+void ms_check_fallthrough_body(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsPos pos, MsTy result) {
+  if (func->external) return;
+  ms_check_fallthrough_stmts(program, module, func->body, pos, result);
 }

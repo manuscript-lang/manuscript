@@ -554,6 +554,7 @@ static MsTy lambda_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const bool unknown_return = result == MS_TY_NONE && body->saw_return && body->returned == MS_TY_NONE;
   if (result == MS_TY_NONE) result = body->returned;
   const MsTy final_result = result != MS_TY_NONE || unknown_return ? result : body_primitive(body, MS_BUILTIN_Void);
+  if (!body->quiet) ms_check_fallthrough_stmts(body->program, body->module, expr->u.lambda.body, expr->pos, final_result);
   const bool result_ref = expr->u.lambda.result != NULL ? expr->u.lambda.result->is_ref : (shaped && ms_ty_result_ref(t, expected));
   body_check_pending_try(body, saved_tries, final_result);
   body->pending_tries.len = saved_tries; body->saw_return = saved_saw; body->result = saved_res; body->hint = saved_hint; body->returned = saved_ret; body->returned_expr = saved_ret_expr;
