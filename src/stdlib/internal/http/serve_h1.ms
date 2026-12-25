@@ -244,7 +244,7 @@ fn drain_round(
 	if ms_serve_rt_conn_get(conn, CONN_UNREAD_LEN) > 0 {
 		fres := h1_body_feed(dec, msstd_serve_rt_conn_unread(conn), decoded)
 		ms_serve_rt_conn_consume(conn, fres.used)
-		dropped = decoded.length()
+		dropped = fres.used
 		decoded.clear()
 		if not fres.ok { return null }
 		if h1_body_is_done(dec) { return dropped }

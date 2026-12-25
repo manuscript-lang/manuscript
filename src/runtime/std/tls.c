@@ -151,7 +151,7 @@ static void push_der(MsList *list, X509 *cert) {
 /* The facts of the TLS session of `handle`; false when it has none. The peer's certificates are its leaf unless the
  * chain starts with it, then the chain. */
 uint8_t ms_tls_info(const void *handle, MsTlsInfo *out) {
-  SSL *ssl = ms_net_conn_ssl(handle);
+  SSL *ssl = ms_net_conn_ssl_lock(handle);
   if (ssl == NULL) return 0;
   const SSL *s = ssl;
   out->version = SSL_version(s);
@@ -172,6 +172,7 @@ uint8_t ms_tls_info(const void *handle, MsTlsInfo *out) {
   for (int i = 0; i < chain_len; i++) push_der(&out->certs, sk_X509_value(chain, i));
   X509_free(leaf);
   out->verified = ms_net_ssl_verified(s);
+  ms_net_conn_ssl_unlock(handle);
   return 1;
 }
 
