@@ -139,7 +139,7 @@ export fn block_lead(context &Context) BlockLead! {
 	seq := sequence(first)
 	colon := not seq and (boundary(first, colon: true) != null or indicator(first, 63))
 	if (
-		context.split_line != NO_ROW and context.index == context.split_line + 1
+		context.split_line != NO_ROW and context.index == context.split_line
 		and (seq or colon)
 	) {
 		return error(invalid(
@@ -483,17 +483,19 @@ export fn open_text(text &String, max_depth, max_values UInt?) Context! {
 	return ok(context)
 }
 
-// Splits content after a `--- ` marker onto a line of its own.
-fn split_inline_start(var context &Context) Void {
-	if context.index >= context.lines.length() { return }
-	if not inline_start(context.lines[context.index]) { return }
+// Strips a `--- ` marker from the current line in place when followed by inline
+// content.
+fn split_inline_start(var context &Context) Bool {
+	if context.index >= context.lines.length() { return false }
+	if not inline_start(context.lines[context.index]) { return false }
 
 	line := context.lines[context.index]
 	rest := line.slice(4, line.length())
-	if blank_trim_view(rest).starts_with("#") { return }
+	if blank_trim_view(rest).starts_with("#") { return false }
 
 	context.split_line = context.index
-	context.lines.splice(context.index, 1, ["---", rest])
+	context.lines[context.index] = rest
+	return true
 }
 
 // Whether the current line is the marker text `marker` once its comment is removed.
@@ -528,7 +530,11 @@ export fn open_document(var context &Context) Bool! {
 	}
 
 	// Content after the marker on the same line starts the document body.
-	split_inline_start(context)
+	if split_inline_start(context) {
+		skip(context)
+		return ok(true)
+	}
+
 	if not at_marker(context, "---") { return ok(false) }
 
 	context.index += 1

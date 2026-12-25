@@ -231,6 +231,11 @@ fn var Buf[T].clear_plain() Void {
 	self.len = 0
 }
 
+// Shrinks a POD/byte buffer to `new_len` without reallocating or copying.
+fn var Buf[T].truncate_plain(new_len UInt) Void {
+	if new_len < self.len { self.len = new_len }
+}
+
 // Moves `count` elements starting at `start` bitwise into a fresh owning buffer.
 fn take_range[T](buf &Buf[T], start, count UInt) Buf[T] {
 	var out = buf_empty[T]()
