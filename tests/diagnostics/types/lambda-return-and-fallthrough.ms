@@ -29,7 +29,7 @@ fn inferred_fallthrough() Void {
 	}
 	void f(0)
 }
-// expect-error: MS3001
-// expect-error: MS3000
-// expect-error: MS3000
-// expect-error: MS3000
+// expect-error: MS3001 6:16 expected Int, found String (in the return value)
+// expect-error: MS3000 14:9 bare return requires Void or Void!; this function returns Int, so write 'return <value>'
+// expect-error: MS3000 20:10 reachable fallthrough in function returning Int; end every path with 'return <Int>' (or make the last branch return)
+// expect-error: MS3000 27:10 reachable fallthrough in function returning Int; end every path with 'return <Int>' (or make the last branch return)
