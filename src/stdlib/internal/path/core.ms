@@ -335,19 +335,39 @@ export fn bytes_join(windows Bool, first, second &Bytes) Bytes {
 	return bytes_clean(windows, joined.build())
 }
 
+fn windows_within_path(prefix, whole &Bytes) Bool {
+	if prefix.is_empty() { return true }
+
+	p_pre := parse_prefix(prefix, true)
+	w_pre := parse_prefix(whole, true)
+	if p_pre.kind != w_pre.kind or p_pre.physical_root != w_pre.physical_root {
+		return false
+	}
+
+	p_elems := split_fs_byte_elements(true, prefix)
+	w_elems := split_fs_byte_elements(true, whole)
+	if p_elems.length() > w_elems.length() { return false }
+
+	for i in 0..p_elems.length() {
+		if not same_element(true, p_elems[i], w_elems[i]) { return false }
+	}
+	return true
+}
+
 export fn bytes_within_path(windows Bool, source, target &Bytes) Bool {
 	prefix := bytes_clean(windows, source)
 	whole := bytes_clean(windows, target)
+	if windows { return windows_within_path(prefix, whole) }
 	if not whole.starts_with(prefix) { return false }
 
 	p_len := prefix.length()
 	w_len := whole.length()
 	if p_len == 0 { return true }
 
-	rooted := fs_is_sep_byte(prefix[p_len - 1], windows, false)
+	rooted := fs_is_sep_byte(prefix[p_len - 1], false, false)
 	if rooted or w_len == p_len { return true }
 
-	return fs_is_sep_byte(whole[p_len], windows, false)
+	return fs_is_sep_byte(whole[p_len], false, false)
 }
 
 fn split_fs_byte_elements(windows Bool, raw &Bytes) List[Bytes] {

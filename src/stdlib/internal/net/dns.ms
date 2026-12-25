@@ -148,6 +148,10 @@ fn ask_server(server, name &String, question &DnsQuestion, deadline UInt) DnsAns
 	if not parsed.truncated { return ok(parsed) }
 
 	tcp_reply := exchange_tcp(server, query, deadline)?
+	if (tcp_reply.length() < 2 or tcp_reply.uint16_be(0).get_or(0).to_uint64() != id) {
+		return error(malformed_response())
+	}
+
 	tcp_parsed := parse_response(tcp_reply, question.qtype, question.kind)
 	if tcp_parsed == null { return error(malformed_response()) }
 

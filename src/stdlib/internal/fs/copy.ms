@@ -414,6 +414,7 @@ fn var Copier.try_clone(
 
 		if made.size > self.bytes {
 			void msstd_io_close(output)
+			void fs_remove(destination, false)
 			void msstd_io_close(input)
 			return error(limit_exceeded())
 		}

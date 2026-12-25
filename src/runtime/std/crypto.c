@@ -7,11 +7,13 @@
 #include <openssl/evp.h>
 #include <openssl/kdf.h>
 #include <openssl/rand.h>
+#include <stdatomic.h>
 #include <string.h>
 #include "abi/abi.h"
 #include "abi/status.h"
 #include "base/alloc.h"
 #include "base/bytes.h"
+#include "runtime/core/alloc.h"
 #include "runtime/std/fail.h"
 #include "runtime/std/crypto_shared.h"
 
@@ -19,6 +21,51 @@ enum { MAX_RANDOM = 16777216, MAX_PBKDF2_LENGTH = 1048576, GCM_TAG = 16, GCM_NON
 
 static const char *const hash_names[MS_HASH_COUNT] = {"MD5",    "SHA1",     "SHA224",   "SHA256",  "SHA384",
                                                       "SHA512", "SHA3-256", "SHA3-384", "SHA3-512"};
+
+/* Cached OpenSSL 3 provider algorithms to avoid per-call provider lookup overhead. */
+static _Atomic(EVP_MAC *) cached_hmac_mac = NULL;
+static _Atomic(EVP_MAC *) cached_poly1305_mac = NULL;
+static _Atomic(EVP_KDF *) cached_hkdf_kdf = NULL;
+static _Atomic(bool) crypto_cache_exit_registered = false;
+
+static void crypto_cache_teardown(void) {
+  EVP_MAC_free(atomic_exchange(&cached_hmac_mac, NULL));
+  EVP_MAC_free(atomic_exchange(&cached_poly1305_mac, NULL));
+  EVP_KDF_free(atomic_exchange(&cached_hkdf_kdf, NULL));
+}
+
+static void crypto_cache_register_exit(void) {
+  if (!atomic_exchange(&crypto_cache_exit_registered, true)) ms_release_at_exit(crypto_cache_teardown);
+}
+
+static EVP_MAC *fetch_cached_mac(_Atomic(EVP_MAC *) *slot, const char *name) {
+  EVP_MAC *mac = atomic_load_explicit(slot, memory_order_acquire);
+  if (mac != NULL) return mac;
+  EVP_MAC *fresh = EVP_MAC_fetch(NULL, name, NULL);
+  if (fresh == NULL) return NULL;
+  EVP_MAC *expected = NULL;
+  if (atomic_compare_exchange_strong_explicit(slot, &expected, fresh, memory_order_acq_rel, memory_order_acquire)) {
+    crypto_cache_register_exit();
+    return fresh;
+  }
+  EVP_MAC_free(fresh);
+  return expected;
+}
+
+static EVP_KDF *fetch_cached_hkdf(void) {
+  EVP_KDF *kdf = atomic_load_explicit(&cached_hkdf_kdf, memory_order_acquire);
+  if (kdf != NULL) return kdf;
+  EVP_KDF *fresh = EVP_KDF_fetch(NULL, "HKDF", NULL);
+  if (fresh == NULL) return NULL;
+  EVP_KDF *expected = NULL;
+  if (atomic_compare_exchange_strong_explicit(&cached_hkdf_kdf, &expected, fresh, memory_order_acq_rel,
+                                              memory_order_acquire)) {
+    crypto_cache_register_exit();
+    return fresh;
+  }
+  EVP_KDF_free(fresh);
+  return expected;
+}
 
 /* ---- random ---- */
 
@@ -59,12 +106,17 @@ uint8_t ms_crypto_digest(int64_t alg, const MsBytes *data, MsBytes *out, MsErr *
 
 /* HMAC of `data` under `key` with the digest `alg` into `buf`; the MAC length, or 0 on failure. */
 static size_t hmac_raw(int64_t alg, MsSpan key, MsSpan data, uint8_t buf[EVP_MAX_MD_SIZE]) {
+  EVP_MAC *mac = fetch_cached_mac(&cached_hmac_mac, "HMAC");
+  EVP_MAC_CTX *ctx = mac != NULL ? EVP_MAC_CTX_new(mac) : NULL;
+  if (ctx == NULL) return 0;
+  OSSL_PARAM params[2] = {OSSL_PARAM_construct_utf8_string("digest", (char *)(uintptr_t)hash_names[alg], 0),
+                          OSSL_PARAM_construct_end()};
   size_t n = 0;
-  const char *name = hash_names[alg];
-  if (EVP_Q_mac(NULL, "HMAC", NULL, name, NULL, crypto_non_null(key), key.len, crypto_non_null(data), data.len, buf,
-                EVP_MAX_MD_SIZE, &n) == NULL)
-    return 0;
-  return n;
+  const bool ok = EVP_MAC_init(ctx, crypto_non_null(key), key.len, params) == 1 &&
+                  EVP_MAC_update(ctx, crypto_non_null(data), data.len) == 1 &&
+                  EVP_MAC_final(ctx, buf, &n, EVP_MAX_MD_SIZE) == 1;
+  EVP_MAC_CTX_free(ctx);
+  return ok ? n : 0;
 }
 
 static bool known_alg(int64_t alg) { return alg >= 0 && alg < MS_HASH_COUNT; }
@@ -101,9 +153,8 @@ uint8_t ms_crypto_hkdf(int64_t alg, const MsBytes *secret, const MsBytes *salt, 
   if (md == NULL) return ms_std_status(MS_STATUS_UNSUPPORTED, err);
   const int size = EVP_MD_get_size(md);
   if (length <= 0 || size <= 0 || length > 255 * (int64_t)size) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  EVP_KDF *kdf = EVP_KDF_fetch(NULL, "HKDF", NULL);
+  EVP_KDF *kdf = fetch_cached_hkdf();
   EVP_KDF_CTX *ctx = kdf != NULL ? EVP_KDF_CTX_new(kdf) : NULL;
-  EVP_KDF_free(kdf);
   if (ctx == NULL) return ms_std_status(MS_STATUS_FAILED, err);
   const MsSpan sec = ms_bytes_span(secret), sl = ms_bytes_span(salt), inf = ms_bytes_span(info);
   const char *digest = hash_names[alg];
@@ -169,10 +220,9 @@ static void hasher_start_md(Hasher *h, const EVP_MD *md) {
 
 static void hasher_start_hmac(Hasher *h, int64_t alg, MsSpan key) {
   if (!known_alg(alg)) return;
-  EVP_MAC *mac = EVP_MAC_fetch(NULL, "HMAC", NULL);
+  EVP_MAC *mac = fetch_cached_mac(&cached_hmac_mac, "HMAC");
   if (mac == NULL) return;
   h->mac_init = EVP_MAC_CTX_new(mac);
-  EVP_MAC_free(mac);
   if (h->mac_init == NULL) return;
   OSSL_PARAM params[2] = {OSSL_PARAM_construct_utf8_string("digest", (char *)(uintptr_t)hash_names[alg], 0),
                           OSSL_PARAM_construct_end()};
@@ -360,11 +410,16 @@ uint8_t ms_aes_stream(int64_t mode, uint8_t decrypt, const MsBytes *key_b, const
   if (!ok) {
     status = ms_std_status(MS_STATUS_FAILED, err);
   } else if (cbc && decrypt) {
-    /* PKCS#7: every one of the last `pad` bytes holds `pad`. */
-    const size_t pad = buf[len - 1];
-    bool good = len == data.len && pad != 0 && pad <= AES_BLOCK && pad <= len;
-    for (size_t i = 0; good && i < pad; i++) good = buf[len - 1 - i] == pad;
-    if (good)
+    /* Constant-time PKCS#7 check: every one of the last `pad` bytes holds `pad`. */
+    const size_t pad = len > 0 ? buf[len - 1] : 0;
+    uint32_t bad =
+        (uint32_t)(len != data.len) | (uint32_t)(pad == 0) | (uint32_t)(pad > AES_BLOCK) | (uint32_t)(pad > len);
+    const size_t limit = len < AES_BLOCK ? len : AES_BLOCK;
+    for (size_t i = 0; i < limit; i++) {
+      const uint32_t in_pad = (uint32_t)(i < pad);
+      bad |= in_pad & (uint32_t)(buf[len - 1 - i] != pad);
+    }
+    if (bad == 0)
       len -= pad;
     else
       status = ms_std_status(MS_STATUS_AUTHENTICATION_FAILED, err);
@@ -419,11 +474,16 @@ uint8_t ms_chacha20(const MsBytes *key_b, const MsBytes *nonce_b, int64_t counte
 uint8_t ms_poly1305(const MsBytes *key_b, const MsBytes *data_b, MsBytes *out, MsErr *err) {
   const MsSpan key = ms_bytes_span(key_b), data = ms_bytes_span(data_b);
   if (key.len != 32) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+  EVP_MAC *mac = fetch_cached_mac(&cached_poly1305_mac, "POLY1305");
+  EVP_MAC_CTX *ctx = mac != NULL ? EVP_MAC_CTX_new(mac) : NULL;
+  if (ctx == NULL) return ms_std_status(MS_STATUS_FAILED, err);
   uint8_t tag[GCM_TAG];
   size_t n = 0;
-  if (EVP_Q_mac(NULL, "POLY1305", NULL, NULL, NULL, key.ptr, key.len, crypto_non_null(data), data.len, tag, sizeof tag,
-                &n) == NULL)
-    return ms_std_status(MS_STATUS_FAILED, err);
+  const bool ok = EVP_MAC_init(ctx, key.ptr, key.len, NULL) == 1 &&
+                  EVP_MAC_update(ctx, crypto_non_null(data), data.len) == 1 &&
+                  EVP_MAC_final(ctx, tag, &n, sizeof tag) == 1;
+  EVP_MAC_CTX_free(ctx);
+  if (!ok) return ms_std_status(MS_STATUS_FAILED, err);
   return finish_bytes(tag, n, out);
 }
 
