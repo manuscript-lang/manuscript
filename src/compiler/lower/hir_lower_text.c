@@ -230,7 +230,7 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *
   if (e->kind == MS_E_UNARY && e->op == MS_U_NEG && e->u.bin.left != NULL && e->u.bin.left->kind == MS_E_NUMBER) {
     return mir_is_scalar(hl->cx->module, dst_ty) ? hl_emit_number(hl, e->u.bin.left, dst_ty, true) : MIR_NONE;
   }
-  if ((e->kind == MS_E_UNARY && e->op == MS_U_NEG) || e->kind == MS_E_BINARY) {
+  if ((e->kind == MS_E_UNARY && (e->op == MS_U_NEG || e->op == MS_U_PLUS || e->op == MS_U_BITNOT)) || e->kind == MS_E_BINARY) {
     uint64_t bits = 0;
     if (hl_ty_is_float(dst_ty)) {
       if (!lower_const_number(hl->cx, expr_mod, e, MIR_FLOAT, &bits)) return MIR_NONE;
@@ -242,7 +242,7 @@ MirValue hl_emit_literal_expr(HirLowerCtx *hl, uint32_t expr_mod, const MsExpr *
       return mir_b_emit0(hl->b, MOP_Const, imm, dst_ty);
     }
     if (hl_ty_is_int_or_bool(hl->cx->module, dst_ty) && dst_ty != MIR_BOOL) {
-      if (!lower_const_number(hl->cx, expr_mod, e, MIR_INT, &bits)) return MIR_NONE;
+      if (!lower_const_number(hl->cx, expr_mod, e, dst_ty, &bits)) return MIR_NONE;
       return dst_ty == MIR_INT ? mir_b_iconst(hl->b, (int64_t)bits) : mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)bits), dst_ty);
     }
     return MIR_NONE;

@@ -71,6 +71,7 @@ void ms_check_flush_pending_bounds(MsCheckProgram *program);
 
 const MsModule *ms_check_clone_for_deferral(MsCheckProgram *program, const MsModule *tree);
 void ms_check_lazy_std_free(MsCheckProgram *program);
+void ms_check_fallthrough_stmts(MsCheckProgram *program, uint32_t module, MsStmts stmts, MsPos pos, MsTy result);
 void ms_check_fallthrough_body(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsPos pos, MsTy result);
 bool ms_std_exporter(MsCheckProgram *program, MsSpan name, bool types_only, MsStrBuild *out);
 bool ms_suggest_closest(MsSpan name, const MsSpanList *candidates, MsSpan *best);

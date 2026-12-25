@@ -419,36 +419,102 @@ static bool literal_bits(const ConstEval *ev, const MsExpr *expr, MirTy ty, bool
   return ok;
 }
 static bool eval_number(ConstEval *ev, const MsExpr *expr, MirTy ty, uint64_t *bits);
-static bool int_binary(int op, int64_t x, int64_t y, int64_t *out) {
+static bool is_int_const_ty(MirTy ty) {
+  return ty == MIR_INT || ty == MIR_INT8 || ty == MIR_INT16 || ty == MIR_INT32 ||
+         ty == MIR_UINT8 || ty == MIR_UINT16 || ty == MIR_UINT32 || ty == MIR_UINT64;
+}
+static bool is_unsigned_const_ty(MirTy ty) {
+  return ty == MIR_UINT8 || ty == MIR_UINT16 || ty == MIR_UINT32 || ty == MIR_UINT64;
+}
+static unsigned int_const_bits(MirTy ty) {
+  if (ty == MIR_INT8 || ty == MIR_UINT8) return 8;
+  if (ty == MIR_INT16 || ty == MIR_UINT16) return 16;
+  if (ty == MIR_INT32 || ty == MIR_UINT32) return 32;
+  return 64;
+}
+static bool signed_fits(int64_t v, unsigned bits) {
+  if (bits >= 64) return true;
+  const int64_t min = -(int64_t)(1ULL << (bits - 1));
+  const int64_t max = (int64_t)((1ULL << (bits - 1)) - 1);
+  return v >= min && v <= max;
+}
+static bool unsigned_fits(uint64_t v, unsigned bits) {
+  return bits >= 64 || v <= ((1ULL << bits) - 1);
+}
+static bool int_binary(int op, int64_t x, int64_t y, unsigned bits, int64_t *out) {
   switch (op) {
-  case MS_B_ADD: return !__builtin_add_overflow(x, y, out);
-  case MS_B_SUB: return !__builtin_sub_overflow(x, y, out);
-  case MS_B_MUL: return !__builtin_mul_overflow(x, y, out);
-  case MS_B_DIV: if (y == 0 || (x == INT64_MIN && y == -1)) return false; *out = x / y; return true;
-  case MS_B_REM: if (y == 0) return false; *out = y == -1 ? 0 : x % y; return true;
+  case MS_B_ADD: return !__builtin_add_overflow(x, y, out) && signed_fits(*out, bits);
+  case MS_B_SUB: return !__builtin_sub_overflow(x, y, out) && signed_fits(*out, bits);
+  case MS_B_MUL: return !__builtin_mul_overflow(x, y, out) && signed_fits(*out, bits);
+  case MS_B_DIV: if (y == 0 || (x == INT64_MIN && y == -1)) return false; *out = x / y; return signed_fits(*out, bits);
+  case MS_B_REM: if (y == 0) return false; *out = y == -1 ? 0 : x % y; return signed_fits(*out, bits);
   case MS_B_BITAND: *out = x & y; return true;
   case MS_B_BITOR: *out = x | y; return true;
   case MS_B_BITXOR: *out = x ^ y; return true;
-  case MS_B_SHL: if (y < 0) return false; *out = y > 63 ? 0 : (int64_t)((uint64_t)x << y); return true;
-  case MS_B_SHR: if (y < 0) return false; *out = x >> (y > 63 ? 63 : y); return true;
-  case MS_B_USHR: if (y < 0) return false; *out = y > 63 ? 0 : (int64_t)((uint64_t)x >> y); return true;
+  case MS_B_SHL: {
+    if (y < 0 || (uint64_t)y >= bits) return false;
+    const uint64_t shifted = (uint64_t)x << (unsigned)y;
+    const uint64_t sign = bits < 64 && (shifted & (1ULL << (bits - 1))) != 0 ? ~((1ULL << bits) - 1) : 0;
+    *out = (int64_t)(bits < 64 ? ((shifted & ((1ULL << bits) - 1)) | sign) : shifted);
+    return true;
+  }
+  case MS_B_SHR: if (y < 0 || (uint64_t)y >= bits) return false; *out = x >> (unsigned)y; return true;
+  case MS_B_USHR: {
+    if (y < 0 || (uint64_t)y >= bits) return false;
+    const uint64_t mask = bits < 64 ? ((1ULL << bits) - 1) : UINT64_MAX;
+    const uint64_t shifted = ((uint64_t)x & mask) >> (unsigned)y;
+    const uint64_t sign = bits < 64 && (shifted & (1ULL << (bits - 1))) != 0 ? ~mask : 0;
+    *out = (int64_t)(shifted | sign);
+    return true;
+  }
+  default: return false;
+  }
+}
+static bool uint_binary(int op, uint64_t x, uint64_t y, unsigned bits, uint64_t *out) {
+  const uint64_t mask = bits < 64 ? ((1ULL << bits) - 1) : UINT64_MAX;
+  switch (op) {
+  case MS_B_ADD: return !__builtin_add_overflow(x, y, out) && unsigned_fits(*out, bits);
+  case MS_B_SUB: return !__builtin_sub_overflow(x, y, out) && unsigned_fits(*out, bits);
+  case MS_B_MUL: return !__builtin_mul_overflow(x, y, out) && unsigned_fits(*out, bits);
+  case MS_B_DIV: if (y == 0) return false; *out = x / y; return true;
+  case MS_B_REM: if (y == 0) return false; *out = x % y; return true;
+  case MS_B_BITAND: *out = (x & y) & mask; return true;
+  case MS_B_BITOR: *out = (x | y) & mask; return true;
+  case MS_B_BITXOR: *out = (x ^ y) & mask; return true;
+  case MS_B_SHL: if (y >= bits) return false; *out = (x << (unsigned)y) & mask; return true;
+  case MS_B_SHR: case MS_B_USHR: if (y >= bits) return false; *out = (x & mask) >> (unsigned)y; return true;
   default: return false;
   }
 }
 static bool eval_operator(ConstEval *ev, const MsExpr *e, MirTy ty, uint64_t *bits) {
   const bool un = e->kind == MS_E_UNARY;
-  if (un && e->op != MS_U_NEG && e->op != MS_U_PLUS && !(e->op == MS_U_BITNOT && ty == MIR_INT)) return false;
+  const bool is_int = is_int_const_ty(ty);
+  if (un && e->op != MS_U_NEG && e->op != MS_U_PLUS && !(e->op == MS_U_BITNOT && is_int)) return false;
   uint64_t l = 0, r = 0;
   if (!eval_number(ev, e->u.bin.left, ty, &l)) return false;
   if (un) {
     if (e->op == MS_U_PLUS) { *bits = l; return true; }
-    if (e->op == MS_U_BITNOT) { *bits = ~l; return true; }
-    if (ty == MIR_INT) return !__builtin_sub_overflow((int64_t)0, (int64_t)l, (int64_t *)bits);
+    if (e->op == MS_U_BITNOT) {
+      const unsigned w = int_const_bits(ty);
+      *bits = is_unsigned_const_ty(ty) && w < 64 ? (~l & ((1ULL << w) - 1)) : ~l;
+      return true;
+    }
+    if (is_int) {
+      if (is_unsigned_const_ty(ty)) return false;
+      int64_t neg = 0;
+      if (__builtin_sub_overflow((int64_t)0, (int64_t)l, &neg) || !signed_fits(neg, int_const_bits(ty))) return false;
+      *bits = (uint64_t)neg;
+      return true;
+    }
     double d = 0; __builtin_memcpy(&d, &l, sizeof d); d = -d; __builtin_memcpy(bits, &d, sizeof d);
     return true;
   }
   if (!eval_number(ev, e->u.bin.right, ty, &r)) return false;
-  if (ty == MIR_INT) return int_binary(e->op, (int64_t)l, (int64_t)r, (int64_t *)bits);
+  if (is_int) {
+    const unsigned w = int_const_bits(ty);
+    return is_unsigned_const_ty(ty) ? uint_binary(e->op, l, r, w, bits)
+                                    : int_binary(e->op, (int64_t)l, (int64_t)r, w, (int64_t *)bits);
+  }
   if (e->op != MS_B_ADD && e->op != MS_B_SUB && e->op != MS_B_MUL && e->op != MS_B_DIV) return false;
   double a = 0, b = 0; __builtin_memcpy(&a, &l, sizeof a); __builtin_memcpy(&b, &r, sizeof b);
   const double res = e->op == MS_B_ADD ? a + b : e->op == MS_B_SUB ? a - b : e->op == MS_B_MUL ? a * b : a / b;
@@ -460,11 +526,20 @@ static bool eval_number(ConstEval *ev, const MsExpr *e, MirTy ty, uint64_t *bits
   const MsFacts *saved = ev->facts; const MsExpr *init = constant_init(ev, e, &saved);
   if (init != NULL) { const bool ok = eval_number(ev, init, ty, bits); ev->facts = saved; return ok; }
   if (ev->check_ty && cnode_ty(ev, e) != ty) return false;
-  if (e->kind == MS_E_NUMBER) return literal_bits(ev, e, ty, false, bits);
-  if (e->kind == MS_E_UNARY && e->op == MS_U_NEG && e->u.bin.left->kind == MS_E_NUMBER) {
-    return (!ev->check_ty || cnode_ty(ev, e->u.bin.left) == ty) && literal_bits(ev, e->u.bin.left, ty, true, bits);
+  if (e->kind == MS_E_NUMBER) {
+    if (!literal_bits(ev, e, ty, false, bits)) return false;
+    if (is_int_const_ty(ty)) {
+      const unsigned w = int_const_bits(ty);
+      if (is_unsigned_const_ty(ty) ? !unsigned_fits(*bits, w) : (*bits > (uint64_t)INT64_MAX || !signed_fits((int64_t)*bits, w))) return false;
+    }
+    return true;
   }
-  return (e->kind == MS_E_UNARY || e->kind == MS_E_BINARY) && (ty == MIR_INT || ty == MIR_FLOAT) && eval_operator(ev, e, ty, bits);
+  if (e->kind == MS_E_UNARY && e->op == MS_U_NEG && e->u.bin.left->kind == MS_E_NUMBER) {
+    if ((ev->check_ty && cnode_ty(ev, e->u.bin.left) != ty) || is_unsigned_const_ty(ty)) return false;
+    if (!literal_bits(ev, e->u.bin.left, ty, true, bits)) return false;
+    return !is_int_const_ty(ty) || signed_fits((int64_t)*bits, int_const_bits(ty));
+  }
+  return (e->kind == MS_E_UNARY || e->kind == MS_E_BINARY) && (is_int_const_ty(ty) || ty == MIR_FLOAT || ty == MIR_FLOAT32) && eval_operator(ev, e, ty, bits);
 }
 bool lower_const_number(Lower *cx, uint32_t expr_mod, const MsExpr *expr, MirTy ty, uint64_t *bits) {
   if (expr == NULL || expr_mod >= cx->program->modules.len) return false;

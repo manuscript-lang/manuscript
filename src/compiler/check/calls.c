@@ -359,7 +359,7 @@ static bool var_param_mentions(const MsTyTable *t, MsTy callee, size_t nparams, 
   return false;
 }
 
-static bool instantiate(MsCheckProgram *program, MsTy callee, const MsTy *vars, size_t nvars, MsSpan name, const MsTy *expl, size_t nexpl, const MsTy *arg_tys, size_t nargs, const size_t *order, MsTy expected_res, MsInstance *out) {
+static bool instantiate(MsCheckProgram *program, MsTy callee, const MsTy *vars, size_t nvars, const MsTy *outer_vars, const MsTy *outer_args, size_t nouter, MsSpan name, const MsTy *expl, size_t nexpl, const MsTy *arg_tys, size_t nargs, const size_t *order, MsTy expected_res, MsInstance *out) {
   MsTyTable *t = &program->types;
   *out = (MsInstance){.ty = callee, .message = ms_string_empty(), .conflict = SIZE_MAX};
   if (nexpl > nvars) {
@@ -414,14 +414,27 @@ static bool instantiate(MsCheckProgram *program, MsTy callee, const MsTy *vars, 
   for (size_t i = 0; i < nvars; i++) {
     const MsTyVariable *rec = ms_ty_variable(t, vars[i]);
     if (bound[i] != MS_TY_NONE || rec == NULL || rec->default_ty == MS_TY_NONE) continue;
-    MsTy *kv = from_args, *ka = fresh; size_t nk = 0;
+    MsTy *kv = MS_ARENA_NEW_ARRAY(&program->arena, MsTy, nouter + nvars + 1);
+    MsTy *ka = MS_ARENA_NEW_ARRAY(&program->arena, MsTy, nouter + nvars + 1);
+    size_t nk = 0;
+    for (size_t at = 0; at < nouter; at++) { kv[nk] = outer_vars[at]; ka[nk++] = outer_args[at]; }
     for (size_t at = 0; at < nvars; at++) if (bound[at] != MS_TY_NONE) { kv[nk] = vars[at]; ka[nk++] = bound[at]; }
     bound[i] = ms_ty_subst(t, rec->default_ty, kv, ka, nk);
   }
   for (size_t i = 0; i < nvars; i++) if (bound[i] == MS_TY_NONE) { ms_check_missing_message(program, name, vars, nvars, bound, out); return false; }
+  if (nouter != 0) for (size_t i = 0; i < nvars; i++) bound[i] = ms_ty_subst(t, bound[i], outer_vars, outer_args, nouter);
+  const MsTy *bv = vars, *ba = bound;
+  size_t nb = nvars;
+  if (nouter != 0) {
+    MsTy *cv = MS_ARENA_NEW_ARRAY(&program->arena, MsTy, nouter + nvars + 1);
+    MsTy *ca = MS_ARENA_NEW_ARRAY(&program->arena, MsTy, nouter + nvars + 1);
+    for (size_t at = 0; at < nouter; at++) { cv[at] = outer_vars[at]; ca[at] = outer_args[at]; }
+    for (size_t at = 0; at < nvars; at++) { cv[nouter + at] = vars[at]; ca[nouter + at] = bound[at]; }
+    bv = cv; ba = ca; nb = nouter + nvars;
+  }
   for (size_t i = 0; i < nvars; i++) {
     MsString why = ms_string_empty();
-    if (!ms_check_bounds_hold_with(program, vars[i], bound[i], vars, bound, nvars, i < nexpl ? "use a type that implements it" : "pass a type that already implements it", &why, &out->code)) { out->message = why; return false; }
+    if (!ms_check_bounds_hold_with(program, vars[i], bound[i], bv, ba, nb, i < nexpl ? "use a type that implements it" : "pass a type that already implements it", &why, &out->code)) { out->message = why; return false; }
   }
   for (size_t i = 0; i < nvars; i++) ms_ty_list_push(&out->args, bound[i]);
   out->ty = ms_ty_subst(t, callee, vars, bound, nvars);
@@ -653,7 +666,7 @@ static MsTy finish_call(Body *body, const MsExpr *call, Target *tgt, const MsTy 
     size_t *order = MS_ARENA_NEW_ARRAY(&body->program->arena, size_t, matched->count + 1), ordered = 0;
     for (int32_t s = 0; ordered < matched->count && s < (int32_t)call->u.call.args.len; s++) for (size_t i = 0; i < matched->count; i++) if (matched->slot[i] == s) order[ordered++] = i;
     for (size_t i = 0; i < matched->count; i++) if (matched->slot[i] < 0) order[ordered++] = i;
-    if (instantiate(body->program, tgt->sig, tgt->vars.ptr, tgt->vars.len, tgt->name, tgt->explicit_args.ptr, tgt->explicit_args.len, arg_tys, matched->count, order, expected, &inst)) {
+    if (instantiate(body->program, tgt->sig, tgt->vars.ptr, tgt->vars.len, tgt->outer_vars.ptr, tgt->outer_args.ptr, tgt->outer_vars.len, tgt->name, tgt->explicit_args.ptr, tgt->explicit_args.len, arg_tys, matched->count, order, expected, &inst)) {
       if (tgt->outer_vars.len != 0) {
         for (size_t at = 0; at < inst.args.len; at++) inst.args.ptr[at] = ms_ty_subst(&body->program->types, inst.args.ptr[at], tgt->outer_vars.ptr, tgt->outer_args.ptr, tgt->outer_vars.len);
         inst.ty = ms_ty_subst(&body->program->types, tgt->sig, tgt->vars.ptr, inst.args.ptr, inst.args.len);
