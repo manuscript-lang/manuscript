@@ -686,13 +686,48 @@ bool opt_bytetake(MirModule *m) {
     DropAt *drops = MS_ARENA_NEW_ARRAY(&arena, DropAt, tot + 1);
     bool *reached = MS_ARENA_NEW_ARRAY(&arena, bool, f->blocks.len + 1);
     MirBlock *stack = MS_ARENA_NEW_ARRAY(&arena, MirBlock, f->blocks.len + 1);
+    const uint32_t nv = (uint32_t)f->values.len;
+    uint32_t *uoff = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)nv + 2);
+    bool *uterm = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)nv + 1);
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      const MirBlockData *blk = &f->blocks.ptr[b];
+      opt_mark_term_values(&blk->term, uterm);
+      for (uint32_t i = 0; i < blk->insts.len; i++) {
+        const MirInst *in = &blk->insts.ptr[i];
+        for (uint32_t k = 0; k < in->nargs; k++) {
+          const MirValue v = in->args[k];
+          if (v >= nv) continue;
+          bool dup = false;
+          for (uint32_t j = 0; j < k; j++) if (in->args[j] == v) { dup = true; break; }
+          if (!dup) uoff[v + 1]++;
+        }
+      }
+    }
+    for (uint32_t v = 0; v < nv; v++) uoff[v + 1] += uoff[v];
+    DropAt *uses = MS_ARENA_NEW_ARRAY(&arena, DropAt, (size_t)uoff[nv] + 1);
+    uint32_t *ucur = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)nv + 1);
+    __builtin_memcpy(ucur, uoff, sizeof(uint32_t) * nv);
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      const MirBlockData *blk = &f->blocks.ptr[b];
+      for (uint32_t i = 0; i < blk->insts.len; i++) {
+        const MirInst *in = &blk->insts.ptr[i];
+        for (uint32_t k = 0; k < in->nargs; k++) {
+          const MirValue v = in->args[k];
+          if (v >= nv) continue;
+          bool dup = false;
+          for (uint32_t j = 0; j < k; j++) if (in->args[j] == v) { dup = true; break; }
+          if (!dup) uses[ucur[v]++] = (DropAt){b, i};
+        }
+      }
+    }
     uint32_t count = 0, ndrops = 0;
     for (uint32_t b = 0; b < f->blocks.len; b++) {
       for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
         const MirInst *call = &f->blocks.ptr[b].insts.ptr[i];
         if (call->nargs == 0 || opt_ext_role(m, call) != MR_TAKES_DYING || !mir_bits_test(&owned, call->args[0]) || tree.idom[b] == MIR_NONE) continue;
-        const MirValue v = call->args[0]; bool ok = true;
+        const MirValue v = call->args[0]; bool ok = v < nv && !uterm[v];
         for (uint32_t k = 1; k < call->nargs && ok; k++) ok = call->args[k] != v;
+        if (!ok) continue;
         __builtin_memset(reached, 0, f->blocks.len);
         size_t top = 1; stack[0] = b;
         while (top > 0) {
@@ -701,27 +736,24 @@ bool opt_bytetake(MirModule *m) {
         }
         if (reached[b]) ok = false;
         const uint32_t first = ndrops;
-        for (uint32_t pb = 0; pb < f->blocks.len && ok; pb++) {
-          const MirInstList *list = &f->blocks.ptr[pb].insts;
-          for (uint32_t pi = 0; pi < list->len && ok; pi++) {
-            const MirInst *use = &list->ptr[pi];
-            if (!opt_inst_uses(use, v) || (pb == b && pi == i)) continue;
-            const bool later = reached[pb] || (pb == b && pi > i);
-            if (mir_drop_plain(use)) {
-              if (later) { ok = pb == b ? pi > i : mir_tree_dominates(&tree, b, pb); drops[ndrops++] = (DropAt){pb, pi}; }
-            } else {
-              ok = !later && use->res != MIR_NONE && mir_is_scalar(m, f->values.ptr[use->res]) &&
-                   use->op != MOP_PtrOf && use->op != MOP_PtrField && use->op != MOP_PtrAdd;
-              if (ok && mir_op_is_call(use->op) && !(use->imm.tag == MI_EXT && m->externs.ptr[use->imm.a].fresh)) {
-                for (uint32_t a = 0; a < use->nargs && ok; a++) {
-                  const MirTy aty = f->values.ptr[use->args[a]];
-                  const MirTyKind ak = mir_ty_data(m, aty)->kind;
-                  if (aty == MIR_PTR || ak == MK_REF || ak == MK_FN || ak == MK_IFACE || !mir_is_plain_memory(m, aty, false)) ok = false;
-                }
+        for (uint32_t ui = uoff[v]; ui < uoff[v + 1] && ok; ui++) {
+          const uint32_t pb = uses[ui].block, pi = uses[ui].index;
+          if (pb == b && pi == i) continue;
+          const MirInst *use = &f->blocks.ptr[pb].insts.ptr[pi];
+          const bool later = reached[pb] || (pb == b && pi > i);
+          if (mir_drop_plain(use)) {
+            if (later) { ok = pb == b ? pi > i : mir_tree_dominates(&tree, b, pb); drops[ndrops++] = (DropAt){pb, pi}; }
+          } else {
+            ok = !later && use->res != MIR_NONE && mir_is_scalar(m, f->values.ptr[use->res]) &&
+                 use->op != MOP_PtrOf && use->op != MOP_PtrField && use->op != MOP_PtrAdd;
+            if (ok && mir_op_is_call(use->op) && !(use->imm.tag == MI_EXT && m->externs.ptr[use->imm.a].fresh)) {
+              for (uint32_t a = 0; a < use->nargs && ok; a++) {
+                const MirTy aty = f->values.ptr[use->args[a]];
+                const MirTyKind ak = mir_ty_data(m, aty)->kind;
+                if (aty == MIR_PTR || ak == MK_REF || ak == MK_FN || ak == MK_IFACE || !mir_is_plain_memory(m, aty, false)) ok = false;
               }
             }
           }
-          ok &= !opt_term_uses(&f->blocks.ptr[pb].term, v);
         }
         if (!ok || ndrops == first) { ndrops = first; continue; }
         sites[count++] = (TakeSite){b, i, call->imm.a, first, ndrops - first};

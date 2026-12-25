@@ -463,7 +463,7 @@ bool opt_copyelim_takes(MirModule *m) {
   bool changed = false;
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
     MirFunc *f = &m->funcs.ptr[fi];
-    if (!opt_func_has_op(f, MOP_Drop)) continue;
+    if (!opt_func_has_op(f, MOP_Drop) || !opt_func_has_op(f, MOP_Clone)) continue;
     MsArena prep = ms_arena_new();
     const bool *tainted = cpe_view_tainted(&prep, m, f);
     bool *nd = MS_ARENA_NEW_ARRAY(&prep, bool, (size_t)f->values.len + 1);
