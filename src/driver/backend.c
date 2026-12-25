@@ -662,9 +662,13 @@ static void hash_type_def_canon(CanonHash *h, uint32_t id) {
   if (!canon_first(h, MS_CANON_TYPE_DEF, id, h->module->type_defs.len)) return;
   const MirTypeDef *td = &h->module->type_defs.ptr[id];
   hash_name(h->ctx, &h->module->names, td->name);
-  hash_bool(h->ctx, td->opaque); hash_bool(h->ctx, td->native);
+  hash_bool(h->ctx, td->opaque); hash_bool(h->ctx, td->native); hash_bool(h->ctx, td->bytes);
   hash_bool(h->ctx, td->decimal); hash_bool(h->ctx, td->ip); hash_bool(h->ctx, td->cidr); hash_bool(h->ctx, td->c_struct); hash_bool(h->ctx, td->c_packed); hash_bool(h->ctx, td->c_union); hash_bool(h->ctx, td->c_array);
+  hash_bool(h->ctx, td->seq_elem1 != 0); if (td->seq_elem1 != 0) hash_ty_canon(h, td->seq_elem1 - 1);
+  hash_bool(h->ctx, td->map_key1 != 0); if (td->map_key1 != 0) hash_ty_canon(h, td->map_key1 - 1);
+  hash_bool(h->ctx, td->map_val1 != 0); if (td->map_val1 != 0) hash_ty_canon(h, td->map_val1 - 1);
   hash_fields_canon(h, td->fields, td->nfields);
+  hash_fields_canon(h, td->union_members, td->nunion_members);
 }
 
 static void hash_alt_def_canon(CanonHash *h, uint32_t id) {
