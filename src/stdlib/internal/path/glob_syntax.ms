@@ -347,11 +347,13 @@ export type GlobAtom {
 	negated Bool = false
 	ranges List[ClassRange] = []
 	group_kind GroupKind = GroupKind.One
+	group_id UInt = 0
 	alternatives List[GlobSeq] = []
 }
 
 export type GlobSeq {
 	atoms List[GlobAtom]
+	group_count UInt = 0
 }
 
 fn class_end(chars &List[Int], start, limit UInt) UInt? {
@@ -526,33 +528,46 @@ fn group_splits(chars &List[Int], start, end_idx UInt) List[UInt] {
 	return splits
 }
 
-fn parse_group(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
+fn parse_group(
+	chars &List[Int], start, limit UInt, depth Int, var next_group &UInt
+) ParsedAtom! {
 	if depth >= MAX_NESTING { return error(invalid_input()) }
 
 	end_idx := group_end(chars, start + 2, limit)
 	if end_idx == null { return error(invalid_input()) }
 
+	gid := next_group
+	next_group += 1
+
 	var alternatives = List[GlobSeq]()
 	var alt_start = start + 2
 
 	for split in group_splits(chars, start + 2, end_idx) {
-		alternatives.append(parse_sequence(chars, alt_start, split, depth + 1)?)
+		alternatives.append(
+			parse_sequence_in(
+				chars, alt_start, split, depth + 1, next_group
+			)?
+		)
 		alt_start = split + 1
 	}
 
-	alternatives.append(parse_sequence(chars, alt_start, end_idx, depth + 1)?)
+	alternatives.append(
+		parse_sequence_in(chars, alt_start, end_idx, depth + 1, next_group)?
+	)
 	return ok(ParsedAtom(
 		atom: GlobAtom(
 			kind: AtomKind.Group, group_kind: group_kind_of(chars[start]),
-			alternatives: alternatives
+			group_id: gid, alternatives: alternatives
 		),
 		used: end_idx + 1 - start,
 	))
 }
 
-fn parse_atom(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
+fn parse_atom(
+	chars &List[Int], start, limit UInt, depth Int, var next_group &UInt
+) ParsedAtom! {
 	if is_group_start(chars, start, limit) {
-		return parse_group(chars, start, limit, depth)
+		return parse_group(chars, start, limit, depth, next_group)
 	}
 
 	c := chars[start]
@@ -570,17 +585,26 @@ fn parse_atom(chars &List[Int], start, limit UInt, depth Int) ParsedAtom! {
 	return ok(ParsedAtom(atom: GlobAtom(kind: AtomKind.Literal, literal: c), used: 1))
 }
 
-export fn parse_sequence(chars &List[Int], start, end_idx UInt, depth Int) GlobSeq! {
+fn parse_sequence_in(
+	chars &List[Int], start, end_idx UInt, depth Int, var next_group &UInt
+) GlobSeq! {
 	var atoms = List[GlobAtom]()
 	var at UInt = start
 
 	while at < end_idx {
-		parsed := parse_atom(chars, at, end_idx, depth)?
+		parsed := parse_atom(chars, at, end_idx, depth, next_group)?
 		at += parsed.used
 		atoms.append(parsed.atom)
 	}
 
 	return ok(GlobSeq(atoms: atoms))
+}
+
+export fn parse_sequence(chars &List[Int], start, end_idx UInt, depth Int) GlobSeq! {
+	var next_group UInt = 0
+	var seq = parse_sequence_in(chars, start, end_idx, depth, next_group)?
+	seq.group_count = next_group
+	return ok(seq)
 }
 
 // The scalars of `text`; each invalid byte is U+FFFD.

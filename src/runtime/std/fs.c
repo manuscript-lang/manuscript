@@ -504,7 +504,7 @@ static void exec_whole(FsJob *j, void (*fn)(void *)) {
     fn(j);
   }
 }
-uint8_t ms_fs_read_whole(const MsString *path, uint8_t has_max, int64_t max, MsBytes *out, MsErr *err) {
+uint8_t ms_fs_read_whole(const MsString *path, uint8_t has_max, uint64_t max, MsBytes *out, MsErr *err) {
   FsJob j = fs_job(ms_string_span(path));
   if (!ms_fs_limit(has_max, max, &j.a))
     j.status = MS_STATUS_INVALID_INPUT;

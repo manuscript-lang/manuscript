@@ -210,21 +210,54 @@ uint8_t ms_io_read(void *h, int64_t off, uint8_t pos, uint8_t eof, uint64_t cap,
   if (st != MS_STATUS_OK) return st;
   if ((pos != 0 && off < 0) || (eof != 0 && cap == 0)) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   if (cap == 0) return MS_STATUS_OK;
-  uint8_t *buf = ms_alloc((size_t)cap);
+  const bool loop_fill = eof == 0 && (pos != 0 || !s->waitable);
   const int64_t start = pos != 0 ? off : stream_offset(s);
-  IoJob j = {.at = start, .buf = buf, .len = (size_t)cap, .loop_fill = eof == 0 && (pos != 0 || !s->waitable)};
-  size_t n = 0;
-  st = stream_xfer(s, &j, "read", eof != 0, &n, err);
-  if (st != MS_STATUS_OK) {
-    ms_free(buf);
-    return st;
+  const size_t step_cap = cap < (uint64_t)STREAM_CHUNK ? (size_t)cap : (size_t)STREAM_CHUNK;
+  if (!loop_fill) {
+    uint8_t *buf = ms_alloc(step_cap);
+    IoJob j = {.at = start, .buf = buf, .len = step_cap, .loop_fill = false};
+    size_t n = 0;
+    st = stream_xfer(s, &j, "read", eof != 0, &n, err);
+    if (st != MS_STATUS_OK) {
+      ms_free(buf);
+      return st;
+    }
+    if (pos == 0) stream_advance(s, start, (int64_t)n, false);
+    if (n == 0) {
+      ms_free(buf);
+      return eof != 0 ? ms_std_status(MS_STATUS_NONE, err) : MS_STATUS_OK;
+    }
+    *out = (MsBytes){.ptr = buf, .len = n, .cap = step_cap};
+    return MS_STATUS_OK;
   }
-  if (pos == 0) stream_advance(s, start, (int64_t)n, false);
-  if (n == 0) {
-    ms_free(buf);
-    return eof != 0 ? ms_std_status(MS_STATUS_NONE, err) : MS_STATUS_OK;
+  size_t bcap = step_cap, total = 0;
+  uint8_t *buf = ms_alloc(bcap);
+  while ((uint64_t)total < cap) {
+    const uint64_t rem = cap - (uint64_t)total;
+    const size_t want = rem < (uint64_t)STREAM_CHUNK ? (size_t)rem : (size_t)STREAM_CHUNK;
+    if (total + want > bcap) {
+      size_t ncap = bcap * 2;
+      if (ncap < total + want) ncap = total + want;
+      if ((uint64_t)ncap > cap) ncap = (size_t)cap;
+      buf = ms_realloc(buf, ncap);
+      bcap = ncap;
+    }
+    IoJob j = {.at = start >= 0 ? start + (int64_t)total : -1, .buf = buf + total, .len = want, .loop_fill = true};
+    size_t n = 0;
+    st = stream_xfer(s, &j, "read", false, &n, err);
+    if (st != MS_STATUS_OK) {
+      ms_free(buf);
+      return st;
+    }
+    total += n;
+    if (n < want) break;
   }
-  *out = (MsBytes){.ptr = buf, .len = n, .cap = (size_t)cap};
+  if (pos == 0) stream_advance(s, start, (int64_t)total, false);
+  if (total == 0) {
+    ms_free(buf);
+    return MS_STATUS_OK;
+  }
+  *out = (MsBytes){.ptr = buf, .len = total, .cap = bcap};
   return MS_STATUS_OK;
 }
 uint8_t msstd_fs_file_write(void *h, int64_t offset, const MsBytes *data, uint8_t positioned, MsErr *err) {
@@ -276,7 +309,7 @@ static void read_file_job(void *d) {
   const bool have = ms_fs_fstat(j->fd, &st) == 0;
   j->status = ms_fs_read_limited(j->fd, j->max, false, have ? &st : NULL, j->at < 0 ? NULL : &j->at, &j->data, &j->err);
 }
-uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, int64_t max, MsBytes *out, MsErr *err) {
+uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, uint64_t max, MsBytes *out, MsErr *err) {
   MsBytes data = {0};
   *out = (MsBytes){0};
   MsStream *s = stream_of(h);
