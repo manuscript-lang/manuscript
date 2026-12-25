@@ -270,7 +270,7 @@ static void compute_link_key(const MsLinkCacheRequest *job, const MsCache *cache
   if (!debug) (void)resolve_cpu(job->cpu, tools->llvm, &limits.cpu, &limits.features);
   MsSha256 ctx;
   ms_sha256_init(&ctx);
-  hash_text(&ctx, "ms-c-link-manifest-v4");
+  hash_text(&ctx, "ms-c-link-manifest-v5");
   hash_span(&ctx, ms_string_span(&cache->compiler_id));
   hash_bool(&ctx, debug);
   hash_span(&ctx, ms_cli_backend_binary_id(debug, debug ? cranelift_library() : tools->llvm));
@@ -286,6 +286,8 @@ static void compute_link_key(const MsLinkCacheRequest *job, const MsCache *cache
   ms_strbuild_free(&opt_cfg);
   const MsGraph *g = job->graph;
   hash_span(&ctx, g->entry); hash_span(&ctx, g->source_root); hash_bool(&ctx, g->library);
+  hash_bool(&ctx, g->has_effects); hash_u64(&ctx, (uint64_t)g->effect_count);
+  for (size_t e = 0; e < g->effect_count; e++) hash_span(&ctx, g->effects[e]);
   hash_u64(&ctx, (uint64_t)g->count);
   for (size_t i = 0; i < g->count; i++) {
     const MsGraphModule *m = &g->modules[i];

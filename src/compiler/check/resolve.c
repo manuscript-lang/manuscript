@@ -289,6 +289,26 @@ static void resolve_alias(Resolver *resolver, MsSymbol *symbol) {
   symbol->alias_state = 2;
 }
 
+static void ensure_symbol_defaults(Resolver *resolver, const MsSymbol *symbol) {
+  MsCheckProgram *program = resolver->program;
+  if (symbol == NULL || symbol->decl == NULL || symbol->var_count == 0) return;
+  const MsTypeParams params = ms_check_decl_type_params(symbol->decl);
+  bool missing = false;
+  for (uint32_t i = 0; i < params.len && i < symbol->var_count; i++)
+    if (params.ptr[i]->def != NULL && ms_ty_variable(&program->types, program->symbol_vars.ptr[symbol->var_at + i])->default_ty == MS_TY_NONE) { missing = true; break; }
+  if (!missing) return;
+  Resolver sub; resolver_init(&sub, program, symbol->module);
+  sub.report = false;
+  resolver_enter_symbol(&sub, symbol);
+  for (uint32_t i = 0; i < params.len && i < symbol->var_count; i++) {
+    MsTyVariable *var = ms_ty_variable(&program->types, program->symbol_vars.ptr[symbol->var_at + i]);
+    if (params.ptr[i]->def == NULL || var->default_ty != MS_TY_NONE) continue;
+    sub.names.len = i; sub.types.len = i;
+    var->default_ty = resolver_type(&sub, params.ptr[i]->def);
+  }
+  resolver_free(&sub);
+}
+
 static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *alias_out) {
   MsCheckProgram *program = resolver->program;
   const MsSpan text = ms_check_span(program, type->name);
@@ -312,9 +332,20 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *al
     }
     MsTyList args = {0};
     for (uint32_t i = 0; i < type->args.len; i++) ms_ty_list_push(&args, resolver_argument(resolver, type->args.ptr[i], false));
+    if (args.len < alias->var_count) ensure_symbol_defaults(resolver, alias);
+    const MsTy *vars = program->symbol_vars.ptr + alias->var_at;
+    size_t required = 0;
+    for (size_t i = 0; i < alias->var_count; i++) {
+      const MsTyVariable *rec = ms_ty_variable(&program->types, vars[i]);
+      required = rec != NULL && rec->default_ty == MS_TY_NONE ? i + 1 : required;
+    }
+    for (size_t i = args.len; (args.len != 0 || (alias->var_count != 0 && required == 0)) && i < alias->var_count; i++) {
+      const MsTyVariable *rec = ms_ty_variable(&program->types, vars[i]);
+      if (rec == NULL || rec->default_ty == MS_TY_NONE) break;
+      ms_ty_list_push(&args, ms_ty_subst(&program->types, rec->default_ty, vars, args.ptr, args.len));
+    }
     MsTy res = MS_TY_NONE;
     if (args.len == alias->var_count) {
-      const MsTy *vars = program->symbol_vars.ptr + alias->var_at;
       res = ms_ty_subst(&program->types, alias->ty, vars, args.ptr, args.len);
       if (resolver->report && args.len != 0) {
         if (program->stage == MS_STAGE_DECLARATIONS) {
@@ -328,14 +359,18 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *al
       }
     } else if (resolver->report) {
       MsStrBuild msg = ms_strbuild_new();
-      ms_check_appendf(program, &msg, "alias %N takes %u type arguments, found %zu; write ", type->name, alias->var_count, args.len);
+      if (required < alias->var_count) ms_check_appendf(program, &msg, "alias %N takes %zu to %u type arguments, found %zu; write ", type->name, required, alias->var_count, (size_t)type->args.len);
+      else ms_check_appendf(program, &msg, "alias %N takes %u type arguments, found %zu; write ", type->name, alias->var_count, (size_t)type->args.len);
       append_sketch(&msg, text, alias->var_count);
       ms_check_report(program, resolver->module, type->pos, MS_CODE(3000, 20), ms_strbuild_finish(&msg));
     }
     ms_ty_list_free(&args);
     return res;
   }
-  if (sym != 0) return apply(resolver, program->symbols.ptr[sym].ty, type);
+  if (sym != 0) {
+    if (type->args.len < program->symbols.ptr[sym].var_count) ensure_symbol_defaults(resolver, &program->symbols.ptr[sym]);
+    return apply(resolver, program->symbols.ptr[sym].ty, type);
+  }
   if (!known && resolver->report) report_unknown(resolver, type);
   return MS_TY_NONE;
 }
@@ -674,8 +709,10 @@ void ms_check_signatures(MsCheckProgram *program, uint32_t module) {
 
 typedef struct FinEdge { MsSymbolId owner, target; const MsTy *args; size_t arg_count; bool plain; MsPos pos; MsName part[2]; } FinEdge;
 MS_LIST_DEFINE(FinEdgeList, fin_edge_list, FinEdge)
+typedef struct FinVisit { MsSymbolId id; const MsTy *args; size_t count; } FinVisit;
+MS_LIST_DEFINE(FinVisitList, fin_visit_list, FinVisit)
 typedef struct FinNode { bool present, recursive; FinEdgeList edges; const MsTy *variables, *active; size_t variable_count, active_count; } FinNode;
-typedef struct FinPass { MsCheckProgram *program; FinNode *nodes; MsTyList visited; FinEdgeList reported; } FinPass;
+typedef struct FinPass { MsCheckProgram *program; FinNode *nodes; FinVisitList visited; FinEdgeList reported; } FinPass;
 
 static void collect_fin(FinPass *pass, MsSymbolId owner, MsTy ty, MsPos pos, MsName first, MsName second) {
   const MsCheckProgram *program = pass->program; const MsTyTable *types = &program->types;
@@ -720,9 +757,9 @@ static void report_edge(FinPass *pass, const FinEdge *edge) {
 
 static void visit_fin(FinPass *pass, MsSymbolId id, const MsTy *args, size_t count) {
   MsCheckProgram *program = pass->program;
-  const MsTy app = resolver_apply(program, program->symbols.ptr[id].ty, args, count);
-  for (size_t i = 0; i < pass->visited.len; i++) if (pass->visited.ptr[i] == app) return;
-  ms_ty_list_push(&pass->visited, app);
+  for (size_t i = 0; i < pass->visited.len; i++)
+    if (pass->visited.ptr[i].id == id && same_arguments(pass->visited.ptr[i].args, pass->visited.ptr[i].count, args, count)) return;
+  fin_visit_list_push(&pass->visited, (FinVisit){.id = id, .args = args, .count = count});
   FinNode *node = &pass->nodes[id]; node->active = args; node->active_count = count;
   for (size_t i = 0; i < node->edges.len; i++) {
     const FinEdge *edge = &node->edges.ptr[i];
@@ -751,7 +788,7 @@ static void finish_fin(FinPass *pass) {
   }
   for (MsSymbolId id = 1; id < count; id++) if (pass->nodes[id].recursive) visit_fin(pass, id, pass->nodes[id].variables, pass->nodes[id].variable_count);
   for (MsSymbolId id = 1; id < count; id++) fin_edge_list_free(&pass->nodes[id].edges);
-  ms_ty_list_free(&pass->visited); fin_edge_list_free(&pass->reported);
+  fin_visit_list_free(&pass->visited); fin_edge_list_free(&pass->reported);
 }
 
 void ms_check_finite_types(MsCheckProgram *program) {

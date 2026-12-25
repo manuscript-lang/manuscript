@@ -412,14 +412,32 @@ static void declaration(Body *body, const MsDecl *decl) {
     if (ms_check_decl_is_c_struct(decl)) body_check_c_struct(body, decl, symbol_of(body, decl));
     break;
   case MS_D_ENUM: for (uint32_t i = 0; i < decl->u.enumeration.cases.len; i++) field_defaults(body, decl->u.enumeration.cases.ptr[i]->fields, NULL); break;
-  case MS_D_INTERFACE:
+  case MS_D_INTERFACE: {
     if (decl->u.iface.methods.len == 0 && ms_check_is_user_module(body->program, body->module) && !body->quiet) body_reportf(body, decl->pos, MS_CHECK_TYPE, "an interface declares at least one operation; only the standard library declares a property without operations, like `Data`");
+    const MsSymbol *sym = symbol_of(body, decl);
+    const MsDef *def = sym != NULL && sym->def != 0 ? ms_defs_get(&body->program->defs, sym->def) : NULL;
     for (uint32_t i = 0; i < decl->u.iface.methods.len; i++) {
       const MsMethod *m = decl->u.iface.methods.ptr[i];
       if (ms_func_has_body(&m->func)) { body->next_local = 0; method_decl(body, m); }
-      else for (uint32_t at = 0; at < m->func.params.len; at++) if (m->func.params.ptr[at]->def != NULL) (void)body_default(body, m->func.params.ptr[at]->def, m->func.params.ptr[at]->ty != NULL ? resolver_type(&body->resolver, m->func.params.ptr[at]->ty) : MS_TY_NONE);
+      else {
+        const size_t mark = body->resolver.names.len;
+        if (sym != NULL) { resolver_enter_symbol(&body->resolver, sym); body->resolver.self = body->self_ty = sym->ty; }
+        if (def != NULL && i < def->operations.len) {
+          const MsOperation *op = &def->operations.ptr[i];
+          for (size_t v = 0; v < op->variables.len; v++) {
+            ms_name_list_push(&body->resolver.names, ms_ty_row(&body->program->types, op->variables.ptr[v])->name);
+            ms_ty_list_push(&body->resolver.types, op->variables.ptr[v]);
+          }
+        }
+        for (uint32_t at = 0; at < m->func.params.len; at++)
+          if (m->func.params.ptr[at]->def != NULL)
+            (void)body_default(body, m->func.params.ptr[at]->def, m->func.params.ptr[at]->ty != NULL ? resolver_type(&body->resolver, m->func.params.ptr[at]->ty) : MS_TY_NONE);
+        body->resolver.self = body->self_ty = MS_TY_NONE;
+        resolver_leave(body, mark);
+      }
     }
     break;
+  }
   case MS_D_ALIAS: break;
   }
 }
