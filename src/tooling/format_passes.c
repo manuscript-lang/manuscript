@@ -722,14 +722,20 @@ static MsSpan fmt_render_run(Fmt *f, const ImportStatement *list, size_t from, s
 
 bool fmt_group_imports(Fmt *f, MsSpan source, const MsToken *tokens, size_t ntokens, MsSpan *out) {
   StatementList statements = {0};
+  size_t depth = 0;
   for (size_t i = 0; i < ntokens;) {
-    if (tokens[i].kind != MS_T_Import) {
+    const MsTok k = (MsTok)tokens[i].kind;
+    if (k == MS_T_LParen || k == MS_T_LBracket || k == MS_T_LBrace || k == MS_T_BlockOpen) { depth++; i++; continue; }
+    if (k == MS_T_RParen || k == MS_T_RBracket || k == MS_T_RBrace || k == MS_T_BlockClose) { if (depth > 0) depth--; i++; continue; }
+    const bool line_start = i == 0 || FMT_HAS(tokens[i - 1].kind, MS_TF_LAYOUT);
+    if (depth != 0 || !line_start || k != MS_T_Import) {
       i++;
       continue;
     }
     size_t end = i + 1;
     while (end < ntokens && !FMT_HAS(tokens[end].kind, MS_TF_LAYOUT)) end++;
-    statement_list_push(&statements, fmt_read_import(f, source, tokens, ntokens, i, end));
+    const ImportStatement st = fmt_read_import(f, source, tokens, ntokens, i, end);
+    if (st.nclauses > 0) statement_list_push(&statements, st);
     i = end;
   }
   const ImportStatement *list = statements.ptr;
