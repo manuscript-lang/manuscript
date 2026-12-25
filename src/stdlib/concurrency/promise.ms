@@ -61,7 +61,16 @@ fn Promise[T].wait() T! {
 	taken := msrt_promise_result[Slot[T]](self.id)
 	if taken != null { return ok(taken.value) }
 
-	return error(no_result(self.id))
+	how := wait_outcome(msrt_promise_wait(self.id, -1))
+
+	if how == WaitOutcome.Done {
+		late := msrt_promise_take[Slot[T]](self.id)
+		if late != null { return ok(late.value) }
+
+		return error(outcome(self.id, WaitOutcome.Taken))
+	}
+
+	return error(failure(self.id, how))
 }
 
 // Applies `options` to a promise made elsewhere (`read_file`, `fetch`, `sleep`,
@@ -235,13 +244,6 @@ fn taken_error(id Int) Error {
 fn failure(id Int, how WaitOutcome) Error {
 	if how == WaitOutcome.OwnError { return taken_error(id) }
 	return outcome(id, how)
-}
-
-fn no_result(id Int) Error {
-	how := wait_outcome(msrt_promise_wait(id, -1))
-	if how == WaitOutcome.Done { return outcome(id, WaitOutcome.Taken) }
-
-	return failure(id, how)
 }
 
 // Stores how the work ended (its result or error) in the promise `id`.
