@@ -447,6 +447,43 @@ static void test_promise_end_cancels_deferred(void) {
   ms_promise_drop(id);
 }
 
+extern int64_t msrt_group_new(void);
+extern void msrt_group_free(int64_t group_id);
+extern MsPromise msrt_promise_sleep(int64_t ns);
+
+static void spin_sleep_ns(int64_t ns) {
+  const int64_t until = ms_sys_monotonic_ns() + ns;
+  while (ms_sys_monotonic_ns() < until) ms_sys_yield();
+}
+
+static void test_group_and_wait_any_timeout_beats_later_timers(void) {
+  /* Reproduce a late scheduler wakeup where task->read_limit expires first and later timer promises
+   * also become due in the same ms_park_expire() pass. Both ms_group_next and ms_promise_wait_any
+   * must report timeout rather than returning a member that completed after the deadline. */
+  const int64_t saved = ms_task_read_limit(1);
+  const MsPromise p0 = msrt_promise_sleep(1000000);
+  const MsPromise p1 = msrt_promise_sleep(2000000);
+  const int64_t group = msrt_group_new();
+  const MsPromise ids[2] = {p0, p1};
+  CHECK(ms_group_join(group, ids, 2, 0) == MS_GROUP_JOINED_ALL);
+  spin_sleep_ns(5000000);
+  CHECK(ms_group_next(group) == -2);
+  msrt_group_free(group);
+  ms_task_read_limit_restore(saved);
+  ms_promise_drop(p0);
+  ms_promise_drop(p1);
+
+  const int64_t saved2 = ms_task_read_limit(1);
+  const MsPromise q0 = msrt_promise_sleep(1000000);
+  const MsPromise q1 = msrt_promise_sleep(2000000);
+  const MsPromise qids[2] = {q0, q1};
+  spin_sleep_ns(5000000);
+  CHECK(ms_promise_wait_any(qids, 2, -1) == -1);
+  ms_task_read_limit_restore(saved2);
+  ms_promise_drop(q0);
+  ms_promise_drop(q1);
+}
+
 static void test_deadline_and_stop_remote(void) {
   const int64_t sat = ms_sched_deadline_after(INT64_MAX);
   CHECK(sat == INT64_MAX);
@@ -634,6 +671,7 @@ int main(void) {
   test_stack_low_underflow();
   test_fault_inside_shield_and_nested_guard();
   test_promise_end_cancels_deferred();
+  test_group_and_wait_any_timeout_beats_later_timers();
   test_deadline_and_stop_remote();
   test_map_set_clone_unwind();
   test_frames();

@@ -181,10 +181,7 @@ int64_t ms_group_next(int64_t group_id) {
     if (after != NULL) after->token = 0;
     ms_token_free(token);
     if (result == MS_WAIT_CANCELLED) return MS_WAITER_CANCELLED;
-    if (result == MS_WAIT_TIMEOUT) {
-      if (after != NULL && grp_pop_done(after, &tag)) return tag;
-      return MS_GROUP_TIMEOUT;
-    }
+    if (result == MS_WAIT_TIMEOUT) return MS_GROUP_TIMEOUT;
   }
 }
 

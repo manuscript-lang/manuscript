@@ -581,8 +581,8 @@ int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_
     (void)pwait_set_tokens(ids, count, token, 0);
     ms_token_free(token);
     if (result == MS_WAIT_CANCELLED) return MS_WAITER_CANCELLED;
+    if (result == MS_WAIT_TIMEOUT) return -1;
     done = pwait_first_done(ids, count);
-    if (done < 0 && result == MS_WAIT_TIMEOUT) return -1;
   }
 }
 
