@@ -195,15 +195,14 @@ fn crc64_word(crc Int, tables &List[Int], data &Bytes, index UInt) Int {
 	return next
 }
 
-// Runs `data` through the register `crc` with lookup tables, eight bytes per step when
-// `wide` and then one at a time.
-fn crc64_tabled(crc, poly Int, data &Bytes, wide Bool) Int {
+// Runs `data` through the register `crc` with precomputed 8-way lookup tables, eight
+// bytes per step and then one at a time.
+fn crc64_tabled(crc Int, tables &List[Int], data &Bytes) Int {
 	length := data.length()
-	tables := crc64_tables(poly, if wide { 8 } else { 1 })
 	var state = crc
 	var index UInt = 0
 
-	while wide and index + 8 <= length {
+	while index + 8 <= length {
 		state = crc64_word(state, tables, data, index)
 		index += 8
 	}
@@ -214,8 +213,8 @@ fn crc64_tabled(crc, poly Int, data &Bytes, wide Bool) Int {
 	return state
 }
 
-// Runs `data` through the register `crc` one bit at a time, for chunks too short to
-// repay building tables.
+// Runs `data` through the register `crc` one bit at a time, for short single-shot
+// chunks that do not repay building tables.
 fn crc64_bitwise(crc, poly Int, data &Bytes) Int {
 	var state = crc
 	for i in 0..data.length() {
@@ -234,19 +233,25 @@ export type Crc64 {
 	polynomial Crc64Polynomial
 	// Register state, stored complemented so the empty checksum is zero.
 	state Int = 0
+	// Lazily populated 8-way slicing table for streaming updates.
+	tables List[Int] = []
 }
 
 // Appends these bytes to the checksum; an empty chunk leaves it unchanged.
 fn var Crc64.update(data &Bytes) Void {
-	poly := crc64_poly(self.polynomial)
-	length := data.length()
+	if data.is_empty() { return }
+
 	crc := self.state ^ (-1)
-	next := if length >= 256 {
-		crc64_tabled(crc, poly, data, length >= 4096)
-	} else {
-		crc64_bitwise(crc, poly, data)
+
+	if self.tables.is_empty() and data.length() < 256 {
+		self.state = crc64_bitwise(crc, crc64_poly(self.polynomial), data) ^ (-1)
+		return
 	}
-	self.state = next ^ (-1)
+
+	if self.tables.is_empty() {
+		self.tables = crc64_tables(crc64_poly(self.polynomial), 8)
+	}
+	self.state = crc64_tabled(crc, self.tables, data) ^ (-1)
 }
 
 // Returns the current checksum without resetting or otherwise changing it.

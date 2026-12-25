@@ -211,20 +211,28 @@ fn key_value(var reader &Reader, table, depth UInt) Void! {
 	)
 }
 
-fn seal(var reader &Reader, value &Node) Void {
+fn collect_seal_tables(value &Node, var stack &List[UInt]) Void {
 	match value {
-		TableNode(id) => {
-			if reader.tables[id].sealed { return }
-
-			reader.tables[id].sealed = true
-			for entry in reader.doc.entries[id].clone() {
-				seal(reader, entry.value)
-			}
-		}
+		TableNode(id) => stack.append(id)
 		ArrayNode(values) => {
-			for item in values { seal(reader, item) }
+			for item in values { collect_seal_tables(item, stack) }
 		}
-		_ => return
+		_ => void
+	}
+}
+
+fn seal(var reader &Reader, value &Node) Void {
+	var stack = List[UInt]()
+	collect_seal_tables(value, stack)
+
+	while not stack.is_empty() {
+		id := stack.pop() or 0
+		if reader.tables[id].sealed { continue }
+
+		reader.tables[id].sealed = true
+		for entry in reader.doc.entries[id] {
+			collect_seal_tables(entry.value, stack)
+		}
 	}
 }
 

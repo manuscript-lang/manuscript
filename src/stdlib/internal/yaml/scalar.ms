@@ -1,4 +1,5 @@
 import (
+	Bytes from "@std/bytes.ms",
 	YamlValue from "@std/data/yaml.ms",
 	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
@@ -169,30 +170,55 @@ fn based_number(clean, text &String) Bool {
 	)
 }
 
-// Digits with an optional fraction, as in `12`, `1.5`, `.5` or `1.`.
-fn mantissa_number(text &String) Bool {
-	parts := text.split(".")
-	if parts.length() > 2 { return false }
-	if parts.length() == 1 { return digit_text(parts[0]) }
-
-	whole := parts[0]
-	fraction := parts[1]
-	if whole == "" and fraction == "" { return false }
-
-	return (
-		(whole == "" or digit_text(whole)) and (fraction == "" or digit_text(fraction))
-	)
+fn is_ascii_digit(b UInt8) Bool {
+	return b >= b'0' and b <= b'9'
 }
 
-// A decimal mantissa with an optional exponent.
+fn skip_ascii_digits(raw &Bytes, var i &UInt) Bool {
+	start := i
+	while i < raw.length() and is_ascii_digit(raw.get(i)) {
+		i += 1
+	}
+	return i > start
+}
+
+fn decimal_exponent(raw &Bytes, start UInt) Bool {
+	n := raw.length()
+	e := raw.get(start)
+	if e != b'e' and e != b'E' { return false }
+
+	var i = start + 1
+	if i < n and (raw.get(i) == b'+' or raw.get(i) == b'-') { i += 1 }
+	return skip_ascii_digits(raw, i) and i == n
+}
+
+// A decimal mantissa (`12`, `1.5`, `.5`, `1.`) with an optional exponent
+// (`e[+-]?[0-9]+`).
 fn decimal_number(clean &String) Bool {
-	exponent := clean.lower().split("e")
-	if exponent.length() > 2 { return false }
-	if exponent.length() == 2 and not digit_text(signed_rest(exponent[1])) {
-		return false
+	raw := clean.view_bytes()
+	n := raw.length()
+	if n == 0 { return false }
+
+	var i UInt = 0
+	whole_digits := skip_ascii_digits(raw, i)
+	var frac_digits = false
+
+	if i < n and raw.get(i) == b'.' {
+		i += 1
+		frac_digits = skip_ascii_digits(raw, i)
 	}
 
-	return mantissa_number(exponent[0])
+	if not whole_digits and not frac_digits { return false }
+	if i == n { return true }
+
+	return decimal_exponent(raw, i)
+}
+
+fn is_special_float(clean, text &String) Bool {
+	return (
+		clean == ".inf" or clean == ".Inf" or clean == ".INF" or text == ".nan"
+		or text == ".NaN" or text == ".NAN"
+	)
 }
 
 fn numeric(text &String) Bool {
@@ -202,12 +228,7 @@ fn numeric(text &String) Bool {
 	}
 
 	clean := signed_rest(text)
-	if (
-		[".inf", ".Inf", ".INF"].contains(clean)
-		or [".nan", ".NaN", ".NAN"].contains(text)
-	) {
-		return true
-	}
+	if is_special_float(clean, text) { return true }
 	if clean.starts_with("0x") or clean.starts_with("0o") {
 		return based_number(clean, text)
 	}
