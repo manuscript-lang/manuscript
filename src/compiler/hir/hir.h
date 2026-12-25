@@ -329,6 +329,7 @@ const MsFunc *hir_find_func(const MsCheckProgram *program, const MsRef *ref);
 uint64_t hir_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
 bool hir_result_is_borrowed(const MsCheckProgram *program, uint32_t module, MsNode node);
 bool hir_written_ok_is_ref(const MsCheckProgram *program, const MsTypeRef *result);
+bool hir_type_ref_has_ref(const MsTypeRef *t);
 bool hir_declared_view_result(const MsCheckProgram *program, const MsRef *callee);
 bool hir_declared_ref_result(const MsCheckProgram *program, const MsRef *callee);
 HirNativeGet hir_native_get(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);

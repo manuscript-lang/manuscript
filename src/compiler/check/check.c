@@ -199,6 +199,16 @@ static void defer_std_bodies(MsCheckProgram *program) {
       if (decl->kind == MS_D_FN) defer_function(program, m, decl, NULL);
       if (decl->kind == MS_D_TYPE && has_default(decl->u.type.fields))
         record_deferred(program, (MsDeferredBody){.module = m, .node = decl->id, .decl = decl, .defaults_only = true});
+      if (decl->kind == MS_D_CONST && decl->u.konst.value != NULL)
+        record_deferred(program, (MsDeferredBody){.module = m, .node = decl->id, .decl = decl, .defaults_only = true});
+      if (decl->kind == MS_D_ENUM) {
+        for (uint32_t c = 0; c < decl->u.enumeration.cases.len; c++) {
+          if (has_default(decl->u.enumeration.cases.ptr[c]->fields)) {
+            record_deferred(program, (MsDeferredBody){.module = m, .node = decl->id, .decl = decl, .defaults_only = true});
+            break;
+          }
+        }
+      }
       for (uint32_t at = 0; decl->kind == MS_D_IMPL && at < decl->u.impl.methods.len; at++) defer_function(program, m, decl, decl->u.impl.methods.ptr[at]);
     }
   }
@@ -300,14 +310,17 @@ static void restore_reached(MsCheckProgram *program) {
   };
   for (size_t i = 0; i < program->deferred_bodies.len; i++) {
     const MsDeferredBody *entry = &program->deferred_bodies.ptr[i];
-    if (entry->method != NULL) continue;
+    if (entry->method != NULL || entry->decl->kind != MS_D_FN) continue;
     for (size_t at = 0; at < MS_COUNT_OF(ROOTS); at++) if (ms_check_name_is(program, entry->decl->u.fn.name, ROOTS[at])) reach_node(&reach, entry->module, entry->node);
   }
   do {
     while (queue.len > 0) {
       MsDeferredBody entry = queue.ptr[--queue.len];
       reach.module = entry.module;
-      if (entry.decl->kind == MS_D_TYPE) { ms_walk_decl(&(MsVisitor){.ctx = &reach, .expr = reach_expr}, entry.decl); continue; }
+      if (entry.decl->kind == MS_D_TYPE || entry.decl->kind == MS_D_CONST || entry.decl->kind == MS_D_ENUM) {
+        ms_walk_decl(&(MsVisitor){.ctx = &reach, .expr = reach_expr}, entry.decl);
+        continue;
+      }
       if (!entry.defaults_only) ms_check_deferred_body(program, entry.module, entry.decl, entry.method);
       const MsFunc *func = entry.method != NULL ? &entry.method->func : &entry.decl->u.fn;
       ms_walk_callable(&(MsVisitor){.ctx = &reach, .expr = reach_expr}, func->params, func->body);

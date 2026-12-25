@@ -258,9 +258,10 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
 
 static bool target_keeps_ref(Lower *cx, const LowerTarget *target, const LowerSubst *subst, const MsTyParam *params, uint32_t count) {
   if (target->func == NULL || target->func->external || target->func->bodiless) return false;
-  if (mir_ty_holds_ref(cx->module, lower_type(cx, subst, ms_ty_result(&cx->program->types, target->ty)))) return true;
+  if (hir_type_ref_has_ref(target->func->result) ||
+      mir_ty_holds_borrow_or_ref(cx->module, lower_type(cx, subst, ms_ty_result(&cx->program->types, target->ty)))) return true;
   for (uint32_t i = 0; i < count; i++) {
-    if ((params[i].flags & MS_PARAM_VAR) != 0 && mir_ty_holds_ref(cx->module, lower_type(cx, subst, params[i].ty))) return true;
+    if ((params[i].flags & MS_PARAM_VAR) != 0 && mir_ty_holds_borrow_or_ref(cx->module, lower_type(cx, subst, params[i].ty))) return true;
   }
   return false;
 }

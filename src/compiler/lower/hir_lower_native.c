@@ -266,11 +266,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     res = mir_b_call_rt(hl->b, mir_extern_get(hl->cx->module, ms_span_of_text("msrt_string_scalar_at"), pt, 3, MIR_INT, false, MR_NONE), pa, 3);
     hl_emit_unwind_check(hl);
   } else if (rty == MIR_STR && t->nargs == 1 && ms_span_is_text(nm, "view_bytes")) {
-    MirValue str_slot = MIR_NONE;
-    if (hl->slots != NULL && t->args[0].place < hl->hfn->places.len &&
-        hl->hfn->places.ptr[t->args[0].place].proj_len == 0) {
-      str_slot = hl->slots[hl->hfn->places.ptr[t->args[0].place].root];
-    }
+    MirValue str_slot = hl->slots != NULL ? hl_var_arg_addr(hl, t->args[0].place) : MIR_NONE;
     if (str_slot == MIR_NONE) str_slot = mir_b_slot_with(hl->b, MIR_STR, recv, false);
     const MirValue slot = mir_b_slot(hl->b, ret_ty);
     static const MirParam p[] = {{MIR_PTR, (uint8_t)MM_BORROW}, {MIR_PTR, (uint8_t)MM_BORROW}};
@@ -333,11 +329,12 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       const bool is_bytes_ret = rd != NULL && rd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[rd->id].bytes;
       const bool views = declared_view && (ret_ty == MIR_STR || is_bytes_ret);
       const bool view_list = declared_view && mir_ty_is_list(hl->cx->module, ret_ty, NULL);
-      if (declared_view && hl->b->func.ret_borrowed && rty == MIR_STR && hl->slots != NULL &&
-          t->args[0].place < hl->hfn->places.len && hl->hfn->places.ptr[t->args[0].place].proj_len == 0 &&
-          hl->slots[hl->hfn->places.ptr[t->args[0].place].root] != MIR_NONE) {
-        vals[0] = hl->slots[hl->hfn->places.ptr[t->args[0].place].root];
-        tys[0] = MIR_PTR;
+      if (declared_view && hl->b->func.ret_borrowed && rty == MIR_STR && hl->slots != NULL) {
+        const MirValue addr = hl_var_arg_addr(hl, t->args[0].place);
+        if (addr != MIR_NONE) {
+          vals[0] = addr;
+          tys[0] = MIR_PTR;
+        }
       }
       uint32_t ext = MIR_NONE;
       if (views || view_list) {
@@ -357,12 +354,15 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       const bool recv_temp = t->nargs > 0 && hl_local_is_temp(hl, hl_root_local(hl, t->args[0].place));
       const bool keep_view = views && !recv_temp && (t->nargs == 0 || t->args[0].mode != HIR_MOVE);
       if (views && !keep_view && mir_needs_clone(hl->cx->module, ret_ty)) res = hl_emit_clone(hl, res, ret_ty);
-      if (keep_view) hl_mark_borrowed(hl, t->dst, 1);
+      if (keep_view) is_view = true;
     }
   }
   if (ret_ty != MIR_VOID) {
+    if (res != MIR_NONE && dst_ty != MIR_VOID && is_view) {
+      hl_mark_borrowed(hl, t->dst, 1);
+      hl_clear_res_live(hl, hl_root_local(hl, t->dst));
+    }
     hl_store_call_result(hl, t, res, dst_ty, !is_view);
-    if (res != MIR_NONE && dst_ty != MIR_VOID && is_view) hl_mark_borrowed(hl, t->dst, 1);
   }
 }
 

@@ -667,7 +667,7 @@ bool hl_compute_needs_slot(Lower *cx, const LowerInstance *inst, const MirFunc *
       continue;
     }
     const MirTy dst_mty = t.dst < hfn->places.len ? hl_place_mty(cx, subst, hfn, t.dst, recv_mty) : MIR_VOID;
-    const bool ret_ref = dst_mty != MIR_NONE && dst_mty != MIR_VOID && mir_ty_holds_borrow_or_ref(cx->module, dst_mty);
+    const bool ret_ref = (dst_mty != MIR_NONE && dst_mty != MIR_VOID && mir_ty_holds_borrow_or_ref(cx->module, dst_mty)) || hir_declared_view_result(cx->program, &call->callee);
     for (uint32_t i = 0; i < call->arg_count && i < t.nargs; i++) {
       if ((call->args[i].flags & MS_PARAM_VAR) != 0 || (ret_ref && (call->args[i].flags & MS_PARAM_HOLD) != 0))
         mark_place_slot(hfn, hl_call_arg_op(&t, call, i).place, needs_slot);
