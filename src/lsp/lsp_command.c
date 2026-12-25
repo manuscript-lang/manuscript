@@ -46,7 +46,7 @@ static void send(MsStrBuild *message) {
 /* `{"jsonrpc":"2.0","id":<id>,` for a response; the caller adds the member and the brace. */
 static void response_head(MsStrBuild *out, const MsJson *id) {
   ms_strbuild_append_text(out, "{\"jsonrpc\":\"2.0\",\"id\":");
-  if (id == NULL || id->kind == MS_JSON_NULL) {
+  if (id == NULL || id->kind == MS_JSON_NULL || (id->kind != MS_JSON_STRING && id->kind != MS_JSON_NUMBER)) {
     ms_strbuild_append_text(out, "null");
   } else if (id->kind == MS_JSON_STRING) {
     lsp_json_string(out, id->text);
@@ -312,7 +312,8 @@ static int handle_message(Session *session, MsSpan body) {
   id = message->kind == MS_JSON_OBJECT ? ms_json_member(message, "id") : NULL;
   const MsJson *jsonrpc = message->kind == MS_JSON_OBJECT ? ms_json_member(message, "jsonrpc") : NULL;
   const MsJson *method = message->kind == MS_JSON_OBJECT ? ms_json_member(message, "method") : NULL;
-  const bool well_formed = message->kind == MS_JSON_OBJECT &&
+  const bool id_ok = id == NULL || id->kind == MS_JSON_NULL || id->kind == MS_JSON_STRING || id->kind == MS_JSON_NUMBER;
+  const bool well_formed = message->kind == MS_JSON_OBJECT && id_ok &&
                            (jsonrpc == NULL || jsonrpc->kind == MS_JSON_NULL || jsonrpc->kind == MS_JSON_STRING) &&
                            (method == NULL || method->kind == MS_JSON_NULL || method->kind == MS_JSON_STRING);
   if (!well_formed) {

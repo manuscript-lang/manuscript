@@ -9,6 +9,7 @@
 #include "base/path.h"
 #include "tooling/partial.h"
 #include "lsp/lsp_analysis.h"
+#include "lsp/lsp_nav.h"
 #include "tooling/inspect.h"
 
 static uint8_t lower(uint8_t byte) { return byte >= 'A' && byte <= 'Z' ? (uint8_t)(byte + 32) : byte; }
@@ -114,6 +115,7 @@ typedef struct FileSymbols {
   MsSpan query;
   SymbolList *found;
   MsSpan uri;
+  LspLines lines;
 } FileSymbols;
 
 static void add_symbol(FileSymbols *file, MsSpan name, int kind, size_t offset) {
@@ -121,7 +123,7 @@ static void add_symbol(FileSymbols *file, MsSpan name, int kind, size_t offset) 
   size_t at = offset;
   (void)lsp_header(file->source, offset, name, &at);
   Symbol symbol = {.name = ms_arena_copy(file->arena, name), .uri = file->uri, .kind = kind,
-                   .range = {lsp_position(file->source, at), lsp_position(file->source, at + name.len)}};
+                   .range = {lsp_lines_position(&file->lines, at), lsp_lines_position(&file->lines, at + name.len)}};
   symbol_list_push(file->found, symbol);
 }
 
@@ -140,6 +142,7 @@ static void file_symbols(FileSymbols *file) {
   MsModule tree = {0};
   MsDiag *issues = NULL;
   size_t count = 0;
+  lsp_lines_init(&file->lines, file->source);
   (void)ms_parse_partial(&arena, &names, file->source, &tree, &issues, &count);
   for (uint32_t i = 0; i < tree.ndecls; i++) {
     const MsDecl *decl = tree.decls[i];
@@ -151,6 +154,7 @@ static void file_symbols(FileSymbols *file) {
       add_symbol(file, ms_names_span(&names, declared), declaration_kind(decl), decl->pos.offset);
     }
   }
+  lsp_lines_free(&file->lines);
   ms_names_free(&names);
   ms_arena_free(&arena);
 }
@@ -227,4 +231,68 @@ void lsp_workspace_symbols(const LspDocList *docs, const MsSpan *roots, size_t r
   symbol_list_free(&found);
   ms_span_list_free(&paths);
   ms_arena_free(&arena);
+}
+
+typedef struct Hint {
+  LspPosition at;
+  MsSpan label;
+} Hint;
+
+MS_LIST_DEFINE(HintList, hint_list, Hint)
+
+static int compare_hint(const void *left, const void *right) {
+  const Hint *a = left, *b = right;
+  if (a->at.line != b->at.line) return a->at.line < b->at.line ? -1 : 1;
+  return a->at.character == b->at.character ? 0 : (a->at.character < b->at.character ? -1 : 1);
+}
+
+/* Whether the text after a binding's name starts a plain binding (`:=` or `=`), which has no written type. */
+static bool binds_inferred(MsSpan source, size_t end) {
+  while (end < source.len && (source.ptr[end] == ' ' || source.ptr[end] == '\t')) end++;
+  if (end >= source.len) return false;
+  if (source.ptr[end] == ':') return end + 1 < source.len && source.ptr[end + 1] == '=';
+  return source.ptr[end] == '=' && !(end + 1 < source.len && source.ptr[end + 1] == '=');
+}
+
+void lsp_nav_inlay_hints(const LspDocList *docs, const LspDoc *doc, LspRange range, MsStrBuild *out) {
+  LspAnalysis analysis;
+  lsp_analyze(docs, doc, &analysis);
+  HintList hints = {0};
+  MsArena scratch = ms_arena_new();
+  const MsCheckProgram *program = &analysis.checked.program;
+  LspLines lines = {0};
+  const MsSpan doc_src = ms_string_span(&doc->text);
+  if (analysis.resolved) lsp_lines_init(&lines, doc_src);
+  for (size_t i = 0; analysis.resolved && i < analysis.index.len; i++) {
+    const MsOccurrence *entry = &analysis.index.ptr[i];
+    if (!entry->declaration || entry->id.kind != MS_ID_BINDING ||
+        !ms_span_equal(analysis.paths[entry->module], ms_string_span(&doc->path)))
+      continue;
+    const MsSpan source = analysis.checked.program.modules.ptr[entry->module].source;
+    if (entry->ty == MS_TY_NONE || ms_ty_is_invalid(&program->types, entry->ty) || !binds_inferred(source, entry->end)) continue;
+    const LspPosition at = source.ptr == doc_src.ptr && source.len == doc_src.len ? lsp_lines_position(&lines, entry->end)
+                                                                                  : lsp_position(source, entry->end);
+    const bool after_start = at.line > range.start.line || (at.line == range.start.line && at.character >= range.start.character);
+    const bool before_end = at.line < range.end.line || (at.line == range.end.line && at.character <= range.end.character);
+    if (!after_start || !before_end) continue;
+    MsStrBuild label = ms_strbuild_new();
+    ms_strbuild_append_text(&label, " ");
+    ms_ty_show(&label, program->names, &program->types, entry->ty);
+    hint_list_push(&hints, (Hint){at, ms_arena_copy(&scratch, ms_strbuild_span(&label))});
+    ms_strbuild_free(&label);
+  }
+  if (analysis.resolved) lsp_lines_free(&lines);
+  if (hints.len > 1) qsort(hints.ptr, hints.len, sizeof(Hint), compare_hint);
+  ms_strbuild_append_byte(out, '[');
+  for (size_t i = 0; i < hints.len; i++) {
+    if (i > 0) ms_strbuild_append_byte(out, ',');
+    ms_strbuild_printf(out, "{\"position\":{\"line\":%zu,\"character\":%zu},\"label\":", hints.ptr[i].at.line,
+                       hints.ptr[i].at.character);
+    lsp_json_string(out, hints.ptr[i].label);
+    ms_strbuild_append_text(out, ",\"kind\":1,\"paddingLeft\":false,\"paddingRight\":false}");
+  }
+  ms_strbuild_append_byte(out, ']');
+  hint_list_free(&hints);
+  ms_arena_free(&scratch);
+  lsp_analysis_release(&analysis);
 }

@@ -280,13 +280,13 @@ static bool lift_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent,
       if (!ms_verify_lift_note_slot_mut(c, mut_slot, false)) { c->failed = true; return false; }
     }
     emit_indent(out, *indent);
-    if (cmut) ms_strbuild_printf(out, "let (s_%u, v_%u) ← ms_fn_%u", tmp, tmp, callee);
-    else ms_strbuild_printf(out, "let v_%u ← ms_fn_%u", tmp, callee);
+    if (cmut) ms_strbuild_printf(out, "let (s_%u, v_%u) ← msCall (ms_fn_%u", tmp, tmp, callee);
+    else ms_strbuild_printf(out, "let v_%u ← msCall (ms_fn_%u", tmp, callee);
     for (uint32_t a = 0; a < in->nargs; a++) {
       const MsSpan av = (a == 0 && cmut) ? c->slot_exprs[mut_slot] : val_expr(c, in->args[a]);
       ms_strbuild_printf(out, " (%.*s)", (int)av.len, av.ptr);
     }
-    ms_strbuild_append_byte(out, '\n');
+    ms_strbuild_append_text(out, ")\n");
     if (cmut) {
       MsStrBuild sn = ms_strbuild_new();
       ms_strbuild_printf(&sn, "s_%u", tmp);

@@ -130,15 +130,23 @@ static int compare_place(const void *left, const void *right) {
   return ms_span_compare(a->uri, b->uri);
 }
 
-/* The places of every occurrence of the identity at `selected`, sorted and without repeats. */
 static void collect_places(MsArena *scratch, LspAnalysis *analysis, const LspDocList *docs, const MsOccurrence *selected,
                            bool include, bool same_file_only, const LspDoc *doc, PlaceList *places) {
+  size_t last_mod = SIZE_MAX;
+  LspLines lines = {0};
   for (size_t i = 0; i < analysis->index.len; i++) {
     const MsOccurrence *entry = &analysis->index.ptr[i];
     if (!same(analysis, entry, analysis, selected) || (!include && entry->declaration)) continue;
     if (same_file_only && !ms_span_equal(analysis->paths[entry->module], ms_string_span(&doc->path))) continue;
-    place_list_push(places, place_of(scratch, analysis, docs, entry));
+    if (entry->module != last_mod) {
+      if (last_mod != SIZE_MAX) lsp_lines_free(&lines);
+      lsp_lines_init(&lines, source_of(analysis, entry));
+      last_mod = entry->module;
+    }
+    place_list_push(places, (Place){uri_of(scratch, docs, analysis->paths[entry->module]),
+                                    {lsp_lines_position(&lines, entry->offset), lsp_lines_position(&lines, entry->end)}});
   }
+  if (last_mod != SIZE_MAX) lsp_lines_free(&lines);
   if (places->len > 1) qsort(places->ptr, places->len, sizeof(Place), compare_place);
 }
 
@@ -843,8 +851,8 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
     }
     EditList edits = file->edits;
     if (edits.len > 1) qsort(edits.ptr, edits.len, sizeof(Edit), compare_edit_descending);
-    MsStrBuild text = ms_strbuild_new();
-    ms_strbuild_append(&text, source);
+    LspLines lines;
+    lsp_lines_init(&lines, source);
     if (f > 0) ms_strbuild_append_byte(&body, ',');
     ms_strbuild_append_text(&body, "{\"textDocument\":{\"uri\":");
     lsp_json_string(&body, file->uri);
@@ -856,25 +864,28 @@ bool lsp_nav_rename(const LspDocList *docs, const LspDoc *doc, LspPosition posit
     for (size_t e = 0; e < edits.len; e++) {
       if (edits.ptr[e].end > source.len) {
         refuse(error, "source revision changed");
+        lsp_lines_free(&lines);
         ms_strbuild_free(&body);
-        ms_strbuild_free(&text);
         goto release;
       }
       if (e > 0) ms_strbuild_append_byte(&body, ',');
       ms_strbuild_append_text(&body, "{\"range\":");
-      lsp_json_range(&body, (LspRange){lsp_position(source, edits.ptr[e].start), lsp_position(source, edits.ptr[e].end)});
+      lsp_json_range(&body, (LspRange){lsp_lines_position(&lines, edits.ptr[e].start), lsp_lines_position(&lines, edits.ptr[e].end)});
       ms_strbuild_append_text(&body, ",\"newText\":");
       lsp_json_string(&body, new_name);
       ms_strbuild_append_byte(&body, '}');
-      MsStrBuild next = ms_strbuild_new();
-      const MsSpan current = ms_strbuild_span(&text);
-      ms_strbuild_append(&next, ms_span_of(current.ptr, edits.ptr[e].start));
-      ms_strbuild_append(&next, new_name);
-      ms_strbuild_append(&next, ms_span_of(current.ptr + edits.ptr[e].end, current.len - edits.ptr[e].end));
-      ms_strbuild_free(&text);
-      text = next;
     }
+    lsp_lines_free(&lines);
     ms_strbuild_append_text(&body, "]}");
+    MsStrBuild text = ms_strbuild_new();
+    size_t cursor = 0;
+    for (size_t e = edits.len; e > 0; e--) {
+      const Edit ed = edits.ptr[e - 1];
+      if (ed.start >= cursor) ms_strbuild_append(&text, ms_span_of(source.ptr + cursor, ed.start - cursor));
+      ms_strbuild_append(&text, new_name);
+      cursor = ed.end;
+    }
+    if (cursor < source.len) ms_strbuild_append(&text, ms_span_of(source.ptr + cursor, source.len - cursor));
     changed[f] = (MsOverlayFile){file->path, ms_arena_copy(&scratch, ms_strbuild_span(&text))};
     ms_strbuild_free(&text);
   }
@@ -935,65 +946,5 @@ void lsp_nav_type_definition(const LspDocList *docs, const LspDoc *doc, LspPosit
     }
   }
   ms_strbuild_append_text(out, "null");
-  lsp_analysis_release(&analysis);
-}
-
-typedef struct Hint {
-  LspPosition at;
-  MsSpan label;
-} Hint;
-
-MS_LIST_DEFINE(HintList, hint_list, Hint)
-
-static int compare_hint(const void *left, const void *right) {
-  const Hint *a = left, *b = right;
-  if (a->at.line != b->at.line) return a->at.line < b->at.line ? -1 : 1;
-  return a->at.character == b->at.character ? 0 : (a->at.character < b->at.character ? -1 : 1);
-}
-
-/* Whether the text after a binding's name starts a plain binding (`:=` or `=`), which has no written type. */
-static bool binds_inferred(MsSpan source, size_t end) {
-  while (end < source.len && (source.ptr[end] == ' ' || source.ptr[end] == '\t')) end++;
-  if (end >= source.len) return false;
-  if (source.ptr[end] == ':') return end + 1 < source.len && source.ptr[end + 1] == '=';
-  return source.ptr[end] == '=' && !(end + 1 < source.len && source.ptr[end + 1] == '=');
-}
-
-void lsp_nav_inlay_hints(const LspDocList *docs, const LspDoc *doc, LspRange range, MsStrBuild *out) {
-  LspAnalysis analysis;
-  lsp_analyze(docs, doc, &analysis);
-  HintList hints = {0};
-  MsArena scratch = ms_arena_new();
-  const MsCheckProgram *program = &analysis.checked.program;
-  for (size_t i = 0; analysis.resolved && i < analysis.index.len; i++) {
-    const MsOccurrence *entry = &analysis.index.ptr[i];
-    if (!entry->declaration || entry->id.kind != MS_ID_BINDING ||
-        !ms_span_equal(analysis.paths[entry->module], ms_string_span(&doc->path))) {
-      continue;
-    }
-    const MsSpan source = source_of(&analysis, entry);
-    if (entry->ty == MS_TY_NONE || ms_ty_is_invalid(&program->types, entry->ty) || !binds_inferred(source, entry->end)) continue;
-    const LspPosition at = lsp_position(source, entry->end);
-    const bool after_start = at.line > range.start.line || (at.line == range.start.line && at.character >= range.start.character);
-    const bool before_end = at.line < range.end.line || (at.line == range.end.line && at.character <= range.end.character);
-    if (!after_start || !before_end) continue;
-    MsStrBuild label = ms_strbuild_new();
-    ms_strbuild_append_text(&label, " ");
-    ms_ty_show(&label, program->names, &program->types, entry->ty);
-    hint_list_push(&hints, (Hint){at, ms_arena_copy(&scratch, ms_strbuild_span(&label))});
-    ms_strbuild_free(&label);
-  }
-  if (hints.len > 1) qsort(hints.ptr, hints.len, sizeof(Hint), compare_hint);
-  ms_strbuild_append_byte(out, '[');
-  for (size_t i = 0; i < hints.len; i++) {
-    if (i > 0) ms_strbuild_append_byte(out, ',');
-    ms_strbuild_printf(out, "{\"position\":{\"line\":%zu,\"character\":%zu},\"label\":", hints.ptr[i].at.line,
-                       hints.ptr[i].at.character);
-    lsp_json_string(out, hints.ptr[i].label);
-    ms_strbuild_append_text(out, ",\"kind\":1,\"paddingLeft\":false,\"paddingRight\":false}");
-  }
-  ms_strbuild_append_byte(out, ']');
-  hint_list_free(&hints);
-  ms_arena_free(&scratch);
   lsp_analysis_release(&analysis);
 }

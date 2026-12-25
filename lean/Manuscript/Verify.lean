@@ -1440,6 +1440,26 @@ def lawOk {T R : Type} (e : Except String (T × R)) (P : T → Prop) : Prop :=
     lawOk (if c then a else b) P = if c then lawOk a P else lawOk b P := by
   split <;> rfl
 
+/-- Maps a callee's `require()` failure to a distinct error so a caller cannot vacuously satisfy
+    `lawOk`, `constructor_*`, or `precondSafe_*` by violating a callee's precondition. -/
+def msCall {α : Type} (e : Except String α) : Except String α :=
+  match e with
+  | .ok v => .ok v
+  | .error msg =>
+    if msg == "require() precondition failed" then .error "callee precondition failed"
+    else .error msg
+
+@[simp] theorem msCall_ok {α : Type} (v : α) : msCall (.ok v) = .ok v := rfl
+
+@[simp] theorem msCall_error {α : Type} (msg : String) :
+    msCall (.error msg : Except String α) =
+      if msg == "require() precondition failed" then .error "callee precondition failed"
+      else .error msg := rfl
+
+@[simp] theorem msCall_ite {α : Type} (c : Prop) [Decidable c] (a b : Except String α) :
+    msCall (if c then a else b) = if c then msCall a else msCall b := by
+  split <;> rfl
+
 /-- Helper tactic discharging the arithmetic & lens side-goals of counted-loop induction rewrites. -/
 macro "ms_loop_side" : tactic =>
   `(tactic| (

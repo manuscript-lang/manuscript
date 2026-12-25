@@ -102,8 +102,8 @@ static void format_action(Actions *actions) {
   ms_arena_free(&arena);
 }
 
-static LspRange fix_range(const Actions *actions, const MsDiag *diag) {
-  return (LspRange){lsp_position(actions->source, diag->fix_pos.offset), lsp_position(actions->source, diag->fix_end.offset)};
+static LspRange fix_range(const LspLines *lines, const MsDiag *diag) {
+  return (LspRange){lsp_lines_position(lines, diag->fix_pos.offset), lsp_lines_position(lines, diag->fix_end.offset)};
 }
 
 /* The checker's machine-applicable fixes, the edits `ms check --fix` applies. */
@@ -141,7 +141,7 @@ static void checker_fixes(Actions *actions, LspAnalysis *analysis, MsArena *scra
       ms_strbuild_append_byte(&title, '`');
     }
     MsStrBuild edits = ms_strbuild_new(), diagnostic = ms_strbuild_new();
-    append_edit(&edits, fix_range(actions, diag), diag->replacement);
+    append_edit(&edits, fix_range(&lines, diag), diag->replacement);
     append_diagnostic(&diagnostic, shown, diag->message, code, "manuscript");
     emit(actions, ms_strbuild_span(&title), "quickfix", ms_strbuild_span(&edits), ms_strbuild_span(&diagnostic));
     ms_strbuild_free(&title);
@@ -156,11 +156,13 @@ static void checker_fixes(Actions *actions, LspAnalysis *analysis, MsArena *scra
 static void lexical_fixes(Actions *actions, MsArena *arena) {
   MsLintFindingList lint = {0};
   ms_lint_source(arena, ms_string_span(&actions->doc->path), actions->source, &lint);
+  LspLines lines = {0};
+  if (lint.len > 0) lsp_lines_init(&lines, actions->source);
   for (size_t i = 0; i < lint.len; i++) {
     const MsLintFinding *item = &lint.ptr[i];
     const bool trailing = ms_span_is_text(ms_span_of_text(item->code), "MSL001");
     if (!trailing && !ms_span_is_text(ms_span_of_text(item->code), "MSL002")) continue;
-    const LspPosition at = lsp_position(actions->source, item->pos.offset);
+    const LspPosition at = lsp_lines_position(&lines, item->pos.offset);
     if (!eligible(actions, (LspRange){at, at})) continue;
     LspPosition end = at;
     const char *title = "Insert final newline";
@@ -170,7 +172,7 @@ static void lexical_fixes(Actions *actions, MsArena *arena) {
       size_t n = item->pos.offset;
       while (n < actions->source.len && actions->source.ptr[n] != '\n') n++;
       if (n > item->pos.offset && actions->source.ptr[n - 1] == '\r') n--;
-      end = lsp_position(actions->source, n);
+      end = lsp_lines_position(&lines, n);
       text = ms_span_of_text("");
     }
     MsStrBuild edits = ms_strbuild_new(), diagnostic = ms_strbuild_new();
@@ -180,12 +182,15 @@ static void lexical_fixes(Actions *actions, MsArena *arena) {
     ms_strbuild_free(&edits);
     ms_strbuild_free(&diagnostic);
   }
+  if (lint.len > 0) lsp_lines_free(&lines);
   ms_lint_finding_list_free(&lint);
 }
 
 static void unused_imports(Actions *actions, LspAnalysis *analysis, MsArena *scratch) {
   MsLintFindingList lint = {0};
   ms_lint_modules(scratch, &analysis->checked.program, &analysis->checked.graph.lint, &lint);
+  LspLines lines = {0};
+  if (lint.len > 0) lsp_lines_init(&lines, actions->source);
   for (size_t i = 0; i < lint.len; i++) {
     const MsLintFinding *item = &lint.ptr[i];
     const MsSpan code = ms_span_of_text(item->code);
@@ -194,7 +199,7 @@ static void unused_imports(Actions *actions, LspAnalysis *analysis, MsArena *scr
     if (!item->has_fix || (!unused && !effect)) continue;
     const MsSpan file = lsp_absolute_file(scratch, analysis->checked.graph.source_root, item->file);
     if (!ms_span_equal(file, ms_string_span(&actions->doc->path))) continue;
-    const LspPosition at = lsp_position(actions->source, item->pos.offset);
+    const LspPosition at = lsp_lines_position(&lines, item->pos.offset);
     if (!eligible(actions, (LspRange){at, at})) continue;
     MsSpan title = ms_span_of_text("Remove unused import");
     if (effect) {
@@ -205,13 +210,15 @@ static void unused_imports(Actions *actions, LspAnalysis *analysis, MsArena *scr
                      : ms_message_format(scratch, "Add `%S`", directive);
     }
     MsStrBuild edits = ms_strbuild_new(), diagnostic = ms_strbuild_new();
-    append_edit(&edits, (LspRange){lsp_position(actions->source, item->fix_pos.offset), lsp_position(actions->source, item->fix_end.offset)},
+    append_edit(&edits,
+                (LspRange){lsp_lines_position(&lines, item->fix_pos.offset), lsp_lines_position(&lines, item->fix_end.offset)},
                 item->replacement);
     append_diagnostic(&diagnostic, (LspRange){at, at}, item->message, code, "manuscript-lint");
     emit(actions, title, "quickfix", ms_strbuild_span(&edits), ms_strbuild_span(&diagnostic));
     ms_strbuild_free(&edits);
     ms_strbuild_free(&diagnostic);
   }
+  if (lint.len > 0) lsp_lines_free(&lines);
   ms_lint_finding_list_free(&lint);
 }
 
