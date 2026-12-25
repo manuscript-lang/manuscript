@@ -258,24 +258,45 @@ void opt_mark_term_values(const MirTerm *t, bool *flags) { mir_term_each_value(t
 
 /* ---- unwind check pruning & non-parking shield elision ---- */
 
-static bool fold_unwind_checks(MsArena *arena, MirModule *m, const bool *parks) {
-  bool changed = false;
-  for (size_t fi = 0; fi < m->funcs.len; fi++) {
-    MirFunc *f = &m->funcs.ptr[fi];
-    const bool *entry = mir_unwind_entries(arena, m, parks, f);
-    for (size_t bi = 0; bi < f->blocks.len; bi++) {
-      MirInstList *insts = &f->blocks.ptr[bi].insts;
-      MirUnwindState state = {.pending = entry[bi], .site = MIR_NONE};
-      for (size_t k = 0; k < insts->len; k++) {
-        const MirUnwindState before = state;
-        if (!mir_unwind_step(m, f, parks, &insts->ptr[k], &state) || before.pending || before.faulted) continue;
-        insts->ptr[k].op = MOP_Const;
-        insts->ptr[k].imm = (MirImm){.tag = MI_BOOL, .a = 0};
-        changed = true;
-      }
+typedef struct UnwindFoldCtx { MirModule *m; const bool *parks; atomic_bool changed; } UnwindFoldCtx;
+
+static void fold_unwind_step(void *context, size_t worker, size_t fi) {
+  (void)worker;
+  UnwindFoldCtx *ctx = context;
+  MirModule *m = ctx->m;
+  MirFunc *f = &m->funcs.ptr[fi];
+  bool has_unw = false;
+  for (size_t bi = 0; bi < f->blocks.len && !has_unw; bi++) {
+    const MirInstList *insts = &f->blocks.ptr[bi].insts;
+    for (size_t k = 0; k < insts->len; k++) {
+      if (opt_ext_role(m, &insts->ptr[k]) == MR_UNWINDING) { has_unw = true; break; }
     }
   }
-  return changed;
+  if (!has_unw) return;
+  MsArena scratch = ms_arena_new();
+  const bool *entry = mir_unwind_entries(&scratch, m, ctx->parks, f);
+  bool local_changed = false;
+  for (size_t bi = 0; bi < f->blocks.len; bi++) {
+    MirInstList *insts = &f->blocks.ptr[bi].insts;
+    MirUnwindState state = {.pending = entry[bi], .site = MIR_NONE};
+    for (size_t k = 0; k < insts->len; k++) {
+      const MirUnwindState before = state;
+      if (!mir_unwind_step(m, f, ctx->parks, &insts->ptr[k], &state) || before.pending || before.faulted) continue;
+      insts->ptr[k].op = MOP_Const;
+      insts->ptr[k].imm = (MirImm){.tag = MI_BOOL, .a = 0};
+      local_changed = true;
+    }
+  }
+  ms_arena_free(&scratch);
+  if (local_changed) atomic_store_explicit(&ctx->changed, true, memory_order_relaxed);
+}
+
+static bool fold_unwind_checks(MsArena *arena, MirModule *m, const bool *parks) {
+  (void)arena;
+  UnwindFoldCtx ctx = {.m = m, .parks = parks};
+  atomic_init(&ctx.changed, false);
+  ms_parallel_for(m->funcs.len, 1, fold_unwind_step, &ctx);
+  return atomic_load_explicit(&ctx.changed, memory_order_relaxed);
 }
 
 static bool strip_non_parking_shields(MsArena *arena, MirModule *m, const bool *parks) {

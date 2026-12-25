@@ -638,44 +638,79 @@ static bool sv_pure_between(const MirBlockData *blk, uint32_t from, uint32_t to)
   return true;
 }
 
-static bool sv_ptr_read_only(const MirFunc *f, MirValue opt_p) {
-  for (uint32_t p = 0; p < f->blocks.len; p++) {
-    const MirBlockData *pb = &f->blocks.ptr[p];
-    if (opt_term_uses(&pb->term, opt_p)) return false;
-    for (uint32_t q = 0; q < pb->insts.len; q++) {
-      const MirInst *pi = &pb->insts.ptr[q];
-      if (!opt_inst_uses(pi, opt_p)) continue;
-      if (pi->op != MOP_AltGet || mir_alt_is_tag(pi) || pi->res == MIR_NONE) return false;
-      const MirValue raw_p = pi->res;
-      for (uint32_t r = 0; r < f->blocks.len; r++) {
-        const MirBlockData *rb = &f->blocks.ptr[r];
-        if (opt_term_uses(&rb->term, raw_p)) return false;
-        for (uint32_t s = 0; s < rb->insts.len; s++) {
-          const MirInst *ri = &rb->insts.ptr[s];
-          if (!opt_inst_uses(ri, raw_p)) continue;
-          if (ri->op == MOP_Load && ri->nargs == 1 && ri->args[0] == raw_p) continue;
-          if (ri->op != MOP_PtrAdd || ri->args[0] != raw_p || ri->res == MIR_NONE) return false;
-          const MirValue ep = ri->res;
-          for (uint32_t t = 0; t < f->blocks.len; t++) {
-            const MirBlockData *tb = &f->blocks.ptr[t];
-            if (opt_term_uses(&tb->term, ep)) return false;
-            for (uint32_t u = 0; u < tb->insts.len; u++) {
-              const MirInst *ti = &tb->insts.ptr[u];
-              if (!opt_inst_uses(ti, ep)) continue;
-              if (ti->op == MOP_Load && ti->nargs == 1 && ti->args[0] == ep) continue;
-              if (ti->op != MOP_Conv || ti->nargs != 1 || ti->args[0] != ep || ti->res == MIR_NONE) return false;
-              const MirValue rv = ti->res;
-              for (uint32_t w = 0; w < f->blocks.len; w++) {
-                const MirBlockData *wb = &f->blocks.ptr[w];
-                if (opt_term_uses(&wb->term, rv)) return false;
-                for (uint32_t z = 0; z < wb->insts.len; z++) {
-                  const MirInst *wi = &wb->insts.ptr[z];
-                  if (!opt_inst_uses(wi, rv)) continue;
-                  if (wi->op != MOP_Load || wi->nargs != 1 || wi->args[0] != rv) return false;
-                }
-              }
-            }
-          }
+typedef struct SvUses {
+  uint32_t *off;
+  const MirInst **inst;
+  bool *in_term;
+  uint32_t nv;
+} SvUses;
+
+static void sv_term_mark_cb(void *ctx, MirValue v) {
+  SvUses *u = ctx;
+  if (v < u->nv) u->in_term[v] = true;
+}
+
+static SvUses sv_build_uses(MsArena *arena, const MirFunc *f) {
+  const uint32_t nv = (uint32_t)f->values.len;
+  SvUses u = {.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nv + 2),
+              .in_term = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)nv + 1),
+              .nv = nv};
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    mir_term_each_value(&blk->term, sv_term_mark_cb, &u);
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *in = &blk->insts.ptr[i];
+      for (uint32_t k = 0; k < in->nargs; k++) {
+        const MirValue v = in->args[k];
+        if (v >= nv) continue;
+        bool dup = false;
+        for (uint32_t j = 0; j < k; j++) if (in->args[j] == v) { dup = true; break; }
+        if (!dup) u.off[v + 1]++;
+      }
+    }
+  }
+  for (uint32_t v = 0; v < nv; v++) u.off[v + 1] += u.off[v];
+  u.inst = MS_ARENA_NEW_ARRAY(arena, const MirInst *, (size_t)u.off[nv] + 1);
+  uint32_t *cur = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nv + 1);
+  __builtin_memcpy(cur, u.off, sizeof(uint32_t) * nv);
+  for (uint32_t b = 0; b < f->blocks.len; b++) {
+    const MirBlockData *blk = &f->blocks.ptr[b];
+    for (uint32_t i = 0; i < blk->insts.len; i++) {
+      const MirInst *in = &blk->insts.ptr[i];
+      for (uint32_t k = 0; k < in->nargs; k++) {
+        const MirValue v = in->args[k];
+        if (v >= nv) continue;
+        bool dup = false;
+        for (uint32_t j = 0; j < k; j++) if (in->args[j] == v) { dup = true; break; }
+        if (!dup) u.inst[cur[v]++] = in;
+      }
+    }
+  }
+  return u;
+}
+
+static bool sv_ptr_read_only(const SvUses *u, MirValue opt_p) {
+  if (opt_p >= u->nv || u->in_term[opt_p]) return false;
+  for (uint32_t p = u->off[opt_p]; p < u->off[opt_p + 1]; p++) {
+    const MirInst *pi = u->inst[p];
+    if (pi->op != MOP_AltGet || mir_alt_is_tag(pi) || pi->res == MIR_NONE) return false;
+    const MirValue raw_p = pi->res;
+    if (raw_p >= u->nv || u->in_term[raw_p]) return false;
+    for (uint32_t r = u->off[raw_p]; r < u->off[raw_p + 1]; r++) {
+      const MirInst *ri = u->inst[r];
+      if (ri->op == MOP_Load && ri->nargs == 1 && ri->args[0] == raw_p) continue;
+      if (ri->op != MOP_PtrAdd || ri->args[0] != raw_p || ri->res == MIR_NONE) return false;
+      const MirValue ep = ri->res;
+      if (ep >= u->nv || u->in_term[ep]) return false;
+      for (uint32_t t = u->off[ep]; t < u->off[ep + 1]; t++) {
+        const MirInst *ti = u->inst[t];
+        if (ti->op == MOP_Load && ti->nargs == 1 && ti->args[0] == ep) continue;
+        if (ti->op != MOP_Conv || ti->nargs != 1 || ti->args[0] != ep || ti->res == MIR_NONE) return false;
+        const MirValue rv = ti->res;
+        if (rv >= u->nv || u->in_term[rv]) return false;
+        for (uint32_t w = u->off[rv]; w < u->off[rv + 1]; w++) {
+          const MirInst *wi = u->inst[w];
+          if (wi->op != MOP_Load || wi->nargs != 1 || wi->args[0] != rv) return false;
         }
       }
     }
@@ -683,95 +718,74 @@ static bool sv_ptr_read_only(const MirFunc *f, MirValue opt_p) {
   return true;
 }
 
-static bool sv_list_val_read_only(const MirFunc *f, uint32_t list_ty_id, uint32_t buf_ty_id, MirValue lv,
+static bool sv_list_val_read_only(const SvUses *u, uint32_t list_ty_id, uint32_t buf_ty_id, MirValue lv,
                                   uint32_t *nbufs, MirValue *single_buf) {
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    if (opt_term_uses(&blk->term, lv)) return false;
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i];
-      if (!opt_inst_uses(in, lv)) continue;
-      if (mir_drop_plain(in) || mir_release_is_forget(in)) continue;
-      if (in->op != MOP_TypeGet || in->imm.a != list_ty_id || in->imm.b != 0 || in->res == MIR_NONE) return false;
-      (*nbufs)++;
-      *single_buf = in->res;
-      const MirValue bv = in->res;
-      for (uint32_t x = 0; x < f->blocks.len; x++) {
-        const MirBlockData *xb = &f->blocks.ptr[x];
-        if (opt_term_uses(&xb->term, bv)) return false;
-        for (uint32_t y = 0; y < xb->insts.len; y++) {
-          const MirInst *ui = &xb->insts.ptr[y];
-          if (!opt_inst_uses(ui, bv)) continue;
-          if (ui->op != MOP_TypeGet || ui->imm.a != buf_ty_id || (ui->imm.b != 0 && ui->imm.b != 1) || ui->res == MIR_NONE)
-            return false;
-          if (ui->imm.b == 0 && !sv_ptr_read_only(f, ui->res)) return false;
-        }
-      }
+  if (lv >= u->nv || u->in_term[lv]) return false;
+  for (uint32_t i = u->off[lv]; i < u->off[lv + 1]; i++) {
+    const MirInst *in = u->inst[i];
+    if (mir_drop_plain(in) || mir_release_is_forget(in)) continue;
+    if (in->op != MOP_TypeGet || in->imm.a != list_ty_id || in->imm.b != 0 || in->res == MIR_NONE) return false;
+    (*nbufs)++;
+    *single_buf = in->res;
+    const MirValue bv = in->res;
+    if (bv >= u->nv || u->in_term[bv]) return false;
+    for (uint32_t y = u->off[bv]; y < u->off[bv + 1]; y++) {
+      const MirInst *ui = u->inst[y];
+      if (ui->op != MOP_TypeGet || ui->imm.a != buf_ty_id || (ui->imm.b != 0 && ui->imm.b != 1) || ui->res == MIR_NONE)
+        return false;
+      if (ui->imm.b == 0 && !sv_ptr_read_only(u, ui->res)) return false;
     }
   }
   return true;
 }
 
-static bool sv_only_dropped(const MirFunc *f, MirValue v) {
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    if (opt_term_uses(&blk->term, v)) return false;
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i];
-      if (!opt_inst_uses(in, v)) continue;
-      if (!mir_drop_plain(in) && !mir_release_is_forget(in)) return false;
-    }
+static bool sv_only_dropped(const SvUses *u, MirValue v) {
+  if (v >= u->nv || u->in_term[v]) return false;
+  for (uint32_t i = u->off[v]; i < u->off[v + 1]; i++) {
+    const MirInst *in = u->inst[i];
+    if (!mir_drop_plain(in) && !mir_release_is_forget(in)) return false;
   }
   return true;
 }
 
 static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst *const *defs, const uint32_t *uses,
-                             MirValue list_v, MirBlock call_blk, uint32_t call_idx, SvFirst *first) {
+                             const SvUses *u, MirValue list_v, MirBlock call_blk, uint32_t call_idx, SvFirst *first) {
   first->ok = false;
+  if (list_v >= u->nv || u->in_term[list_v]) return false;
   const uint32_t list_ty_id = mir_ty_data(m, mir_value_ty(f, list_v))->id;
   const uint32_t buf_ty_id = mir_ty_data(m, m->type_defs.ptr[list_ty_id].fields[0].ty)->id;
   uint32_t nbufs = 0;
   MirValue single_buf = MIR_NONE, slot = MIR_NONE;
   bool direct = true;
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    if (opt_term_uses(&blk->term, list_v)) return false;
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i];
-      if (!opt_inst_uses(in, list_v)) continue;
-      if (mir_store_is_put(in) && in->nargs == 2 && in->args[1] == list_v && defs[in->args[0]] != NULL &&
-          defs[in->args[0]]->op == MOP_Slot) {
-        if (slot != MIR_NONE) return false;
-        slot = in->args[0];
-        direct = false;
-      } else if (!mir_drop_plain(in) && !mir_release_is_forget(in) &&
-                 !(in->op == MOP_TypeGet && in->imm.a == list_ty_id && in->imm.b == 0)) {
-        return false;
-      }
+  for (uint32_t i = u->off[list_v]; i < u->off[list_v + 1]; i++) {
+    const MirInst *in = u->inst[i];
+    if (mir_store_is_put(in) && in->nargs == 2 && in->args[1] == list_v && defs[in->args[0]] != NULL &&
+        defs[in->args[0]]->op == MOP_Slot) {
+      if (slot != MIR_NONE) return false;
+      slot = in->args[0];
+      direct = false;
+    } else if (!mir_drop_plain(in) && !mir_release_is_forget(in) &&
+               !(in->op == MOP_TypeGet && in->imm.a == list_ty_id && in->imm.b == 0)) {
+      return false;
     }
   }
   if (!direct) {
-    if (slot == MIR_NONE) return false;
-    for (uint32_t b = 0; b < f->blocks.len; b++) {
-      const MirBlockData *blk = &f->blocks.ptr[b];
-      if (opt_term_uses(&blk->term, slot)) return false;
-      for (uint32_t i = 0; i < blk->insts.len; i++) {
-        const MirInst *in = &blk->insts.ptr[i];
-        if (!opt_inst_uses(in, slot)) continue;
-        if (mir_store_is_put(in) && in->nargs == 2 && in->args[0] == slot && in->args[1] == list_v) continue;
-        if (mir_drop_cond(in) && in->args[1] == slot) continue;
-        if (mir_load_is_take(in) && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
-            sv_only_dropped(f, in->res))
-          continue;
-        if (in->op == MOP_Load && !mir_load_is_take(in) && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
-            sv_list_val_read_only(f, list_ty_id, buf_ty_id, in->res, &nbufs, &single_buf))
-          continue;
-        return false;
-      }
+    if (slot == MIR_NONE || slot >= u->nv || u->in_term[slot]) return false;
+    for (uint32_t i = u->off[slot]; i < u->off[slot + 1]; i++) {
+      const MirInst *in = u->inst[i];
+      if (mir_store_is_put(in) && in->nargs == 2 && in->args[0] == slot && in->args[1] == list_v) continue;
+      if (mir_drop_cond(in) && in->args[1] == slot) continue;
+      if (mir_load_is_take(in) && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
+          sv_only_dropped(u, in->res))
+        continue;
+      if (in->op == MOP_Load && !mir_load_is_take(in) && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
+          sv_list_val_read_only(u, list_ty_id, buf_ty_id, in->res, &nbufs, &single_buf))
+        continue;
+      return false;
     }
     return nbufs > 0;
   }
-  if (!sv_list_val_read_only(f, list_ty_id, buf_ty_id, list_v, &nbufs, &single_buf) || nbufs == 0) return false;
+  if (!sv_list_val_read_only(u, list_ty_id, buf_ty_id, list_v, &nbufs, &single_buf) || nbufs == 0) return false;
   /* Check if this is the single `[0]` pattern (SV_FIRST): one .buf extraction in call_blk followed by bounds.chk(0, len). */
   if (nbufs != 1) return true;
   const MirBlockData *cb = &f->blocks.ptr[call_blk];
@@ -852,22 +866,29 @@ static bool sv_is_dead_first(const SvFirst *sf, MirValue v) {
                            v == sf->ptr_v || v == sf->chk_v || v == sf->mul_v || v == sf->addr_v || v == sf->load_v);
 }
 
-static bool sv_rewrite_one(MirModule *m, MirFunc *f) {
+static bool sv_rewrite_one(MirModule *m, MirFunc *f, uint32_t split_ext) {
+  bool has_split = false;
+  for (uint32_t b = 0; b < f->blocks.len && !has_split; b++) {
+    for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
+      const MirInst *in = &f->blocks.ptr[b].insts.ptr[i];
+      if (mir_call_ext(in) && in->imm.a == split_ext && in->nargs == 2 && in->res != MIR_NONE) { has_split = true; break; }
+    }
+  }
+  if (!has_split) return false;
   MsArena scratch = ms_arena_new();
   const uint32_t *uses = mir_use_counts(&scratch, f);
   const MirInst **defs = NULL;
   opt_defs(&scratch, f, &defs, NULL);
+  const SvUses u = sv_build_uses(&scratch, f);
   bool changed = false;
   for (uint32_t b = 0; b < f->blocks.len && !changed; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len && !changed; i++) {
       MirInst *call = &f->blocks.ptr[b].insts.ptr[i];
-      if (!mir_call_ext(call) || call->nargs != 2 || call->res == MIR_NONE ||
-          !ms_span_is_text(ms_names_span(&m->names, m->externs.ptr[call->imm.a].name), "msrt_string_split"))
-        continue;
+      if (!mir_call_ext(call) || call->imm.a != split_ext || call->nargs != 2 || call->res == MIR_NONE) continue;
       MirTy elem = MIR_NONE;
       if (!mir_ty_is_list(m, mir_value_ty(f, call->res), &elem) || elem != MIR_STR) continue;
       SvFirst first = {0};
-      if (!sv_buf_read_only(m, f, defs, uses, call->res, b, i, &first)) continue;
+      if (!sv_buf_read_only(m, f, defs, uses, &u, call->res, b, i, &first)) continue;
       const MirValue text = call->args[0], sep = call->args[1], list_v = call->res;
       MirBlockData *blk = &f->blocks.ptr[b];
       if (!first.ok) {
@@ -924,9 +945,14 @@ static bool sv_rewrite_one(MirModule *m, MirFunc *f) {
 }
 
 bool opt_splitview(MirModule *m) {
+  uint32_t split_ext = MIR_NONE;
+  for (uint32_t e = 0; e < m->externs.len; e++) {
+    if (ms_span_is_text(ms_names_span(&m->names, m->externs.ptr[e].name), "msrt_string_split")) { split_ext = e; break; }
+  }
+  if (split_ext == MIR_NONE) return false;
   bool changed = false;
   for (uint32_t fi = 0; fi < m->funcs.len; fi++) {
-    while (sv_rewrite_one(m, &m->funcs.ptr[fi])) changed = true;
+    while (sv_rewrite_one(m, &m->funcs.ptr[fi], split_ext)) changed = true;
   }
   return changed;
 }

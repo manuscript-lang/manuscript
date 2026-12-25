@@ -455,16 +455,29 @@ void hir_compute_liveness(MsArena *scratch, const HirProgram *hir, const HirFunc
     out->live_out = NULL;
     return;
   }
-  uint64_t *live_in = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
-  uint64_t *live_out = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
-  uint64_t *cur = MS_ARENA_NEW_ARRAY(scratch, uint64_t, nw);
+  uint64_t *live_in = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw), *live_out = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
+  uint64_t *gen = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw), *pass = MS_ARENA_NEW_ARRAY(scratch, uint64_t, (size_t)nb * nw);
+  memset(pass, 0xff, (size_t)nb * nw * sizeof *pass);
+  for (uint32_t bi = 0; bi < nb; bi++) {
+    const HirBlockData *bb = &fn->blocks.ptr[bi];
+    const HirTerm t = bb->term;
+    uint64_t *g = gen + (size_t)bi * nw, *p = pass + (size_t)bi * nw;
+    if (t.kind == HT_CALL && t.dst < np && fn->places.ptr[t.dst].proj_len == 0) {
+      const uint32_t k = slot[fn->places.ptr[t.dst].root];
+      if (k != UINT32_MAX) p[k / 64] &= ~(UINT64_C(1) << (k % 64));
+    }
+    hir_add_op_live(fn, t.value, slot, g);
+    for (uint32_t k = 0; k < t.nargs; k++) hir_add_op_live(fn, t.args[k], slot, g);
+    for (size_t si = bb->stmts.len; si-- > 0;)
+      if (bb->stmts.ptr[si].kind == HS_ASSIGN) { hir_live_assign_step(hir, fn, bb->stmts.ptr[si], slot, g); hir_live_assign_step(hir, fn, bb->stmts.ptr[si], slot, p); }
+  }
   for (bool changed = true; changed;) {
     changed = false;
     for (uint32_t bi = nb; bi-- > 0;) {
-      const HirBlockData *bb = &fn->blocks.ptr[bi];
-      uint64_t *lo = live_out + (size_t)bi * nw;
+      const HirTerm t = fn->blocks.ptr[bi].term;
+      uint64_t *lo = live_out + (size_t)bi * nw, *li = live_in + (size_t)bi * nw;
+      const uint64_t *g = gen + (size_t)bi * nw, *p = pass + (size_t)bi * nw;
       memset(lo, 0, nw * sizeof *lo);
-      const HirTerm t = bb->term;
       for (uint32_t si = 0, nsucc = hir_term_succ_count(&t); si < nsucc; si++) {
         const HirBlock sb = hir_term_succ_at(&t, si);
         if (sb < nb) {
@@ -472,19 +485,9 @@ void hir_compute_liveness(MsArena *scratch, const HirProgram *hir, const HirFunc
           for (uint32_t w = 0; w < nw; w++) lo[w] |= a[w];
         }
       }
-      memcpy(cur, lo, nw * sizeof *cur);
-      if (t.kind == HT_CALL && t.dst < np && fn->places.ptr[t.dst].proj_len == 0) {
-        const uint32_t k = slot[fn->places.ptr[t.dst].root];
-        if (k != UINT32_MAX) cur[k / 64] &= ~(UINT64_C(1) << (k % 64));
-      }
-      hir_add_op_live(fn, t.value, slot, cur);
-      for (uint32_t k = 0; k < t.nargs; k++) hir_add_op_live(fn, t.args[k], slot, cur);
-      for (size_t si = bb->stmts.len; si-- > 0;) {
-        if (bb->stmts.ptr[si].kind == HS_ASSIGN) hir_live_assign_step(hir, fn, bb->stmts.ptr[si], slot, cur);
-      }
-      uint64_t *li = live_in + (size_t)bi * nw;
       for (uint32_t w = 0; w < nw; w++) {
-        if (li[w] != cur[w]) { li[w] = cur[w]; changed = true; }
+        const uint64_t nv = g[w] | (lo[w] & p[w]);
+        if (li[w] != nv) { li[w] = nv; changed = true; }
       }
     }
   }
