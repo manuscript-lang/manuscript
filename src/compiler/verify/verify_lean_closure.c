@@ -263,8 +263,8 @@ bool ms_verify_lift_ind_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *
     const MsSpan fn_e = ms_verify_lift_val_expr(c, in->args[0]);
     const uint32_t tmp = c->tmp_counter++;
     ms_verify_lift_indent(out, *indent);
-    if (in->res != MIR_NONE && rty != MIR_VOID) ms_strbuild_printf(out, "let v_%u ← (%.*s)", tmp, (int)fn_e.len, fn_e.ptr);
-    else ms_strbuild_printf(out, "let _ ← (%.*s)", (int)fn_e.len, fn_e.ptr);
+    if (in->res != MIR_NONE && rty != MIR_VOID) ms_strbuild_printf(out, "let v_%u ← msCall ((%.*s)", tmp, (int)fn_e.len, fn_e.ptr);
+    else ms_strbuild_printf(out, "let _ ← msCall ((%.*s)", (int)fn_e.len, fn_e.ptr);
     if (in->nargs == 1) {
       ms_strbuild_append_text(out, " ()");
     } else {
@@ -273,7 +273,7 @@ bool ms_verify_lift_ind_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *
         ms_strbuild_printf(out, " (%.*s)", (int)ae.len, ae.ptr);
       }
     }
-    ms_strbuild_append_byte(out, '\n');
+    ms_strbuild_append_text(out, ")\n");
     if (in->res != MIR_NONE && rty != MIR_VOID) {
       ms_strbuild_printf(expr, "v_%u", tmp);
       *out_set_res = true;
@@ -291,13 +291,13 @@ bool ms_verify_lift_ind_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *
     const MsSpan obj = ms_verify_lift_val_expr(c, in->args[0]);
     const uint32_t tmp = c->tmp_counter++;
     ms_verify_lift_indent(out, *indent);
-    if (in->res != MIR_NONE && rty != MIR_VOID) ms_strbuild_printf(out, "let v_%u ← ms_iface_%u_m_%u (%.*s)", tmp, iid, slot, (int)obj.len, obj.ptr);
-    else ms_strbuild_printf(out, "let _ ← ms_iface_%u_m_%u (%.*s)", iid, slot, (int)obj.len, obj.ptr);
+    if (in->res != MIR_NONE && rty != MIR_VOID) ms_strbuild_printf(out, "let v_%u ← msCall (ms_iface_%u_m_%u (%.*s)", tmp, iid, slot, (int)obj.len, obj.ptr);
+    else ms_strbuild_printf(out, "let _ ← msCall (ms_iface_%u_m_%u (%.*s)", iid, slot, (int)obj.len, obj.ptr);
     for (uint32_t a = 1; a < in->nargs; a++) {
       const MsSpan ae = ms_verify_lift_val_expr(c, in->args[a]);
       ms_strbuild_printf(out, " (%.*s)", (int)ae.len, ae.ptr);
     }
-    ms_strbuild_append_byte(out, '\n');
+    ms_strbuild_append_text(out, ")\n");
     if (in->res != MIR_NONE && rty != MIR_VOID) {
       ms_strbuild_printf(expr, "v_%u", tmp);
       *out_set_res = true;
