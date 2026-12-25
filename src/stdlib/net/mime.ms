@@ -183,30 +183,28 @@ export fn parse_media_type(text &String) MediaType! {
 
 // Splits on `;` outside double quotes.
 fn split_params(text &String) List[String] {
+	raw := text.view_bytes()
 	var pieces = List[String]()
-	var current = ""
+	var start UInt = 0
 	var quoted = false
 	var escaped = false
 
-	for c in text.chars() {
+	for i in 0..raw.length() {
+		b := raw[i]
+
 		if escaped {
-			current += c
 			escaped = false
-		} else if quoted and c == "\\" {
-			current += c
+		} else if quoted and b == b'\\' {
 			escaped = true
-		} else if c == "\"" {
-			current += c
+		} else if b == b'"' {
 			quoted = not quoted
-		} else if c == ";" and not quoted {
-			pieces.append(current)
-			current = ""
-		} else {
-			current += c
+		} else if b == b';' and not quoted {
+			pieces.append(text.view(start, i).clone())
+			start = i + 1
 		}
 	}
 
-	pieces.append(current)
+	pieces.append(text.view(start, raw.length()).clone())
 	return pieces
 }
 
@@ -215,28 +213,31 @@ fn split_params(text &String) List[String] {
 fn unquote(raw &String) String? {
 	if not raw.starts_with("\"") { return raw.clone() }
 
-	var out = ""
+	bytes := raw.view_bytes()
+	var out = BytesBuilder()
 	var escaped = false
 	var closed = false
 
-	for c in raw.view(1, raw.length()).chars() {
+	for i in 1..bytes.length() {
 		if closed { return null }
 
+		b := bytes[i]
+
 		if escaped {
-			out += c
+			out.append(b)
 			escaped = false
-		} else if c == "\\" {
+		} else if b == b'\\' {
 			escaped = true
-		} else if c == "\"" {
+		} else if b == b'"' {
 			closed = true
 		} else {
-			out += c
+			out.append(b)
 		}
 	}
 
 	if not closed { return null }
 
-	return out
+	return out.build().decode_utf8()
 }
 
 fn is_token(value &String) Bool {

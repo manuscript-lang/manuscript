@@ -141,10 +141,19 @@ fn decode_cert_block(body &String, count UInt, max UInt?) Bytes! {
 	return ok(der)
 }
 
+fn append_non_space(var out &BytesBuilder, line &String) Void {
+	raw := line.view_bytes()
+
+	for i in 0..raw.length() {
+		b := raw[i]
+		if b != b' ' and b != b'\t' { out.append(b) }
+	}
+}
+
 fn pem_certificates(pem &String, max UInt?) List[Bytes]! {
 	var ders List[Bytes] = []
 	var in_block = false
-	var body = ""
+	var body = BytesBuilder()
 
 	for raw_line in pem.lines() {
 		line := raw_line.trim()
@@ -154,19 +163,20 @@ fn pem_certificates(pem &String, max UInt?) List[Bytes]! {
 			if line != "-----BEGIN CERTIFICATE-----" { return error(invalid_data()) }
 
 			in_block = true
-			body = ""
+			body.clear()
 			continue
 		}
 
 		if line == "-----END CERTIFICATE-----" {
-			ders.append(decode_cert_block(body, ders.length(), max)?)
+			text := body.view(0, body.length()).decode_utf8() or ""
+			ders.append(decode_cert_block(text, ders.length(), max)?)
 			in_block = false
 			continue
 		}
 
 		if line.contains(":") { return error(invalid_data()) }
 
-		body += line.replace(" ", "").replace("\t", "")
+		append_non_space(body, line)
 	}
 
 	if in_block { return error(invalid_data()) }
