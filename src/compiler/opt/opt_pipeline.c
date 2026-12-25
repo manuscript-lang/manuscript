@@ -504,7 +504,7 @@ static bool opt_inst_borrows_inputs(const MirModule *m, const MirFunc *f, const 
   if (inst->res == MIR_NONE || inst->nargs == 0) return false;
   MirMode mode = MM_BORROW;
   const MirTy rty = mir_value_ty(f, inst->res);
-  if (rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR)) return true;
+  if (rty == MIR_PTR || (mir_ty_data(m, rty)->is_opt && mir_opt_elem(m, rty) == MIR_PTR) || mir_ty_holds_borrow_or_ref(m, rty)) return true;
   if (mir_result_mode(m, f, inst, &mode) && (mode == MM_BORROW || mir_result_views(m, f, inst))) return true;
   if (inst->op == MOP_TypeNew && inst->imm.tag == MI_TYPE) {
     const MirTypeDef *td = &m->type_defs.ptr[inst->imm.a];
