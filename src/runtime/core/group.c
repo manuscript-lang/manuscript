@@ -126,7 +126,10 @@ static bool grp_add(int64_t group_id, MsPromise id, int64_t tag) {
   cell->group = (uint32_t)group_id;
   cell->group_tag = (uint32_t)tag;
   group->pending++;
-  if ((flags & FLAG_REMOTE_WAKE) != 0) group->elsewhere++;
+  if ((flags & FLAG_REMOTE_WAKE) != 0) {
+    cell_or_flags(cell, FLAG_GROUP_REMOTE);
+    group->elsewhere++;
+  }
   return true;
 }
 
@@ -144,11 +147,14 @@ int64_t ms_group_join(int64_t group_id, const MsPromise *ids, size_t count, size
 
 void ms_group_finished(MsPromise id, bool failed) {
   const size_t row = promise_new_row(id);
-  const MsPromiseCell *const cell = promise_at(row);
+  MsPromiseCell *const cell = promise_at(row);
   GrpGroup *const group = &grp_groups.items.ptr[cell->group - 1];
   grp_push_done(group, cell->group_tag);
   group->pending--;
-  if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_REMOTE_WAKE) != 0) group->elsewhere--;
+  if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_GROUP_REMOTE) != 0) {
+    cell_clear_flags(cell, FLAG_GROUP_REMOTE);
+    group->elsewhere--;
+  }
   if (failed) {
     group->failed = true;
     const uint64_t interrupt = group->interrupt;
@@ -169,7 +175,10 @@ int64_t ms_group_next(int64_t group_id) {
     uint32_t tag = 0;
     if (grp_pop_done(group, &tag)) return tag;
     if (group->pending == 0) return -1;
-    const uint64_t token = ms_token_new(group->elsewhere != 0 ? MS_TOKEN_REMOTE : 0);
+    bool elsewhere = group->elsewhere != 0;
+    for (size_t i = 0; !elsewhere && i < group->members.len; i++)
+      elsewhere = ms_promise_completes_elsewhere(group->members.ptr[i]);
+    const uint64_t token = ms_token_new(elsewhere ? MS_TOKEN_REMOTE : 0);
     if (token == 0) {
       grp_fail("out of wait tokens");
       return 0;
@@ -196,7 +205,8 @@ void msrt_group_free(int64_t group_id) {
   if (group == NULL) return;
   for (size_t i = 0; i < group->members.len; i++) {
     MsPromiseCell *const member = grp_member_of(group->members.ptr[i]);
-    if (member != NULL && member->group == (uint32_t)group_id) cell_clear_flags(member, FLAG_GROUPED);
+    if (member != NULL && member->group == (uint32_t)group_id)
+      cell_clear_flags(member, FLAG_GROUPED | FLAG_GROUP_REMOTE);
   }
   group->members.len = 0;
   group->done_length = 0;
@@ -388,12 +398,13 @@ static bool can_owns_promise(MsPromise promise) {
 static void can_unlink(uint32_t row) {
   MsPromiseCell *const cell = promise_at((size_t)(row - 1));
   cell_clear_flags(cell, FLAG_LISTENING);
+  cell->cancel_owner = 0;
   cell->cancel_next = 0;
   cell->cancel_prev = 0;
   promise_wake((size_t)(row - 1));
 }
 
-static void can_add_listener(CanSwitch *item, MsPromise promise) {
+static void can_add_listener(CanSwitch *item, int64_t id, MsPromise promise) {
   const ptrdiff_t found = can_owns_promise(promise) ? promise_row_of(promise) : -1;
   if (found < 0) {
     if (!can_owns_promise(promise)) ms_promise_list_push(&item->remote, promise);
@@ -401,14 +412,17 @@ static void can_add_listener(CanSwitch *item, MsPromise promise) {
   }
   const uint32_t row = (uint32_t)found + 1;
   MsPromiseCell *const cell = promise_at((size_t)found);
+  if (atomic_load_explicit(&cell->cancel, memory_order_acquire) != id) return;
+  if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_LISTENING) != 0) return;
   cell_or_flags(cell, FLAG_LISTENING);
+  cell->cancel_owner = id;
   cell->cancel_next = item->head;
   cell->cancel_prev = 0;
   if (item->head != 0) promise_at((size_t)(item->head - 1))->cancel_prev = row;
   item->head = row;
 }
 
-static void can_remove_listener(CanSwitch *item, MsPromise promise) {
+static void can_remove_listener(CanSwitch *item, int64_t id, MsPromise promise) {
   if (!can_owns_promise(promise)) {
     for (size_t i = 0; i < item->remote.len; i++) {
       if (item->remote.ptr[i] == promise) {
@@ -421,7 +435,7 @@ static void can_remove_listener(CanSwitch *item, MsPromise promise) {
   const ptrdiff_t found = promise_row_of(promise);
   if (found < 0) return;
   const MsPromiseCell *const cell = promise_at((size_t)found);
-  if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_LISTENING) == 0) return;
+  if ((meta_flags(cell_meta_relaxed(cell)) & FLAG_LISTENING) == 0 || cell->cancel_owner != id) return;
   if (cell->cancel_prev != 0)
     promise_at((size_t)(cell->cancel_prev - 1))->cancel_next = cell->cancel_next;
   else
@@ -459,9 +473,11 @@ static void can_release(int64_t id) {
   item->head = 0;
   item->remote.len = 0;
   item->live = false;
-  if (can_is_fired(id)) return;
   _Atomic uint32_t *const state = can_state_of(id);
-  if (state != NULL) atomic_store_explicit(state, 0, memory_order_release);
+  uint32_t expected = (uint32_t)item->generation << 1;
+  if (state == NULL ||
+      !atomic_compare_exchange_strong_explicit(state, &expected, 0, memory_order_acq_rel, memory_order_acquire))
+    return;
   can_slot_list_push(&can_switches.free_slots, (uint32_t)(item - can_switches.items.ptr));
 }
 
@@ -473,7 +489,7 @@ bool ms_cancel_register(int64_t id, MsPromise promise) {
   }
   CanSwitch *const item = can_find(id);
   if (item == NULL || can_is_fired(id)) return can_is_fired(id);
-  can_add_listener(item, promise);
+  can_add_listener(item, id, promise);
   return false;
 }
 
@@ -483,7 +499,7 @@ void ms_cancel_unregister(int64_t id, MsPromise promise) {
     return;
   }
   CanSwitch *const item = can_find(id);
-  if (item != NULL) can_remove_listener(item, promise);
+  if (item != NULL) can_remove_listener(item, id, promise);
 }
 
 void msrt_cancel_fire(int64_t id) {
@@ -523,12 +539,12 @@ void ms_cancel_serve(MsMail *mail) {
           can_post_cancel(promise);
       } else {
         CanSwitch *const item = can_find(id);
-        if (item != NULL) can_add_listener(item, promise);
+        if (item != NULL) can_add_listener(item, id, promise);
       }
       break;
     case SWITCH_UNREGISTER: {
       CanSwitch *const item = can_find(id);
-      if (item != NULL) can_remove_listener(item, promise);
+      if (item != NULL) can_remove_listener(item, id, promise);
       break;
     }
     case SWITCH_FREE: can_release(id); break;

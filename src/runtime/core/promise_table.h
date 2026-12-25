@@ -34,6 +34,7 @@ enum {
   FLAG_LISTENING = 1u << 10,
   FLAG_RUNNING = 1u << 11,
   FLAG_HAS_RESULT = 1u << 12,
+  FLAG_GROUP_REMOTE = 1u << 13,
 };
 
 enum PromiseMail {
@@ -81,6 +82,7 @@ typedef struct MsPromiseCell {
   uint32_t spread_iso; /* isolate slot reserved by ms_workers_spread_pick while FLAG_SPREAD */
   uint32_t group; /* wait group id while FLAG_GROUPED */
   uint32_t group_tag;
+  int64_t cancel_owner; /* cancel-switch id whose intrusive list links this cell while FLAG_LISTENING */
   uint32_t cancel_next; /* cancel-switch listener links while FLAG_LISTENING, 1-based rows */
   uint32_t cancel_prev;
   bool small_result;
