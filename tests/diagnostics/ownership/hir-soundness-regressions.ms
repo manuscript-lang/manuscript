@@ -70,4 +70,4 @@ fn bad_2d_freeze() Int {
 // expect-error: MS3000 39:5 returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter
 // expect-error: MS3000 45:5 cannot mutate `b` while a borrow of it is still live; finish using the borrow first, or clone before mutating
 // expect-error: MS3000 56:12 argument overlaps with mutated `xs` in the same call; avoid borrowing and mutating `xs` together
-// expect-error: MS3000 62:16 cannot mutate `cube` while a borrow of it is still live; finish using the borrow first, or clone before mutating
+// expect-error: MS3000 62:5 cannot mutate `cube` while a borrow of it is still live; finish using the borrow first, or clone before mutating

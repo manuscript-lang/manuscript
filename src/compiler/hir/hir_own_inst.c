@@ -743,23 +743,23 @@ static void fz_report(MsCheckProgram *prog, const HirFunc *fn, const HirOwnState
   if (owner >= fn->locals.len || (mode & FZ_MOVE) != 0 || !fz_os_has(st, owner, OS_CARRIES)) return;
   const uint16_t of = fn->locals.ptr[owner].flags;
   const HirPlaceId ap = st->alias_place[owner];
-  if ((of & HIR_LF_ALIAS) == 0 || ((mode & FZ_ONLY_VAR_ALIAS) == 0 && (of & HIR_LF_VAR) == 0 && ((of & (HIR_LF_TEMP | HIR_LF_BY_REF)) != (HIR_LF_TEMP | HIR_LF_BY_REF) || (ap < fn->places.len && hir_is_look_or_ref(prog, fn->locals.ptr[fn->places.ptr[ap].root].ty))))) return;
+  const bool mat_own = (of & (HIR_LF_TEMP | HIR_LF_BY_REF)) == (HIR_LF_TEMP | HIR_LF_BY_REF) && st->alias_src[owner] < fn->locals.len && (st->alias_src[owner] < fn->nparams || !fz_os_has(st, st->alias_src[owner], OS_CARRIES));
+  if ((of & HIR_LF_ALIAS) == 0 || ((mode & FZ_ONLY_VAR_ALIAS) == 0 && (of & HIR_LF_VAR) == 0 && !mat_own)) return;
+  const HirLocal sh = skip_holder != HIR_NO_LOCAL ? skip_holder : st->alias_src[owner];
   for (uint32_t p = 0; p < fn->nparams && p < 60; p++) {
     if (((st->orig_params[owner] >> p) & 1u) == 0) continue;
     const bool has_ap = ap < fn->places.len && fn->places.ptr[ap].root == p;
     const uint8_t omode = (uint8_t)(mode | (has_ap && fn->places.ptr[ap].proj_len > 0 ? FZ_FIELD_OK : 0));
-    fz_report_one(prog, fn, st, lv, cur, carriers, ncarriers, p, skip_holder, owner, has_ap ? ap : HIR_NO_PLACE, omode, pos, reported);
+    fz_report_one(prog, fn, st, lv, cur, carriers, ncarriers, p, sh, owner, has_ap ? ap : HIR_NO_PLACE, omode, pos, reported);
   }
   const uint64_t *ol = st->orig_locals[owner];
-  for (uint32_t w = 0; ol != NULL && w < st->nw; w++) {
-    for (uint64_t bits = ol[w]; bits != 0; bits &= bits - 1) {
+  for (uint32_t w = 0; ol != NULL && w < st->nw; w++) for (uint64_t bits = ol[w]; bits != 0; bits &= bits - 1) {
       const uint32_t u = w * 64u + (uint32_t)__builtin_ctzll(bits);
       if (u >= fn->locals.len) continue;
       const bool has_ap = ap < fn->places.len && fn->places.ptr[ap].root == u;
       const uint8_t omode = (uint8_t)(mode | (has_ap && fn->places.ptr[ap].proj_len > 0 ? FZ_FIELD_OK : 0));
-      fz_report_one(prog, fn, st, lv, cur, carriers, ncarriers, u, skip_holder, owner, has_ap ? ap : HIR_NO_PLACE, omode, pos, reported);
+      fz_report_one(prog, fn, st, lv, cur, carriers, ncarriers, u, sh, owner, has_ap ? ap : HIR_NO_PLACE, omode, pos, reported);
     }
-  }
 }
 
 static void fz_check_move_op(MsCheckProgram *prog, const HirFunc *fn, const HirOwnState *st, const HirLiveSet *lv,

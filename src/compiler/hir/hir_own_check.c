@@ -125,6 +125,7 @@ static bool merge_alias_place(OwnState *st, const HirFunc *fn, HirLocal dr, HirP
   HirPlaceId eff = ALIAS_PLACE_ANY;
   if (src_p < fn->places.len) {
     const HirPlace sp = fn->places.ptr[src_p];
+    if (st->alias_src[dr] == HIR_NO_LOCAL) st->alias_src[dr] = sp.root;
     if (st->alias_place[sp.root] != HIR_NO_PLACE) eff = st->alias_place[sp.root];
     else if (sp.proj_len > 0 && (is_field_proj(fn->projs.ptr[sp.proj_at].kind) || fn->projs.ptr[sp.proj_at].kind == HP_INDEX)) eff = src_p;
   }
@@ -145,6 +146,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
       .orig_locals = MS_ARENA_NEW_ARRAY(&scratch, uint64_t *, (size_t)nl + 1),
       .orig_local = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
       .orig_imm_loc = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
+      .alias_src = MS_ARENA_NEW_ARRAY(&scratch, HirLocal, (size_t)nl + 1),
       .alias_place = MS_ARENA_NEW_ARRAY(&scratch, HirPlaceId, (size_t)nl + 1),
       .scope_depth = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nl + 1),
       .orig_scope = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, (size_t)nl + 1),
@@ -152,8 +154,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
   };
   uint8_t *ret_null_or_err = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, (size_t)nl + 1);
   for (uint32_t i = 0; i <= nl; i++) {
-    st.orig_local[i] = HIR_NO_LOCAL;
-    st.orig_imm_loc[i] = HIR_NO_LOCAL;
+    st.orig_local[i] = st.orig_imm_loc[i] = st.alias_src[i] = HIR_NO_LOCAL;
     st.alias_place[i] = HIR_NO_PLACE;
     if (i < nl) st.scope_depth[i] = i < fn->nparams ? 0u : fn->locals.ptr[i].pos.offset;
   }
