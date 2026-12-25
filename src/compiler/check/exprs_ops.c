@@ -823,11 +823,12 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
   check_exhaustive(body, expr, scrutinee);
   bool *open = MS_ARENA_NEW_ARRAY(&body->program->arena, bool, expr->u.match.arms.len + 1);
   bool *waited = MS_ARENA_NEW_ARRAY(&body->program->arena, bool, expr->u.match.arms.len + 1);
-  const bool outer_defer = body->defer_uninferred; bool any_open = false;
+  const bool outer_defer = body->defer_uninferred; bool any_open = false; bool saw_never = false;
   for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
     const uint32_t uninferred = body->uninferred; body->defer_uninferred = result == MS_TY_NONE;
     const MsTy value = arm_value(body, expr->u.match.arms.ptr[i], &kept[i], result == MS_TY_NONE ? expected : result, &state);
     body->defer_uninferred = outer_defer; waited[i] = body->uninferred != uninferred;
+    if (value != MS_TY_NONE && ms_ty_is(t, value, MS_BUILTIN_Never)) { saw_never = true; continue; }
     const bool complete = !ms_ty_has_invalid(t, value) && !body_has_foreign_variable(body, value);
     if (complete && any_open && ms_ty_has_invalid(t, result)) {
       for (uint32_t before = 0; before < i; before++) if (open[before]) { (void)arm_value(body, expr->u.match.arms.ptr[before], &kept[before], value, &state); waited[before] = false; }
@@ -837,6 +838,7 @@ MsTy body_match(Body *body, const MsExpr *expr, MsTy expected) {
     any_open = any_open || open[i];
     result = result == MS_TY_NONE ? value : result;
   }
+  if (result == MS_TY_NONE && saw_never) result = body_primitive(body, MS_BUILTIN_Never);
   for (uint32_t i = 0; i < expr->u.match.arms.len; i++) if (waited[i]) (void)arm_value(body, expr->u.match.arms.ptr[i], &kept[i], result, &state);
   body->quiet = outer_quiet;
   return result;
