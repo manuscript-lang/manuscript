@@ -225,9 +225,15 @@ uint8_t ms_net_ssl_verified(const void *ssl) {
   X509_free(leaf);
   return ok ? 1 : 0;
 }
-void *ms_net_conn_ssl(const void *h) {
-  const MsNetTls *t = ms_net_handle_core(h)->tls;
-  return t != NULL ? t->ssl : NULL;
+void *ms_net_conn_ssl_lock(const void *h) {
+  MsNetTls *t = ms_net_handle_core(h)->tls;
+  if (t == NULL) return NULL;
+  ms_spin_lock(&t->lock);
+  return t->ssl;
+}
+void ms_net_conn_ssl_unlock(const void *h) {
+  MsNetTls *t = ms_net_handle_core(h)->tls;
+  if (t != NULL) ms_spin_unlock(&t->lock);
 }
 void ms_net_listener_set_tls(const void *listener, void *ctx) { ms_net_handle_core(listener)->tls_ctx = ctx; }
 void ms_net_tls_free(MsNetTls *tls) {

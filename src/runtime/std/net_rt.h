@@ -38,7 +38,8 @@ int32_t ms_net_tls_ctx_system_roots(void *ssl_ctx);
 MsNetTlsCtx *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const uint8_t *alpn,
                                  int64_t alpn_len);
 uint8_t ms_net_ssl_verified(const void *ssl);
-void *ms_net_conn_ssl(const void *h);
+void *ms_net_conn_ssl_lock(const void *h);
+void ms_net_conn_ssl_unlock(const void *h);
 MsNetTlsCtx *ms_net_tls_ctx_retain(MsNetTlsCtx *ctx);
 void ms_net_tls_ctx_release(MsNetTlsCtx *ctx);
 void ms_net_tls_free(MsNetTls *tls);

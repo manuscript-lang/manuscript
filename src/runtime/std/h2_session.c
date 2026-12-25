@@ -59,7 +59,7 @@ typedef struct Queue {
 typedef struct Stream {
   int32_t id;
   Queue in, out;
-  bool out_eof;
+  bool in_eof, out_eof;
   MsList fields; /* MsH2Field, filled while the request head arrives, taken by the stream's task */
   struct Stream *next;
 } Stream;
@@ -207,13 +207,21 @@ static int on_frame_recv(nghttp2_session *ng, const nghttp2_frame *frame, void *
   const bool end_stream = (frame->hd.flags & NGHTTP2_FLAG_END_STREAM) != 0;
   switch (frame->hd.type) {
     case FRAME_HEADERS:
+      if (end_stream) {
+        Stream *st = stream_find(s, id);
+        if (st != NULL) st->in_eof = true;
+      }
       if (s->head_stream == id && frame->headers.cat == NGHTTP2_HCAT_REQUEST)
         head_arrived(s, id, end_stream);
       else if (end_stream)
         event_push(s, EV_END_STREAM, id, true, false, 0);
       return 0;
     case FRAME_DATA:
-      if (end_stream) event_push(s, EV_END_STREAM, id, true, false, 0);
+      if (end_stream) {
+        Stream *st = stream_find(s, id);
+        if (st != NULL) st->in_eof = true;
+        event_push(s, EV_END_STREAM, id, true, false, 0);
+      }
       return 0;
     case FRAME_RST_STREAM: event_push(s, EV_RST_STREAM, id, true, false, frame->rst_stream.error_code); return 0;
     case FRAME_SETTINGS:
@@ -232,6 +240,19 @@ static int on_frame_recv(nghttp2_session *ng, const nghttp2_frame *frame, void *
     case FRAME_WINDOW_UPDATE: event_push(s, EV_WINDOW, id, false, false, 0); return 0;
     default: return 0;
   }
+}
+
+/* Per RFC 9113 §8.1: once the server sends END_STREAM while the peer is still sending a request body,
+ * submit RST_STREAM(NO_ERROR) so unread request DATA does not exhaust the connection receive window. */
+static int on_frame_send(nghttp2_session *ng, const nghttp2_frame *frame, void *user) {
+  H2Session *s = user;
+  if ((frame->hd.type == FRAME_HEADERS || frame->hd.type == FRAME_DATA) &&
+      (frame->hd.flags & NGHTTP2_FLAG_END_STREAM) != 0) {
+    Stream *st = stream_find(s, frame->hd.stream_id);
+    if (st != NULL && !st->in_eof)
+      (void)nghttp2_submit_rst_stream(ng, NGHTTP2_FLAG_NONE, frame->hd.stream_id, NGHTTP2_NO_ERROR);
+  }
+  return 0;
 }
 
 static int on_stream_close(nghttp2_session *ng, int32_t stream_id, uint32_t error_code, void *user) {
@@ -293,6 +314,7 @@ H2Session *ms_h2_session_new(int64_t max_header_bytes) {
   nghttp2_session_callbacks_set_on_header_callback(cbs, on_header);
   nghttp2_session_callbacks_set_on_data_chunk_recv_callback(cbs, on_data_chunk);
   nghttp2_session_callbacks_set_on_frame_recv_callback(cbs, on_frame_recv);
+  nghttp2_session_callbacks_set_on_frame_send_callback(cbs, on_frame_send);
   nghttp2_session_callbacks_set_on_stream_close_callback(cbs, on_stream_close);
   if (nghttp2_option_new(&opt) != 0) goto fail;
   nghttp2_option_set_no_auto_window_update(opt, 1);
