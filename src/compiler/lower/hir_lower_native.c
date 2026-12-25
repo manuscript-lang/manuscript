@@ -318,14 +318,15 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
     const bool changes = decl_sym != NULL && ms_ty_param_count(&hl->cx->program->types, decl_sym->ty) > 0 &&
                          (ms_ty_params(&hl->cx->program->types, decl_sym->ty)[0].flags & MS_PARAM_VAR) != 0;
     const bool takes_dying = !changes && lower_find_std_fn(hl->cx, ms_names_span(&hl->cx->module->names, twin), true) != NULL;
+    const bool native_leaf = fn_native_is_leaf(rt_span2);
     if (rd != NULL && rd->is_opt && (!mir_is_scalar(hl->cx->module, rd->elem) || decl_opt)) {
       const MirValue slot = mir_b_slot(hl->b, rd->elem);
       vals[t->nargs] = slot;
       tys[t->nargs] = MIR_PTR;
-      const uint32_t ext = mir_extern_get(hl->cx->module, rt_span2, tys, t->nargs + 1, MIR_UINT8, false,
+      const uint32_t ext = mir_extern_get(hl->cx->module, rt_span2, tys, t->nargs + 1, MIR_UINT8, native_leaf,
                                           takes_dying ? MR_TAKES_DYING : fn_native_role(rt_span2));
       const MirValue st = mir_b_call_rt(hl->b, ext, vals, t->nargs + 1);
-      hl_emit_unwind_check(hl);
+      if (!native_leaf) hl_emit_unwind_check(hl);
       res = hl_status_opt(hl, st, slot, rd->elem, ret_ty);
     } else {
       const bool declared_view = hir_declared_view_result(hl->cx->program, &call->callee);
@@ -345,13 +346,14 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
         ext = mir_extern_intern(hl->cx->module,
                                 &(const MirExtern){.name = mir_name(hl->cx->module, rt_span2),
                                                    .params = mp, .nparams = t->nargs, .ret = ret_ty,
-                                                   .fresh = false, .views = true, .role = (uint8_t)MR_VIEW_RESULT});
+                                                   .fresh = false, .leaf = native_leaf, .views = true,
+                                                   .role = (uint8_t)MR_VIEW_RESULT});
       } else {
-        ext = mir_extern_get(hl->cx->module, rt_span2, tys, t->nargs, ret_ty, false,
+        ext = mir_extern_get(hl->cx->module, rt_span2, tys, t->nargs, ret_ty, native_leaf,
                              takes_dying ? MR_TAKES_DYING : fn_native_role(rt_span2));
       }
       res = mir_b_call_rt(hl->b, ext, vals, t->nargs);
-      hl_emit_unwind_check(hl);
+      if (!native_leaf) hl_emit_unwind_check(hl);
       const bool recv_temp = t->nargs > 0 && hl_local_is_temp(hl, hl_root_local(hl, t->args[0].place));
       const bool keep_view = views && !recv_temp && (t->nargs == 0 || t->args[0].mode != HIR_MOVE);
       if (views && !keep_view && mir_needs_clone(hl->cx->module, ret_ty)) res = hl_emit_clone(hl, res, ret_ty);
