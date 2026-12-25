@@ -329,7 +329,7 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       const bool is_bytes_ret = rd != NULL && rd->kind == MK_TYPE && hl->cx->module->type_defs.ptr[rd->id].bytes;
       const bool views = declared_view && (ret_ty == MIR_STR || is_bytes_ret);
       const bool view_list = declared_view && mir_ty_is_list(hl->cx->module, ret_ty, NULL);
-      if (declared_view && hl->b->func.ret_borrowed && rty == MIR_STR && hl->slots != NULL) {
+      if (views && hl->b->func.ret_borrowed && rty == MIR_STR && hl->slots != NULL) {
         const MirValue addr = hl_var_arg_addr(hl, t->args[0].place);
         if (addr != MIR_NONE) {
           vals[0] = addr;
