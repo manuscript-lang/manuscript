@@ -256,12 +256,73 @@ static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubs
                         rd->is_opt && mir_ty_opt_boxed(cx->module, rd->elem));
 }
 
+static bool ty_has_borrowed_bytes_in(const MirModule *m, MirTy ty, bool in_borrow, MirTyList *path) {
+  if (ty == MIR_NONE) return false;
+  for (size_t i = 0; i < path->len; i++) if (path->ptr[i] == ty) return false;
+  mir_tylist_push(path, ty);
+  bool found = false;
+  const MirTyData *d = mir_ty_data(m, ty);
+  if (d != NULL && d->kind == MK_TYPE) {
+    const MirTypeDef *td = &m->type_defs.ptr[d->id];
+    found = (in_borrow && td->bytes) ||
+            (td->seq_elem1 != 0 && ty_has_borrowed_bytes_in(m, td->seq_elem1 - 1, in_borrow, path));
+    for (uint32_t i = 0; i < td->nfields && !found; i++)
+      found = ty_has_borrowed_bytes_in(m, td->fields[i].ty, in_borrow || td->fields[i].borrowed, path);
+  } else if (d != NULL && d->kind == MK_ALTERNATIVE) {
+    const MirAltDef *ad = &m->alts.ptr[d->id];
+    for (uint32_t c = 0; c < ad->ncases && !found; c++)
+      for (uint32_t f = 0; f < ad->cases[c].nfields && !found; f++)
+        found = ty_has_borrowed_bytes_in(m, ad->cases[c].fields[f].ty, in_borrow || ad->cases[c].fields[f].borrowed, path);
+  }
+  mir_tylist_truncate(path, path->len - 1);
+  return found;
+}
+
+static bool ty_has_borrowed_bytes(const MirModule *m, MirTy ty, bool top_borrow) {
+  MirTyList path = {0};
+  const bool found = ty_has_borrowed_bytes_in(m, ty, top_borrow, &path);
+  mir_tylist_free(&path);
+  return found;
+}
+
+static bool ty_has_str_in(const MirModule *m, MirTy ty, MirTyList *path) {
+  if (ty == MIR_STR) return true;
+  if (ty == MIR_NONE) return false;
+  for (size_t i = 0; i < path->len; i++) if (path->ptr[i] == ty) return false;
+  mir_tylist_push(path, ty);
+  bool found = false;
+  const MirTyData *d = mir_ty_data(m, ty);
+  if (d != NULL && d->kind == MK_TYPE) {
+    const MirTypeDef *td = &m->type_defs.ptr[d->id];
+    for (uint32_t i = 0; i < td->nfields && !found; i++) found = ty_has_str_in(m, td->fields[i].ty, path);
+  } else if (d != NULL && d->kind == MK_ALTERNATIVE) {
+    const MirAltDef *ad = &m->alts.ptr[d->id];
+    for (uint32_t c = 0; c < ad->ncases && !found; c++)
+      for (uint32_t f = 0; f < ad->cases[c].nfields && !found; f++) found = ty_has_str_in(m, ad->cases[c].fields[f].ty, path);
+  }
+  mir_tylist_truncate(path, path->len - 1);
+  return found;
+}
+
+static bool has_held_str_param(Lower *cx, const LowerSubst *subst, const MsTyParam *params, uint32_t count) {
+  MirTyList path = {0};
+  bool found = false;
+  for (uint32_t i = 0; i < count && !found; i++) {
+    if ((params[i].flags & MS_PARAM_HOLD) != 0) found = ty_has_str_in(cx->module, lower_type(cx, subst, params[i].ty), &path);
+  }
+  mir_tylist_free(&path);
+  return found;
+}
+
 static bool target_keeps_ref(Lower *cx, const LowerTarget *target, const LowerSubst *subst, const MsTyParam *params, uint32_t count) {
   if (target->func == NULL || target->func->external || target->func->bodiless) return false;
-  if (hir_type_ref_has_ref(target->func->result) ||
-      mir_ty_holds_borrow_or_ref(cx->module, lower_type(cx, subst, ms_ty_result(&cx->program->types, target->ty)))) return true;
+  const MirTy ret = lower_type(cx, subst, ms_ty_result(&cx->program->types, target->ty));
+  if (mir_ty_holds_ref(cx->module, ret)) return true;
+  if (lower_target_place(cx, target) == HIR_PLACE_NONE && has_held_str_param(cx, subst, params, count) &&
+      ty_has_borrowed_bytes(cx->module, ret, hir_type_ref_has_ref(target->func->result)))
+    return true;
   for (uint32_t i = 0; i < count; i++) {
-    if ((params[i].flags & MS_PARAM_VAR) != 0 && mir_ty_holds_borrow_or_ref(cx->module, lower_type(cx, subst, params[i].ty))) return true;
+    if ((params[i].flags & MS_PARAM_VAR) != 0 && mir_ty_holds_ref(cx->module, lower_type(cx, subst, params[i].ty))) return true;
   }
   return false;
 }

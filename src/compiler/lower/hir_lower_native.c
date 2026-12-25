@@ -354,15 +354,12 @@ void hl_emit_native_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, 
       const bool recv_temp = t->nargs > 0 && hl_local_is_temp(hl, hl_root_local(hl, t->args[0].place));
       const bool keep_view = views && !recv_temp && (t->nargs == 0 || t->args[0].mode != HIR_MOVE);
       if (views && !keep_view && mir_needs_clone(hl->cx->module, ret_ty)) res = hl_emit_clone(hl, res, ret_ty);
-      if (keep_view) is_view = true;
+      if (keep_view) hl_mark_borrowed(hl, t->dst, 1);
     }
   }
   if (ret_ty != MIR_VOID) {
-    if (res != MIR_NONE && dst_ty != MIR_VOID && is_view) {
-      hl_mark_borrowed(hl, t->dst, 1);
-      hl_clear_res_live(hl, hl_root_local(hl, t->dst));
-    }
     hl_store_call_result(hl, t, res, dst_ty, !is_view);
+    if (res != MIR_NONE && dst_ty != MIR_VOID && is_view) hl_mark_borrowed(hl, t->dst, 1);
   }
 }
 
