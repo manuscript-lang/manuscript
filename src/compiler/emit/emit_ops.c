@@ -47,7 +47,7 @@ void emit_load_leaf(EmitCx *cx, MirLeaf leaf, MirValue dst, uint32_t index, Emit
   switch (kind->widen) {
   case EMIT_SEXT: ms_strbuild_printf(out, " = sext %s %%l%u to i64\n", kind->mem, n); break;
   case EMIT_ZEXT: ms_strbuild_printf(out, " = zext %s %%l%u to i64\n", kind->mem, n); break;
-  case EMIT_BOOL: ms_strbuild_printf(out, " = trunc i8 %%l%u to i1\n", n); break;
+  case EMIT_BOOL: ms_strbuild_printf(out, " = icmp ne i8 %%l%u, 0\n", n); break;
   case EMIT_VBOOL: ms_strbuild_printf(out, " = trunc %s %%l%u to %s\n", kind->mem, n, kind->reg); break;
   default: ms_strbuild_printf(out, " = fpext float %%l%u to double\n", n); break;
   }

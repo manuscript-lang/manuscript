@@ -102,7 +102,7 @@ type WaitAllSource {
 fn var WaitAllSource.next() Int?! {
 	// Timer promises are not runnable inline, so wait_all parks in ms_group_next
 	// while the outer 5ms read_limit elapses.
-	void wait_all([sleep(milliseconds(20)), sleep(milliseconds(25))])?
+	void wait_all([sleep(milliseconds(2000)), sleep(milliseconds(3000))])?
 	self.done = true
 	return ok(42)
 }

@@ -497,8 +497,26 @@ export fn re_find_span(re Ptr[RegexOwner]?, text &String) RegexSpan? {
 export fn re_find_all(
 	re Ptr[RegexOwner]?, text &String, max_matches UInt?
 ) List[String]! {
-	spans := re_find_all_spans(re, text, max_matches)?
-	return ok(spans.map(span => text.slice(span.start, span.end)))
+	limit := max_matches or I64_MAX
+	raw := text.view_bytes()
+
+	if limit == 0 {
+		zero_budget(re, raw)?
+		return ok([])
+	}
+
+	data := ms_regex_scratch(re)
+	var out List[String] = []
+	var sc = Scan()
+
+	while true {
+		if not sc.step(re, data, raw)? { break }
+		if out.length() == limit { return error(limit_exceeded()) }
+
+		out.append(text.slice(sc.s, sc.e))
+	}
+
+	return ok(out)
 }
 
 export fn re_find_all_spans(
