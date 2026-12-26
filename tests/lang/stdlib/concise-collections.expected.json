@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.1",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "concise-collections.ms::Map.edit and Map.take mutate in place and move values",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "concise-collections.ms::List.try_map, filter_map, and try_fold",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "concise-collections.ms::Pool and typed Id",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "concise-collections.ms::Interner deduplicates values in O(1)",
+          "status": "passed"
+        },
+        {
+          "index": 4,
+          "name": "concise-collections.ms::ScopeMap shadows and restores owned heap values on pop",
+          "status": "passed"
+        },
+        {
+          "index": 5,
+          "name": "concise-collections.ms::UnionFind merges and queries components",
+          "status": "passed"
+        },
+        {
+          "index": 6,
+          "name": "concise-collections.ms::Graph topo_sort, strongly_connected, and worklist",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 7,
+        "selected": 7,
+        "passed": 7,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "7 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

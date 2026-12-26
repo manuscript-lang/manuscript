@@ -263,6 +263,29 @@ fn List[T].map[U](transform fn(&T) U) List[U] {
 	return out
 }
 
+// Applies `transform` to each element in order and returns the collected results,
+// stopping at the first error; the receiver is unchanged.
+fn List[T].try_map[U](transform fn(&T) U!) List[U]! {
+	var out = List[U](reserve: self.length())
+	for item in self {
+		out.append(transform(item)?)
+	}
+	return ok(out)
+}
+
+// Applies `transform` to each element in order and keeps every non-null result in a
+// single pass; the receiver is unchanged.
+fn List[T].filter_map[U](transform fn(&T) U?) List[U] {
+	var out = List[U]()
+
+	for item in self {
+		mapped := transform(item)
+		if mapped != null { out.append(mapped) }
+	}
+
+	return out
+}
+
 // Calls `transform` on each element in order and concatenates the returned lists
 // into one new list; the receiver is unchanged.
 fn List[T].flat_map[U](transform fn(&T) List[U]) List[U] {
@@ -280,6 +303,16 @@ fn List[T].fold[A](initial A, step fn(&A, &T) A) A {
 		acc = step(acc, item)
 	}
 	return acc
+}
+
+// Combines the values from left to right with fallible `step`, stopping at the first
+// error.
+fn List[T].try_fold[A](initial A, step fn(&A, &T) A!) A! {
+	var acc = initial
+	for item in self {
+		acc = step(acc, item)?
+	}
+	return ok(acc)
 }
 
 // Combines the values from right to left with `step`, starting with `initial`.
@@ -736,38 +769,30 @@ Collapses each run of consecutive equal elements into its first element, in plac
 Sort first to remove every duplicate, or use `distinct()`, which keeps the first of all equal elements without sorting.
 Example: `var xs = [1, 1, 2, 2, 1]` then `xs.compact()` leaves `[1, 2, 1]`.
 */
-fn var List[T Equal].compact() Void {
-	self.compact((a, b) => a.equals(b))
-}
+fn var List[T Equal].compact() Void => self.compact((a, b) => a.equals(b))
 
 // Reports whether the list is in ascending natural order, the order `sorted()`
 // produces; empty and one-element lists are. Example: `[1, 2, 2, 5].is_sorted()` is
 // `true`.
-fn List[T Comparable].is_sorted() Bool {
-	return self.is_sorted((a, b) => a.compare(b))
-}
+fn List[T Comparable].is_sorted() Bool => self.is_sorted((a, b) => a.compare(b))
 
 // Returns a new list ordered by the natural order of `key(element)`. The receiver is
 // unchanged and the sort is stable. `key` runs on every comparison, so keep it cheap.
 // Example: `people.sorted_by_key(p => p.age)`.
-fn List[T Clonable].sorted_by_key[K Comparable](key fn(&T) K) List[T] {
-	return self.sorted((a, b) => key(a).compare(key(b)))
-}
+fn List[T Clonable].sorted_by_key[K Comparable](
+	key fn(&T) K
+) List[T] => self.sorted((a, b) => key(a).compare(key(b)))
 
 // Returns a new list holding the elements `count` times over, in order. A `count` of
 // zero gives an empty list. Example: `[1, 2].repeated(2)` is
 // `[1, 2, 1, 2]`.
-fn List[T Clonable].repeated(count UInt) List[T] {
-	return list_repeated(self, count)
-}
+fn List[T Clonable].repeated(count UInt) List[T] => list_repeated(self, count)
 
 // Appends a copy of every element of `other`, in order, to this list in place;
 // `other` is unchanged. The argument cannot be the receiver. Example: after
 // `var xs = [1]`, `xs.extend([2, 3])` leaves `xs` as `[1, 2, 3]`.
 fn var List[T Clonable].extend(other &List[T]) Void {
-	for x in other {
-		self.append(x.clone())
-	}
+	for x in other { self.append(x.clone()) }
 }
 
 // Two values of possibly different types, as produced by `List.zip`.
@@ -879,16 +904,12 @@ export type Numeric = Int | Int8 | Int16 | Int32 | UInt8 | UInt16 | UInt32 | UIn
 // `for k in counts.keys().sorted() { ... }` copies no key.
 
 // Returns a list that owns a deep copy of each borrowed value.
-fn List[&T Clonable].clone() List[T] {
-	return self.map(item => item.clone())
-}
+fn List[&T Clonable].clone() List[T] => self.map(item => item.clone())
 
 // Adds the borrowed values from left to right, as `List[T].sum()` does.
 fn List[&T Numeric].sum() T {
 	var total T = 0
-	for x in self {
-		total += x
-	}
+	for x in self { total += x }
 	return total
 }
 
@@ -896,17 +917,13 @@ fn List[&T Numeric].sum() T {
 // is copied.
 fn hold List[&T].filter(predicate fn(&T) Bool) List[&T] {
 	var out List[&T] = []
-	for item in self {
-		if predicate(item) { out.append(item) }
-	}
+	for item in self { if predicate(item) { out.append(item) } }
 	return out
 }
 
 // Appends the borrows `other` holds, in order. No value is copied.
 fn var List[&T].extend(other &List[&T]) Void {
-	for item in other {
-		self.append(item)
-	}
+	for item in other { self.append(item) }
 }
 
 // Returns the same borrows ordered by `compare`, stably. No value is copied.
@@ -919,9 +936,7 @@ fn hold List[&T].sorted(compare fn(&T, &T) Int) List[&T] {
 
 // Returns the same borrows in ascending natural order, stably, as `List[T].sorted()`
 // does for values. No value is copied, so `T` needs `Comparable` but not `Clonable`.
-fn hold List[&T Comparable].sorted() List[&T] {
-	return self.sorted((a, b) => a.compare(b))
-}
+fn hold List[&T Comparable].sorted() List[&T] => self.sorted((a, b) => a.compare(b))
 
 // Reads the `N` elements from `index` as one `Simd[T, N]`; `N` comes from the type the
 // result is given, as in

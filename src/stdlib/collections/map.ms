@@ -237,6 +237,19 @@ fn var Map[T, U].remove(key &T) Void {
 	self.table.remove_slot(h, found)
 }
 
+// Removes `key` and returns its moved value without cloning, or returns `null` when
+// absent. Remaining entries keep their insertion order.
+fn var Map[T, U].take(key &T) U? {
+	if self.table.length() == 0 { return null }
+
+	h := table_live_hash(key.hash())
+	found := map_find(self.table, key, h)
+	if found == null { return null }
+
+	gone := self.table.take_slot(h, found)
+	return gone.value
+}
+
 // Returns a deep copy with independent map and nested value storage.
 fn Map[T Hashable & Clonable, U Clonable].clone() Map[T, U] {
 	var out = Map[T, U]()
@@ -404,6 +417,31 @@ fn var Map[T Hashable & Clonable, U].update(key &T, initial U, change fn(&U) U) 
 	next := change(initial)
 	self.table.insert_entry(
 		h, MapSlot(hash: h, key: key.clone(), value: next), res.insert_at()
+	)
+}
+
+// Mutates the value for `key` in place with `change`, inserting `initial()` first when
+// the key is absent. The key is probed once, `initial` runs only when absent, `change`
+// runs once and must not use this map, and the key is cloned only on insert. Example:
+// `groups.edit(word, () => List[Int](), (var xs) => xs.append(1))`.
+fn var Map[T Hashable & Clonable, U].edit(
+	key &T,
+	initial fn() U,
+	change fn(var &U) Void
+) Void {
+	h := table_live_hash(key.hash())
+	res := map_probe(self.table, key, h)
+
+	if res.found {
+		var slot = self.table.slot_mut(res.pos)
+		change(slot.value)
+		return
+	}
+
+	var value = initial()
+	change(value)
+	self.table.insert_entry(
+		h, MapSlot(hash: h, key: key.clone(), value: value), res.insert_at()
 	)
 }
 
