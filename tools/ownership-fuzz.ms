@@ -33,48 +33,48 @@ type W {
 	o String?
 }
 
-fn eat(move s String) Int {
+fn eat(s String) UInt {
 	return s.length()
 }
 
-fn peek(s String) Int {
+fn peek(s &String) UInt {
 	return s.length()
 }
 
-fn pick(hold a String, b String) &String {
+fn pick(hold a &String, b &String) &String {
 	return a
 }
 
-fn part(hold p P) &String {
+fn part(hold p &P) &String {
 	return p.name
 }
 
-fn tag0(hold p P) &String {
+fn tag0(hold p &P) &String {
 	return p.tags[0]
 }
 
-fn first_of(hold xs List[String]) &String? {
+fn first_of(hold xs &List[String]) &String? {
 	return xs.first()
 }
 
-fn grow(var xs List[String], move s String) Void {
+fn grow(var xs &List[String], s String) Void {
 	xs.append(s)
 }
 
-fn rename(var p P, move s String) Void {
+fn rename(var p &P, s String) Void {
 	p.name = s
 }
 
-fn mkp(move s String) P {
+fn mkp(s String) P {
 	t := s.clone()
 	return P(s, [t])
 }
 
-fn wrap(move p P) W {
+fn wrap(p P) W {
 	return W(p, null)
 }
 
-fn upd(var w W, move s String) Void {
+fn upd(var w &W, s String) Void {
 	w.o = s
 }
 
@@ -86,7 +86,7 @@ fn mkl(n Int) List[String] {
 	return [f"e{n}-cccccccccccccccccccccccccccccc", f"e{n}-cccccccccccccccccccccccccccccd"]
 }
 
-fn ret_cl(s String) fn() Int {
+fn ret_cl(s &String) fn() UInt {
 	own := s.clone()
 	return () => own.length()
 }
@@ -99,11 +99,11 @@ fn P.show() String {
 	return self.name.clone()
 }
 
-fn call_len(f fn() Int) Int {
+fn call_len(f fn() UInt) UInt {
 	return f()
 }
 
-fn call_pop(f fn() String?, xs List[String]) Int {
+fn call_pop(f fn() String?, xs &List[String]) UInt {
 	void f()
 	return xs.length()
 }

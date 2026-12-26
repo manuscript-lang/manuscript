@@ -382,11 +382,29 @@ static bool prepare_method(Lower *cx, MsTy concrete, MirTy ty, bool fields_only,
   return method != MIR_NONE && close_thunks(cx, method, ty, silent);
 }
 
+static uint32_t close_opt_slot(Lower *cx, MsTy inner, MirTy opt_ty) {
+  const uint32_t inner_method = part_close(cx, inner);
+  if (inner_method == MIR_NONE) return MIR_NONE;
+  const MsName name = lower_fmt_name(cx, "close.slot.opt.%u.%u", inner_method, (unsigned)opt_ty);
+  const uint32_t found = mir_func_by_name(cx->module, name);
+  if (found != MIR_NONE) return found;
+  MirBuilder b;
+  const MirValue slot = lower_b_thunk_begin(cx, &b, name, MIR_PTR, MM_BORROW, MIR_VOID);
+  const MirValue holder = mir_b_load_or_take(&b, slot, opt_ty, mir_needs_drop(cx->module, opt_ty));
+  emit_optional(cx, &b, holder, inner);
+  return lower_b_finish(&b);
+}
+
 uint32_t lower_resource_closer(Lower *cx, MsTy concrete, MirTy data_ty) {
   MsCloser closer;
   if (!hir_closer_of(cx->program, concrete, &closer) || !lowerable(closer.flags) ||
       ((closer.flags & MS_CLOSER_PARTS) != 0 && !lower_parts_supported(cx, concrete))) {
     return MIR_NONE;
+  }
+  const MirTyData *d = mir_ty_data(cx->module, data_ty);
+  if (d != NULL && d->is_opt && !is_builtin_arity(cx->program, concrete, MS_BUILTIN_Nullable, 1) &&
+      lower_type(cx, NULL, concrete) == d->elem) {
+    return close_opt_slot(cx, concrete, data_ty);
   }
   uint32_t silent = MIR_NONE;
   return prepare_method(cx, concrete, data_ty, false, &silent) ? silent : MIR_NONE;
