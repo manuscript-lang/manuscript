@@ -296,7 +296,7 @@ fn var Table[E].insert_entry(hash UInt64, entry E, bucket UInt?) Void {
 }
 
 // Drops entry `slot_num`, unlinks it from the index, and compacts if mostly holes.
-fn var Table[E].remove_slot(hash UInt64, slot_num UInt) Void {
+fn var Table[E].take_slot(hash UInt64, slot_num UInt) E {
 	slot := buf_slot_at[E](self.slots, self.used, slot_num)
 	gone := ptr_take[E](slot)
 	target := table_index_word(hash, slot_num)
@@ -310,6 +310,11 @@ fn var Table[E].remove_slot(hash UInt64, slot_num UInt) Void {
 	if self.used > COMPACT_MIN_USED and self.len < self.used / 2 {
 		compact(self)
 	}
+	return gone
+}
+
+fn var Table[E].remove_slot(hash UInt64, slot_num UInt) Void {
+	void self.take_slot(hash, slot_num)
 }
 
 // Removes all entries and frees backing storage.
