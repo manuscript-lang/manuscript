@@ -15,13 +15,12 @@ terminal     EraseRegion +10
 bitset       BitSet
 collections  List, ListEntry +7
 deque        Deque
-graph        TopoResult +4
+graph        TopoResult +2
 intern       Interner
 itertools    Run, accumulate +6
 map          Map, MapEntry
 pool         Id, Pool
 queue        HeapEntry +2
-scope_map    ScopeMap
 set          Set
 sorted       SortedEntry +4
 union_find   UnionFind +1
@@ -101,7 +100,6 @@ test         TestHooks +16
 verify       given, prove +1
 text         quote, unquote
 scanner      ByteScanner +1
-source_map   LineCol, SourceMap +1
 template     RenderOptions +4
 writer       TextWriter
 time         CalendarDate, Date +23

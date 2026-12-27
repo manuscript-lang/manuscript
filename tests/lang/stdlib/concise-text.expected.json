@@ -23,24 +23,19 @@
           "index": 2,
           "name": "concise-text.ms::TextWriter formats indented blocks, joined lists, and resets cleanly",
           "status": "passed"
-        },
-        {
-          "index": 3,
-          "name": "concise-text.ms::SourceMap maps byte offsets, tabs, empty input, and renders spans",
-          "status": "passed"
         }
       ],
       "summary": {
-        "available": 4,
-        "selected": 4,
-        "passed": 4,
+        "available": 3,
+        "selected": 3,
+        "passed": 3,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "4 tests, 0 failed\n",
+      "stdout": "3 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [

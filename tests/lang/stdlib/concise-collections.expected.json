@@ -31,31 +31,26 @@
         },
         {
           "index": 4,
-          "name": "concise-collections.ms::ScopeMap shadows and restores owned heap values on pop",
-          "status": "passed"
-        },
-        {
-          "index": 5,
           "name": "concise-collections.ms::UnionFind merges and queries components",
           "status": "passed"
         },
         {
-          "index": 6,
-          "name": "concise-collections.ms::Graph topo_sort, strongly_connected, and worklist",
+          "index": 5,
+          "name": "concise-collections.ms::Graph topo_sort and strongly_connected",
           "status": "passed"
         }
       ],
       "summary": {
-        "available": 7,
-        "selected": 7,
-        "passed": 7,
+        "available": 6,
+        "selected": 6,
+        "passed": 6,
         "failed": 0,
         "skipped": 0,
         "not_run": 0
       },
       "completed": true,
       "exit_code": 0,
-      "stdout": "7 tests, 0 failed\n",
+      "stdout": "6 tests, 0 failed\n",
       "diagnostics": []
     },
     "shape": [
