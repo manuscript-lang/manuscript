@@ -34,8 +34,8 @@ fn upward(start, relative &String) String? {
 	var dir = canonicalize(start).get_or(start.clone())
 
 	for _step in 0..32 {
-		candidate := lexical_path(dir.clone()).join([relative.clone()]).text
-		if present(lexical_path(candidate.clone()).join(["runtime", "archives"]).text) {
+		candidate := lexical_path(dir).join([relative.clone()]).text
+		if present(lexical_path(candidate).join(["runtime", "archives"]).text) {
 			return candidate
 		}
 
@@ -50,8 +50,8 @@ fn upward(start, relative &String) String? {
 
 // `<prefix>/lib/ms` when it holds the runtime archives.
 fn installed_under(prefix &String) String? {
-	candidate := lexical_path(prefix.clone()).join(["lib", "ms"]).text
-	if present(lexical_path(candidate.clone()).join(["runtime", "archives"]).text) {
+	candidate := lexical_path(prefix).join(["lib", "ms"]).text
+	if present(lexical_path(candidate).join(["runtime", "archives"]).text) {
 		return candidate
 	}
 
@@ -68,16 +68,13 @@ fn on_path() String? {
 	name := if os() == Os.Windows { "ms.exe" } else { "ms" }
 
 	for dir in path.split(separator) {
-		if (
-			dir.is_empty()
-			or not present(lexical_path(dir.clone()).join([name.clone()]).text)
-		) {
+		if (dir.is_empty() or not present(lexical_path(dir).join([name.clone()]).text)) {
 			continue
 		}
 
 		found := installed_under(
 			lexical_path(
-				canonicalize(dir.clone()).get_or(dir.clone())
+				canonicalize(dir).get_or(dir.clone())
 			).dirname().text
 		)
 		if found != null { return found }
@@ -112,13 +109,13 @@ fn install_root() String? {
 
 fn shared_library(root, stem &String) String {
 	if os() == Os.Windows {
-		return lexical_path(root.clone()).join(["bin", f"{stem}.dll"]).text
+		return lexical_path(root).join(["bin", f"{stem}.dll"]).text
 	}
 	if os() == Os.Macos {
-		return lexical_path(root.clone()).join(["lib", f"lib{stem}.dylib"]).text
+		return lexical_path(root).join(["lib", f"lib{stem}.dylib"]).text
 	}
 
-	return lexical_path(root.clone()).join(["lib", f"lib{stem}.so"]).text
+	return lexical_path(root).join(["lib", f"lib{stem}.so"]).text
 }
 
 fn choose(variable, fallback &String) String {
@@ -143,11 +140,11 @@ export fn discover() Layout {
 		),
 		lld: choose(
 			"MS_LLD",
-			if has { lexical_path(root.clone()).join(["bin", "lld"]).text } else { "" }
+			if has { lexical_path(root).join(["bin", "lld"]).text } else { "" }
 		),
 		runtime: choose(
 			"MS_RUNTIME_DIR",
-			if has { lexical_path(root.clone()).join(["runtime"]).text } else { "" }
+			if has { lexical_path(root).join(["runtime"]).text } else { "" }
 		),
 	)
 }
@@ -159,12 +156,9 @@ export fn use_installed_stdlib() Void {
 	root := install_root() or ""
 	if root.is_empty() { return }
 
-	stdlib := lexical_path(root.clone()).join(["stdlib"]).text
+	stdlib := lexical_path(root).join(["stdlib"]).text
 	named := env_vars().get_or(Map[String, String]()).get("MS_STDLIB_DIR")
-	if (
-		named != null
-		or not present(lexical_path(stdlib.clone()).join(["bytes.ms"]).text)
-	) {
+	if (named != null or not present(lexical_path(stdlib).join(["bytes.ms"]).text)) {
 		return
 	}
 
