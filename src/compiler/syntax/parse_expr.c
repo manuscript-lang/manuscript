@@ -159,11 +159,31 @@ MS_NODISCARD static bool value_arm_inner(Parser *p, MsArm *a) {
   return parse_end(p);
 }
 
-MS_NODISCARD static bool match_arm(Parser *p, MsArm **out) {
-  MsToken start = parse_peek(p); size_t bindings_start = parse_mark(p); bool bare = false; MsExpr *path = NULL; MsTok lk = parse_kind(p);
+MS_NODISCARD static bool match_pat_range_bound(Parser *p, MsExpr **out) {
+  if (parse_kind(p) == MS_T_Name) {
+    MsToken ct = parse_next(p);
+    MsExpr *e = parse_mk_name(p, ct.pos, parse_sym(p, ct));
+    for (size_t links = 0; parse_take(p, MS_T_Dot);) {
+      MsToken name = {0};
+      if (!parse_link(p, &links) || !parse_need_token(p, MS_T_Name, &name)) return false;
+      e = parse_mk_member(p, name.pos, e, parse_sym(p, name));
+    }
+    *out = e;
+    return true;
+  }
+  return parse_expression(p, ms_binary_precedence(MS_B_BITOR) + 1, out);
+}
+
+MS_NODISCARD static bool match_arm_pat(Parser *p, MsArmPat *out) {
+  MsToken start = parse_peek(p); size_t bindings_start = parse_mark(p); bool bare = false, inclusive = false;
+  MsExpr *path = NULL, *range_end = NULL; MsTok lk = parse_kind(p);
   if (lk == MS_T_Number || lk == MS_T_Byte || lk == MS_T_True || lk == MS_T_False || lk == MS_T_String ||
       (lk == MS_T_Minus && parse_ahead(p, 1).kind == MS_T_Number)) {
     if (!parse_expression(p, ms_binary_precedence(MS_B_BITOR) + 1, &path)) return false;
+    if (parse_kind(p) == MS_T_DotDot || parse_kind(p) == MS_T_DotDotEq) {
+      inclusive = parse_next(p).kind == MS_T_DotDotEq;
+      if (!match_pat_range_bound(p, &range_end)) return false;
+    }
   } else if (parse_take(p, MS_T_Underscore)) {
     path = parse_mk_name(p, start.pos, parse_intern(p, "_"));
   } else {
@@ -197,15 +217,37 @@ MS_NODISCARD static bool match_arm(Parser *p, MsArm **out) {
         if (parse_list_stop(p, MS_T_RParen)) break;
       }
       if (!parse_need(p, MS_T_RParen)) return false;
+    } else if (parse_kind(p) == MS_T_DotDot || parse_kind(p) == MS_T_DotDotEq) {
+      inclusive = parse_next(p).kind == MS_T_DotDotEq;
+      if (!match_pat_range_bound(p, &range_end)) return false;
+      bare = false;
+      p->scratch->len = bindings_start;
     }
+  }
+  *out = (MsArmPat){.id = parse_new_id(p), .pos = start.pos, .path = path, .range_end = range_end, .bare = bare, .range_inclusive = inclusive};
+  out->bindings.ptr = parse_finish(p, bindings_start, &out->bindings.len, sizeof(MsArmBinding), _Alignof(MsArmBinding));
+  return true;
+}
+
+MS_NODISCARD static bool match_arm(Parser *p, MsArm **out) {
+  MsArmPat first = {0};
+  if (!match_arm_pat(p, &first)) return false;
+  MsArm *a = MS_ARENA_NEW(p->arena, MsArm);
+  a->id = first.id; a->pos = first.pos; a->path = first.path; a->range_end = first.range_end;
+  a->bindings = first.bindings; a->bare = first.bare; a->range_inclusive = first.range_inclusive;
+  if (parse_kind(p) == MS_T_Pipe) {
+    size_t alts_start = parse_mark(p);
+    parse_push(p, &first, sizeof(MsArmPat));
+    while (parse_take(p, MS_T_Pipe)) {
+      parse_newlines(p);
+      MsArmPat next = {0};
+      if (!match_arm_pat(p, &next)) return false;
+      parse_push(p, &next, sizeof(MsArmPat));
+    }
+    a->alts.ptr = parse_finish(p, alts_start, &a->alts.len, sizeof(MsArmPat), _Alignof(MsArmPat));
   }
   if (parse_kind(p) == MS_T_If)
     return parse_fail(p, parse_peek(p), ms_span_of_text("match arms have no guards; bind the case, then test the condition with if/else in the arm body, or use if/else instead of match"));
-  if (parse_kind(p) == MS_T_Pipe)
-    return parse_fail(p, parse_peek(p), ms_span_of_text("patterns cannot be combined with '|'; write one arm per case, and call a helper from each when they share a body"));
-  MsArm *a = MS_ARENA_NEW(p->arena, MsArm);
-  a->bindings.ptr = parse_finish(p, bindings_start, &a->bindings.len, sizeof(MsArmBinding), _Alignof(MsArmBinding));
-  a->id = parse_new_id(p); a->pos = start.pos; a->path = path; a->bare = bare;
   bool outer = p->inline_statement, outer_return = p->inline_return;
   if (!value_arm_inner(p, a)) return false;
   p->inline_statement = outer; p->inline_return = outer_return; *out = a; return true;
@@ -486,6 +528,10 @@ MS_NODISCARD static bool expression_inner(Parser *p, int min, MsExpr **out) {
   for (size_t links = 0;;) {
     MsToken op = parse_peek(p);
     if (parse_compound_assignment(p)) break;
+    if (op.kind == MS_T_DotDotEq) {
+      if (min > RANGE_LEVEL) break;
+      return parse_fail(p, op, ms_span_of_text("inclusive ranges '..=' are supported in match patterns; for loops and range values use half-open 'start..end'"));
+    }
     if (op.kind == MS_T_DotDot) {
       if (min > RANGE_LEVEL) break;
       p->at++; MsExpr *right = NULL; if (!parse_expression(p, RANGE_LEVEL + 1, &right)) return false;

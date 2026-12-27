@@ -34,9 +34,9 @@ ms_library(ms_cranelift_shim compiler/emit_cl SOURCES cranelift_inproc.c ${CMAKE
 ms_library(ms_check compiler/check
   SOURCES
     check.c imports.c resolve.c methods.c implements.c types.c
-    bodies.c exprs.c exprs_ops.c calls.c diagnose.c
+    bodies.c exprs.c exprs_ops.c match.c calls.c diagnose.c
   LINK ms_base ms_syntax ms_project)
-ms_library(ms_hir compiler/hir SOURCES hir_build.c hir_verify.c hir_own.c hir_query.c hir_own_diag.c hir_own_check.c hir_own_inst.c LINK ms_base ms_syntax ms_project ms_check)
+ms_library(ms_hir compiler/hir SOURCES hir_build.c hir_match.c hir_verify.c hir_own.c hir_query.c hir_own_diag.c hir_own_check.c hir_own_inst.c LINK ms_base ms_syntax ms_project ms_check)
 ms_library(ms_opt compiler/opt SOURCES opt_loop.c opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfast.c LINK ms_mir ms_base m)
 ms_library(ms_lower compiler/lower
   SOURCES

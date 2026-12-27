@@ -56,6 +56,36 @@ bool hir_call_arg_is_var(const MsCall *call, MsNode node, bool call_returns_ref)
 uint8_t hir_call_arg_mode(const MsCheckProgram *prog, const MsFacts *facts, const MsCall *call, MsNode node);
 void hir_rvalue_clear_unused(HirRvalue *rv);
 
+typedef struct HirLoop { HirBlock break_bb, continue_bb; uint32_t scope_depth, temp_depth; } HirLoop;
+MS_LIST_DEFINE(HirLoopList, hir_loop_list, HirLoop)
+typedef struct HirScope { uint32_t first_local; } HirScope;
+MS_LIST_DEFINE(HirScopeList, hir_scope_list, HirScope)
+MS_LIST_DEFINE(HirLocalIdList, hir_local_id_list, HirLocal)
+
+typedef struct HirBuilder {
+  HirProgram *hir; const MsCheckProgram *prog; const MsFacts *facts; HirFunc *fn;
+  struct HirBuilder *parent; const MsStmt *bench_sink; HirLocal *local_map;
+  uint32_t module, local_map_cap; HirBlock cur; bool terminated; MsPos stmt_pos;
+  HirLocalIdList scope_locals, live_temps; HirScopeList scopes; HirLoopList loops;
+} HirBuilder;
+
+HirBlock hir_b_new_block(HirBuilder *b);
+void hir_b_switch(HirBuilder *b, HirBlock bb);
+void hir_b_stmt(HirBuilder *b, HirStmt st);
+void hir_b_term(HirBuilder *b, HirTerm term);
+HirLocal hir_b_temp(HirBuilder *b, MsTy ty, MsPos pos, MsNode ast);
+HirPlaceId hir_b_place_local(HirBuilder *b, HirLocal root, MsTy ty);
+HirLocal hir_b_ensure_local(HirBuilder *b, uint32_t check_local, MsName name, MsTy ty, MsPos pos, MsNode ast, uint16_t flags);
+void hir_b_scope_push(HirBuilder *b);
+void hir_b_scope_pop(HirBuilder *b, MsPos pos, MsNode ast);
+void hir_b_assign(HirBuilder *b, HirPlaceId dst, HirRvalue rv, MsPos pos, MsNode ast);
+HirPlaceId hir_b_assign_temp(HirBuilder *b, HirRvalue rv, MsTy ty, MsPos pos, MsNode ast);
+void hir_b_kill_temps_since(HirBuilder *b, uint32_t t0, MsPos pos, MsNode ast);
+HirPlaceId hir_b_place_of_expr(HirBuilder *b, const MsExpr *expr);
+HirPlaceId hir_b_expr(HirBuilder *b, const MsExpr *expr);
+void hir_b_stmts(HirBuilder *b, MsStmts stmts);
+HirPlaceId hir_build_match(HirBuilder *b, const MsExpr *expr, MsTy ty);
+
 void hir_build_init_params(HirFunc *fn, const MsCheckProgram *prog, uint32_t module, MsNode node, MsParams params,
                            uint8_t method_kind, MsTy fixture_ty, uint8_t test_kind, bool is_lambda, MsPos pos);
 uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_t module, MsNode node, MsName name,

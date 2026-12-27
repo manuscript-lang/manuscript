@@ -183,7 +183,7 @@ bool fmt_token_space(const MsToken *tokens, size_t at) {
   if (previous == MS_T_Amp && at == 1) return tokens[at].lo > tokens[at - 1].hi;
   if (previous == MS_T_Amp && at >= 2)
     return !minus_is_unary(tokens, at) && (tokens[at].lo > tokens[at - 1].hi || tokens[at - 1].lo == tokens[at - 2].hi);
-  if (current == MS_T_DotDot || previous == MS_T_DotDot || previous == MS_T_Amp) return false;
+  if (current == MS_T_DotDot || previous == MS_T_DotDot || current == MS_T_DotDotEq || previous == MS_T_DotDotEq || previous == MS_T_Amp) return false;
   switch (current) {
   case MS_T_RParen:
   case MS_T_RBracket:

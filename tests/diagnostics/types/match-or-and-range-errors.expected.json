@@ -1,0 +1,170 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.1",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "duplicate or unreachable pattern 1; each value may be matched once and before any '_' arm",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 18,
+          "column": 13,
+          "offset": 213
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "duplicate or unreachable case Red; each case may be matched once and before any '_' arm",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 25,
+          "column": 15,
+          "offset": 288
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "wildcard '_' cannot be combined with '|'; write a separate final '_ => ...' arm",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 32,
+          "column": 13,
+          "offset": 367
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "overlapping or unreachable match range; each integer value may be covered once and before any '_' arm",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 39,
+          "column": 9,
+          "offset": 444
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "duplicate or unreachable pattern 5; each value may be matched once and before any '_' arm",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 47,
+          "column": 9,
+          "offset": 532
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "overlapping or unreachable match range; each integer value may be covered once and before any '_' arm",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 55,
+          "column": 9,
+          "offset": 614
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "empty or reversed match range; make the start smaller than the end (or use '..=' for an inclusive range)",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 62,
+          "column": 9,
+          "offset": 689
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "empty or reversed match range; make the start smaller than the end (or use '..=' for an inclusive range)",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 63,
+          "column": 9,
+          "offset": 701
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "empty or reversed match range; make the start smaller than the end (or use '..=' for an inclusive range)",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 64,
+          "column": 9,
+          "offset": 714
+        }
+      },
+      {
+        "code": "MS3070",
+        "phase": "type",
+        "message": "a range pattern requires an integer match value, found String; match exact literals or use if/else",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 71,
+          "column": 9,
+          "offset": 811
+        }
+      },
+      {
+        "code": "MS3070",
+        "phase": "type",
+        "message": "a range pattern requires an integer match value, found Bool; match exact literals or use if/else",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 75,
+          "column": 9,
+          "offset": 856
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "a range pattern requires an integer match value, found Color; match one of the cases instead",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 79,
+          "column": 9,
+          "offset": 904
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "alternative patterns combined with '|' must bind the same names with the same types; match them in separate arms or discard differing fields with '_'",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 87,
+          "column": 18,
+          "offset": 1016
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "alternative patterns combined with '|' must bind the same names with the same types; match them in separate arms or discard differing fields with '_'",
+        "position": {
+          "file": "match-or-and-range-errors.ms",
+          "line": 94,
+          "column": 18,
+          "offset": 1110
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/match-or-and-range-errors.ms:18:13: type: duplicate or unreachable pattern 1; each value may be matched once and before any '_' arm\n    |\n 18 |         1 | 1 => 1\n    |             ^\n<DIR>/match-or-and-range-errors.ms:25:15: type: duplicate or unreachable case Red; each case may be matched once and before any '_' arm\n    |\n 25 |         Red | Red => 1\n    |               ^\n<DIR>/match-or-and-range-errors.ms:32:13: type: wildcard '_' cannot be combined with '|'; write a separate final '_ => ...' arm\n    |\n 32 |         1 | _ => 1\n    |             ^\n<DIR>/match-or-and-range-errors.ms:39:9: type: overlapping or unreachable match range; each integer value may be covered once and before any '_' arm\n    |\n 39 |         5..15 => 2\n    |         ^\n<DIR>/match-or-and-range-errors.ms:47:9: type: duplicate or unreachable pattern 5; each value may be matched once and before any '_' arm\n    |\n 47 |         5 => 2\n    |         ^\n<DIR>/match-or-and-range-errors.ms:55:9: type: overlapping or unreachable match range; each integer value may be covered once and before any '_' arm\n    |\n 55 |         0..=9 => 2\n    |         ^\n<DIR>/match-or-and-range-errors.ms:62:9: type: empty or reversed match range; make the start smaller than the end (or use '..=' for an inclusive range)\n    |\n 62 |         5..5 => 1\n    |         ^\n<DIR>/match-or-and-range-errors.ms:63:9: type: empty or reversed match range; make the start smaller than the end (or use '..=' for an inclusive range)\n    |\n 63 |         10..2 => 2\n    |         ^\n<DIR>/match-or-and-range-errors.ms:64:9: type: empty or reversed match range; make the start smaller than the end (or use '..=' for an inclusive range)\n    |\n 64 |         10..=2 => 3\n    |         ^\n<DIR>/match-or-and-range-errors.ms:71:9: type: a range pattern requires an integer match value, found String; match exact literals or use if/else\n    |\n 71 |         \"a\"..=\"z\" => 1\n    |         ^\n<DIR>/match-or-and-range-errors.ms:75:9: type: a range pattern requires an integer match value, found Bool; match exact literals or use if/else\n    |\n 75 |         false..=true => 1\n    |         ^\n<DIR>/match-or-and-range-errors.ms:79:9: type: a range pattern requires an integer match value, found Color; match one of the cases instead\n    |\n 79 |         Red..=Blue => 1\n    |         ^\n<DIR>/match-or-and-range-errors.ms:87:18: type: alternative patterns combined with '|' must bind the same names with the same types; match them in separate arms or discard differing fields with '_'\n    |\n 87 |         Num(a) | Pair(b, _) => 1\n    |                  ^\n<DIR>/match-or-and-range-errors.ms:94:18: type: alternative patterns combined with '|' must bind the same names with the same types; match them in separate arms or discard differing fields with '_'\n    |\n 94 |         Num(x) | Txt(x) => 1\n    |                  ^\n14 errors; fix them and re-run\n"
+    }
+  }
+}

@@ -40,7 +40,7 @@ fn main() Void {
 Paid: receipt-42
 ```
 
-Each arm handles one case and gives its payload a local name. A newly added case needs an arm unless the match has a wildcard. Guards, ranges, nested case patterns and combined patterns are rejected; use another statement after binding the payload. Literal arms are described in [matching literals](#matching-literals).
+Each arm handles one case (or several cases combined with `|`) and gives its payload a local name. A newly added case needs an arm unless the match has a wildcard. Guards and nested case patterns are rejected; use another statement after binding the payload. Literal and range arms are described in [matching literals and ranges](#matching-literals).
 
 ## Keep match flow flat
 
@@ -51,22 +51,50 @@ Nested `match` is an anti-pattern. Use early returns, propagate errors with `?`,
 
 Matching a `Result` with only `ok` and `error` arms is flagged the same way as advisory **MSL109**. Use `?`, `if value := result { ... }` with `} else {`, or a Result method such as `get_or(default)`, `is_error`, or `err`.
 
-## Matching literals
+## Matching literals and ranges {#matching-literals}
 
-A `match` on an `Int`, `String`, or `Bool` takes literal arms: number literals (with an optional `-`), plain text literals, `true`, and `false`. Arms are tested in order; each value may appear once. A final `_` is required unless `true` and `false` are both covered. Arms bind nothing.
+A `match` on any integer type (`Int`, `UInt8`, `Int32`, `UInt64`, and the other fixed-width integers), `String`, or `Bool` takes literal arms: number or byte literals (with an optional `-`), plain text literals, `true`, and `false`. Integer scrutinees also accept literal ranges: half-open `start..end` and inclusive `start..=end`. Combine multiple literals or ranges in one arm with `|`. Arms are tested in order; duplicate values, overlapping ranges, and empty or reversed ranges are compile errors. A final `_` is required unless `true` and `false` are both covered.
 
-<!-- manuscript-example: {"mode":"check"} -->
+<!-- manuscript-example: {"mode":"run","stdout":"digit\nident\nspace\n"} -->
 ```manuscript
-fn name(count Int) String {
-    return match count {
-        0 => "none"
-        1 => "one"
-        _ => "many"
+fn classify_byte(b UInt8) String {
+    return match b {
+        b'0'..=b'9' => "digit"
+        b'a'..=b'z' | b'A'..=b'Z' | b'_' => "ident"
+        b' ' | b'\t' | b'\r' | b'\n' => "space"
+        _ => "other"
     }
+}
+
+fn main() Void {
+    print(classify_byte(b'7'))
+    print(classify_byte(b'Q'))
+    print(classify_byte(b'\t'))
 }
 ```
 
-Computed values, interpolated text, ranges, and `Float` scrutinees are not literal patterns; use `if` and `else if`.
+Computed values, interpolated text, non-integer ranges, and `Float` scrutinees are not literal patterns; use `if` and `else if`. Inclusive `..=` is only valid inside `match` patterns; loops and range values use half-open `start..end`.
+
+## Combining cases with `|`
+
+Combine patterns in a single arm with `|`. Every alternative in the arm must bind the exact same set of local names with identical types (field positions may differ, and differing fields can be discarded with `_`). `_` cannot be combined with `|`; put it in its own final `_ =>` arm.
+
+<!-- manuscript-example: {"mode":"check"} -->
+```manuscript
+enum Expr {
+    Add(left Int, right Int)
+    Sub(left Int, right Int)
+    Neg(value Int)
+    Zero
+}
+
+fn first_operand(expr &Expr) Int {
+    return match expr {
+        Add(x, _) | Sub(x, _) | Neg(x) => x
+        Zero => 0
+    }
+}
+```
 
 ## Arm values
 

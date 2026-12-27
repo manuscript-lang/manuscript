@@ -159,10 +159,13 @@ static void scan_expr(void *ctx, const MsExpr *expr) {
     break;
   case MS_E_MATCH:
     for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
-      const MsExpr *p = expr->u.match.arms.ptr[i]->path;
-      if (p == NULL) continue;
-      if (p->kind == MS_E_MEMBER) p = p->u.member.left;
-      if (p->kind == MS_E_APPLY) scan_type_list(scan, p->u.apply.types);
+      const MsArm *arm = expr->u.match.arms.ptr[i];
+      for (uint32_t pi = 0; pi < ms_arm_pat_count(arm); pi++) {
+        const MsExpr *p = ms_arm_pat_at(arm, pi).path;
+        if (p == NULL) continue;
+        if (p->kind == MS_E_MEMBER) p = p->u.member.left;
+        if (p->kind == MS_E_APPLY) scan_type_list(scan, p->u.apply.types);
+      }
     }
     break;
   default:

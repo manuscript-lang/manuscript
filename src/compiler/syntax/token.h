@@ -73,6 +73,7 @@ enum {
   X(Amp, "&", MS_TF_ARITH | MS_TF_TYPE | MS_TF_MAP_PREV, 8)                                                               \
   X(Pipe, "|", MS_TF_ARITH | MS_TF_MAP_PREV, 6)                                                              \
   X(Ellipsis, "...", 0, 0)                                                                                   \
+  X(DotDotEq, "..=", 0, 0)                                                                                   \
   X(DotDot, "..", 0, 0)                                                                                      \
   X(Question, "?", MS_TF_TYPE | MS_TF_END_OPERAND, 0)                                                        \
   X(Bang, "!", MS_TF_TYPE, 0)                                                                                \
