@@ -2,58 +2,63 @@ Standard modules (prelude needs no import).
 `ms search <module>` lists one, `ms search <module>.<Name>` shows a declaration, `ms search <words>` searches.
 
 prelude      Bool, Callable +31
-bytes        Bytes, BytesBuilder +2
+bytes        Bytes +3
 c            CChar, CErrno, CFn +27
-dl           Library, open_library +1
+dl           Library +2
 dl_types     DlHandle, DlSymbol
 win32        FileTime +2
 command      Arg, Command, Flag +5
 screen       Screen, screen
-style        Color, Style, paint +6
+style        Color, Style +7
 table        Align, Table
-terminal     EraseRegion, RawHandle +9
+terminal     EraseRegion +10
 bitset       BitSet
 collections  List, ListEntry +7
 deque        Deque
+graph        TopoResult +4
+intern       Interner
 itertools    Run, accumulate +6
 map          Map, MapEntry
+pool         Id, Pool
 queue        HeapEntry +2
+scope_map    ScopeMap
 set          Set
 sorted       SortedEntry +4
+union_find   UnionFind +1
 promise      Cancel, Placement +13
 resilience   CIRCUIT_OPEN +7
 core         Callable, Clonable +19
 blake2       blake2b, blake2s
 chacha20poly1305 chacha20 +3
-crypto       Curve, HashAlgorithm +26
-checksum     Adler32, Crc32, Crc64 +10
+crypto       Curve +27
+checksum     Adler32, Crc32 +11
 config       parse_dotenv +1
-csv          CsvOptions, csv_rows +4
+csv          CsvOptions +5
 diff         CloseMatchesOptions +5
 dotenv       load_dotenv
 encoding     Base32Options +14
 encoding_stream base64_decoded +3
-histogram    Histogram, histogram
+histogram    Histogram +1
 html         HtmlAttribute +5
 json         JsonEncode +7
-jwt          JwtAlgorithm, JwtCheck +3
-pem          PemBlock, encode_all +2
+jwt          JwtAlgorithm +4
+pem          PemBlock +3
 quote        quote_text
 semver       Version, parse
-toml         TomlOptions, TomlValue +2
-utf8         Utf8Decode, Utf8Scalar +3
+toml         TomlOptions +3
+utf8         Utf8Decode +4
 uuid         namespace_dns +7
-xml          XmlAttribute, XmlNode +4
-yaml         YamlOptions, YamlValue +3
-bmp          decode_bmp, encode_bmp
+xml          XmlAttribute +5
+yaml         YamlOptions +4
+bmp          decode_bmp +1
 codec        bad, byte, byte_up +4
 image        Chroma, ColorMode +9
 jpeg         decode_jpeg
 jpeg_encode  JpegSettings +1
 jpeg_tables  jpeg_dct_matrix +1
-png          decode_png, encode_png
-ppm          decode_ppm, encode_ppm
-intrinsics   SimdBits, SimdFloat +3
+png          decode_png +1
+ppm          decode_ppm +1
+intrinsics   SimdBits +4
 archive      ArchiveEntry +11
 forward      forward
 io           DescriptorSink +16
@@ -62,39 +67,42 @@ streams      buffered_reader +7
 log          LogLevel, Logger +7
 big          BigFloat, BigRat +12
 bits         WideProduct +18
-complex      Complex, PolarParts +2
-decimal      Decimal, RoundingMode +1
+complex      Complex +3
+decimal      Decimal +2
 math         BigInt +72
-statistics   BinCounts, Regression +12
+statistics   BinCounts +13
 fetch        FetchBody +6
 http         ClientResponse +21
 ip           Cidr, DnsKind +5
 mail         Address, Message +4
-mime         HeaderField, Headers +11
+mime         HeaderField +12
 net          Connection +20
 router       Route, RouteParams +5
-sse          SseEvent, SseLimits +1
+sse          SseEvent +2
 tls          CertificateInfo +5
 url          QueryEntry, Url +5
 websocket    WebSocket +3
-env          env, env_vars, set_env +1
-fs           CloneMode, CopyOptions +47
+env          env, env_vars +2
+fs           CloneMode +48
 path         Glob, Path, path +2
 process      CommandOutput +29
-system       CpuInfo, Endianness +28
-tree         EmbeddedTree, FileTree +7
-random       SeededRandom, choice +9
+system       CpuInfo +29
+tree         EmbeddedTree +8
+random       SeededRandom +10
 regex        Regex, RegexSpan +1
 shared       Shared, shared
 string       NormalizationForm +2
-bench        keep, run_bench_block +1
+bench        keep +2
 boundary     finite_float_boundaries +2
 golden       expect_golden
 iotest       check_reader +3
 property     Drawn, Gen +17
-test         TestHooks, caller_site +15
-verify       given, prove, require
+test         TestHooks +16
+verify       given, prove +1
 text         quote, unquote
+scanner      ByteScanner +1
+source_map   LineCol, SourceMap +1
 template     RenderOptions +4
+writer       TextWriter
 time         CalendarDate, Date +23
 unicode      is_alphabetic +14
