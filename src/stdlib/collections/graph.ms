@@ -1,7 +1,4 @@
-import (
-	BitSet from "@std/collections/bitset.ms",
-	Deque from "@std/collections/deque.ms",
-)
+import Deque from "@std/collections/deque.ms"
 
 /*
 Outcome of a topological sort over dense node indices `0..count`: either a valid
@@ -20,53 +17,6 @@ export enum TopoResult {
 		// Node indices forming one directed cycle in traversal order.
 		nodes List[UInt32]
 	)
-}
-
-/*
-A deduplicated FIFO worklist over dense node indices `0..count`, backed by a `BitSet`
-and a `Deque[UInt32]`.
-Pushing a node that is already queued is an O(1) no-op; once popped, the node may be
-queued again when its inputs change. Example:
-`var wl = Worklist(); wl.push(0)`.
-*/
-export type Worklist {
-	// Queued nodes in FIFO order. Internal state.
-	queue Deque[UInt32] = Deque[UInt32]()
-	// Membership bitmap for O(1) deduplication. Internal state.
-	queued BitSet = BitSet()
-}
-
-// Adds `node` to the back of the worklist if it is not already queued. Returns `true`
-// when enqueued, `false` when already present.
-fn var Worklist.push(node UInt32) Bool {
-	idx := node.to_uint64()
-	if self.queued.contains(idx) { return false }
-
-	if _ := self.queued.add(idx) {
-		self.queue.push_back(node)
-		return true
-	}
-
-	return false
-}
-
-// Removes and returns the next queued node, or `null` when the worklist is empty.
-fn var Worklist.pop() UInt32? {
-	node := self.queue.pop_front()
-	if node == null { return null }
-
-	self.queued.remove(node.to_uint64())
-	return node
-}
-
-// Reports whether no nodes remain in the worklist.
-fn Worklist.is_empty() Bool {
-	return self.queue.is_empty()
-}
-
-// Returns the number of currently queued nodes.
-fn Worklist.length() UInt {
-	return self.queue.length()
 }
 
 // Computes a topological ordering of `count` nodes where `edges(u)` returns the list
@@ -99,22 +49,6 @@ export fn strongly_connected(
 		}
 	}
 	return state.components
-}
-
-// Runs a deduplicated FIFO fixed-point loop starting from `seeds`. `step(node, wl)`
-// processes `node` and calls `wl.push(dep)` for any dependents that need recomputation.
-export fn run_worklist(seeds &List[UInt32], step fn(UInt32, var &Worklist) Void) Void {
-	var wl = Worklist()
-	for s in seeds {
-		void wl.push(s)
-	}
-
-	while true {
-		node := wl.pop()
-		if node == null { break }
-
-		step(node, wl)
-	}
 }
 
 UNVISITED UInt32 := 4294967295
