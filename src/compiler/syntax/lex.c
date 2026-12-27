@@ -463,9 +463,9 @@ static bool brace_destructures(const Scanner *s) {
 
 static bool scan_symbol(Scanner *s, MsPos pos, uint8_t b) {
   static const struct { const char *text; uint8_t len, kind; } multi[] = {
-      {"...", 3, MS_T_Ellipsis}, {">>>", 3, MS_T_Ushr}, {"..", 2, MS_T_DotDot}, {"->", 2, MS_T_Arrow},
-      {":=", 2, MS_T_ColonAssign}, {"==", 2, MS_T_EqEq}, {"=>", 2, MS_T_FatArrow}, {"!=", 2, MS_T_NotEq},
-      {"<=", 2, MS_T_Le}, {"<<", 2, MS_T_Shl}, {">=", 2, MS_T_Ge}, {">>", 2, MS_T_Shr},
+      {"...", 3, MS_T_Ellipsis}, {"..=", 3, MS_T_DotDotEq}, {">>>", 3, MS_T_Ushr}, {"..", 2, MS_T_DotDot},
+      {"->", 2, MS_T_Arrow}, {":=", 2, MS_T_ColonAssign}, {"==", 2, MS_T_EqEq}, {"=>", 2, MS_T_FatArrow},
+      {"!=", 2, MS_T_NotEq}, {"<=", 2, MS_T_Le}, {"<<", 2, MS_T_Shl}, {">=", 2, MS_T_Ge}, {">>", 2, MS_T_Shr},
   };
   size_t len = 1; MsTok kind = MS_T_Eof;
   const int second = peek(s, s->offset + 1);

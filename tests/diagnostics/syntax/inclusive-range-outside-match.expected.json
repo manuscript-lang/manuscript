@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.1",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS1000",
+        "phase": "parse",
+        "message": "inclusive ranges '..=' are supported in match patterns; for loops and range values use half-open 'start..end'",
+        "position": {
+          "file": "inclusive-range-outside-match.ms",
+          "line": 5,
+          "column": 15,
+          "offset": 103
+        },
+        "end": {
+          "file": "inclusive-range-outside-match.ms",
+          "line": 5,
+          "column": 18,
+          "offset": 106
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/inclusive-range-outside-match.ms:5:15: parse: inclusive ranges '..=' are supported in match patterns; for loops and range values use half-open 'start..end'\n   |\n 5 |     for i in 0..=10 {\n   |               ^^^\n1 error; fix them and re-run\n"
+    }
+  }
+}

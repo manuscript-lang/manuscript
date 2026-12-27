@@ -2,19 +2,6 @@
 #include "compiler/hir/hir_internal.h"
 #include "base/alloc.h"
 
-typedef struct HirLoop { HirBlock break_bb, continue_bb; uint32_t scope_depth, temp_depth; } HirLoop;
-MS_LIST_DEFINE(HirLoopList, hir_loop_list, HirLoop)
-typedef struct HirScope { uint32_t first_local; } HirScope;
-MS_LIST_DEFINE(HirScopeList, hir_scope_list, HirScope)
-MS_LIST_DEFINE(HirLocalIdList, hir_local_id_list, HirLocal)
-
-typedef struct HirBuilder {
-  HirProgram *hir; const MsCheckProgram *prog; const MsFacts *facts; HirFunc *fn;
-  struct HirBuilder *parent; const MsStmt *bench_sink; HirLocal *local_map;
-  uint32_t module, local_map_cap; HirBlock cur; bool terminated; MsPos stmt_pos;
-  HirLocalIdList scope_locals, live_temps; HirScopeList scopes; HirLoopList loops;
-} HirBuilder;
-
 static HirBlock hb_new_block(HirBuilder *b) {
   const HirBlock id = (HirBlock)b->fn->blocks.len;
   return hir_block_list_push(&b->fn->blocks, (HirBlockData){0}), id;
@@ -330,74 +317,25 @@ static HirPlaceId hb_try_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   return hb_try_branch(b, hb_expr(b, expr->u.bin.left), ms_facts_type(b->facts, expr->u.bin.left->id), ty, expr->u.bin.left->id, expr->pos, expr->id);
 }
 
-static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
-  HirPlaceId scrut = hb_place_of_expr(b, expr->u.match.scrutinee);
-  const MsConversion *narrow = ms_facts_conversion_of(b->facts, expr->u.match.scrutinee->id, MS_CONV_NARROW);
-  if (narrow != NULL && scrut != HIR_NO_PLACE)
-    scrut = hb_assign_temp(b, (HirRvalue){.kind = HRV_USE, .ty = narrow->to, .a = hb_op(scrut, expr->u.match.scrutinee->id)},
-                           narrow->to, expr->u.match.scrutinee->pos, expr->u.match.scrutinee->id);
-  const HirPlaceId res = hb_place_local(b, hb_temp(b, ty, expr->pos, expr->id), ty);
-  const uint32_t narms = expr->u.match.arms.len, arm_t0 = (uint32_t)b->live_temps.len;
-  const HirBlock join_bb = hb_new_block(b);
-  HirSwitchArm *arms = narms > 0 ? MS_ARENA_NEW_ARRAY(&b->hir->arena, HirSwitchArm, narms) : NULL;
-  for (uint32_t i = 0; i < narms; i++) arms[i] = (HirSwitchArm){.arm_index = i, .target = hb_new_block(b)};
-  const HirBlock def_bb = narms > 0 ? arms[narms - 1].target : join_bb;
-  hb_term(b, (HirTerm){.kind = HT_SWITCH, .ast = expr->id, .pos = expr->pos, .expr = expr,
-                       .target = def_bb, .value = hb_op(scrut, narrow != NULL ? 0 : expr->u.match.scrutinee->id),
-                       .arms = arms, .narms = narms});
-  for (uint32_t i = 0; i < narms; i++) {
-    const MsArm *arm = expr->u.match.arms.ptr[i];
-    hb_switch(b, arms[i].target);
-    hb_scope_push(b);
-    const MsRef *arm_ref = ms_facts_ref(b->facts, arm->id);
-    const bool opt_some = hir_arm_is_opt_some(b->prog, arm);
-    const HirPlaceId base =
-        scrut != HIR_NO_PLACE && arm_ref != NULL && arm_ref->kind == MS_REF_CASE
-            ? hb_place_extend(b, scrut, (HirProj){.kind = HP_CASE, .idx = arm_ref->index}, MS_TY_NONE)
-            : (scrut != HIR_NO_PLACE && opt_some
-                   ? hb_place_extend(b, scrut, (HirProj){.kind = HP_CASE, .idx = 1}, MS_TY_NONE)
-                   : scrut);
-    const bool bare_case = arm->bare && arm_ref != NULL && arm_ref->kind == MS_REF_CASE &&
-                           !ms_ty_is(&b->prog->types, arm_ref->owner, MS_BUILTIN_Nullable);
-    const bool iface_arm = arm_ref != NULL && arm_ref->kind == MS_REF_TYPE;
-    for (uint32_t k = 0; k < (bare_case ? 0u : arm->bindings.len); k++) {
-      const MsArmBinding ab = arm->bindings.ptr[k];
-      if (ab.name == 0 || ms_span_is_text(ms_names_span(b->prog->names, ab.name), "_")) continue;
-      const MsTy bty = ms_facts_type(b->facts, ab.id);
-      const uint32_t cloc = arm_ref != NULL ? arm_ref->local + k : UINT32_MAX;
-      if (cloc != UINT32_MAX) {
-        const HirLocal loc = hb_ensure_local(b, cloc, ab.name, bty, ab.pos, ab.id, iface_arm ? HIR_LF_ALIAS : 0);
-        if (iface_arm && scrut != HIR_NO_PLACE) {
-          HirOperand sop = hb_op(scrut, arm->id);
-          sop.mode = HIR_BORROW;
-          hb_assign(b, hb_place_local(b, loc, bty),
-                    (HirRvalue){.kind = HRV_USE, .ty = bty, .a = sop, .flag = true}, ab.pos, ab.id);
-          continue;
-        }
-        const HirPlaceId field = base != HIR_NO_PLACE
-                                     ? hb_place_extend(b, base, (HirProj){.kind = HP_FIELD, .idx = k}, bty)
-                                     : HIR_NO_PLACE;
-        if (field != HIR_NO_PLACE) {
-          hb_assign(b, hb_place_local(b, loc, bty),
-                    (HirRvalue){.kind = HRV_USE, .ty = bty, .a = hb_op(field, ab.id)}, ab.pos, ab.id);
-        }
-      }
-    }
-    hb_stmts(b, arm->body);
-    if (!b->terminated && arm->value != NULL) {
-      const HirPlaceId v = hb_expr(b, arm->value);
-      if (!b->terminated && v != HIR_NO_PLACE) {
-        hb_assign(b, res, (HirRvalue){.kind = HRV_USE, .ty = ty, .a = hb_op(v, arm->value->id)}, arm->pos, arm->id);
-      }
-      hb_kill_temps_since(b, arm_t0, arm->pos, arm->id);
-    }
-    hb_scope_pop(b, arm->pos, arm->id);
-    b->live_temps.len = arm_t0;
-    if (!b->terminated) hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = arm->id, .pos = arm->pos, .target = join_bb});
-  }
-  hb_switch(b, join_bb);
-  return res;
+HirBlock hir_b_new_block(HirBuilder *b) { return hb_new_block(b); }
+void hir_b_switch(HirBuilder *b, HirBlock bb) { hb_switch(b, bb); }
+void hir_b_stmt(HirBuilder *b, HirStmt st) { hb_stmt(b, st); }
+void hir_b_term(HirBuilder *b, HirTerm term) { hb_term(b, term); }
+HirLocal hir_b_temp(HirBuilder *b, MsTy ty, MsPos pos, MsNode ast) { return hb_temp(b, ty, pos, ast); }
+HirPlaceId hir_b_place_local(HirBuilder *b, HirLocal root, MsTy ty) { return hb_place_local(b, root, ty); }
+HirLocal hir_b_ensure_local(HirBuilder *b, uint32_t cl, MsName name, MsTy ty, MsPos pos, MsNode ast, uint16_t flags) {
+  return hb_ensure_local(b, cl, name, ty, pos, ast, flags);
 }
+void hir_b_scope_push(HirBuilder *b) { hb_scope_push(b); }
+void hir_b_scope_pop(HirBuilder *b, MsPos pos, MsNode ast) { hb_scope_pop(b, pos, ast); }
+void hir_b_assign(HirBuilder *b, HirPlaceId dst, HirRvalue rv, MsPos pos, MsNode ast) { hb_assign(b, dst, rv, pos, ast); }
+HirPlaceId hir_b_assign_temp(HirBuilder *b, HirRvalue rv, MsTy ty, MsPos pos, MsNode ast) { return hb_assign_temp(b, rv, ty, pos, ast); }
+void hir_b_kill_temps_since(HirBuilder *b, uint32_t t0, MsPos pos, MsNode ast) { hb_kill_temps_since(b, t0, pos, ast); }
+HirPlaceId hir_b_place_of_expr(HirBuilder *b, const MsExpr *expr) { return hb_place_of_expr(b, expr); }
+HirPlaceId hir_b_expr(HirBuilder *b, const MsExpr *expr) { return hb_expr(b, expr); }
+void hir_b_stmts(HirBuilder *b, MsStmts stmts) { hb_stmts(b, stmts); }
+
+static HirPlaceId hb_match_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) { return hir_build_match(b, expr, ty); }
 
 static HirPlaceId hb_call_expr(HirBuilder *b, const MsExpr *expr, MsTy ty) {
   const MsExpr *callee_expr = expr->u.call.callee;

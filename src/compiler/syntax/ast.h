@@ -52,10 +52,22 @@ typedef struct MsTextPart { MsSpan lit; MsExpr *expr; } MsTextPart;
 typedef struct MsArg { MsPos pos; bool has_name; MsName name; MsExpr *value; } MsArg;
 typedef struct MsMapEntry { MsExpr *key, *value; } MsMapEntry;
 typedef struct MsArmBinding { MsName name; MsPos pos; uint32_t id; } MsArmBinding;
+typedef MS_SLICE(MsArmBinding) MsArmBindings;
+typedef struct MsArmPat {
+  uint32_t id; MsPos pos; MsExpr *path, *range_end; MsArmBindings bindings;
+  bool bare, range_inclusive;
+} MsArmPat;
 typedef struct MsArm {
-  uint32_t id; MsPos pos; MsExpr *path; MS_SLICE(MsArmBinding) bindings;
-  MsStmts body; MsExpr *value; bool from_if, bare;
+  uint32_t id; MsPos pos; MsExpr *path, *range_end; MsArmBindings bindings;
+  MS_SLICE(MsArmPat) alts;
+  MsStmts body; MsExpr *value; bool from_if, bare, range_inclusive;
 } MsArm;
+
+static inline uint32_t ms_arm_pat_count(const MsArm *a) { return a->alts.len > 0 ? a->alts.len : 1u; }
+static inline MsArmPat ms_arm_pat_at(const MsArm *a, uint32_t i) {
+  if (a->alts.len > 0) return a->alts.ptr[i];
+  return (MsArmPat){a->id, a->pos, a->path, a->range_end, a->bindings, a->bare, a->range_inclusive};
+}
 
 struct MsExpr {
   uint32_t id; MsPos pos, end; uint8_t kind, op;

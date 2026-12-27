@@ -605,19 +605,24 @@ static void walk_expr(void *context, const MsExpr *expr) {
   }
   for (uint32_t index = 0; expr->kind == MS_E_MATCH && index < expr->u.match.arms.len; index++) {
     const MsArm *arm = expr->u.match.arms.ptr[index];
-    const MsRef *first = ms_facts_ref(facts, arm->id);
-    for (uint32_t at = 0; first != NULL && at < arm->bindings.len; at++) {
-      const MsArmBinding *bound = &arm->bindings.ptr[at];
-      const MsRef local = {.kind = MS_REF_LOCAL, .decl = {b->module, bound->id}, .local = first->local + at};
-      if (!ms_span_is_text(ms_names_span(b->program->names, bound->name), "_")) {
-        add(b, binding_id(b, &local), bound->name, b->module, bound->pos.offset, true, false, record_type(b, bound->name, arm->pos.offset), 0);
-      }
-    }
-    /* An arm over an optional names a case of the value it holds: `match node { Leaf(x) => ... }`. */
     const MsTy scrutinee = ms_facts_type(facts, expr->u.match.scrutinee->id);
     const bool optional = ms_ty_is(types, scrutinee, MS_BUILTIN_Nullable) && ms_ty_arg_count(types, scrutinee) == 1;
-    if (optional || !arm->from_if) {
-      match_path(b, optional ? ms_ty_args(types, scrutinee)[0] : scrutinee, arm->path, !optional);
+    const uint32_t npats = ms_arm_pat_count(arm);
+    for (uint32_t pi = 0; pi < npats; pi++) {
+      const MsArmPat pat = ms_arm_pat_at(arm, pi);
+      const MsRef *pat_ref = ms_facts_ref(facts, pat.id);
+      for (uint32_t at = 0; pat_ref != NULL && at < pat.bindings.len; at++) {
+        const MsArmBinding *bound = &pat.bindings.ptr[at];
+        const MsRef *bref = ms_facts_ref(facts, bound->id);
+        const uint32_t loc_id = bref != NULL && bref->kind == MS_REF_LOCAL ? bref->local : pat_ref->local + at;
+        const MsRef local = {.kind = MS_REF_LOCAL, .decl = {b->module, bound->id}, .local = loc_id};
+        if (!ms_span_is_text(ms_names_span(b->program->names, bound->name), "_")) {
+          add(b, binding_id(b, &local), bound->name, b->module, bound->pos.offset, pi == 0, false, record_type(b, bound->name, pat.pos.offset), 0);
+        }
+      }
+      if ((optional || !arm->from_if) && pat.range_end == NULL) {
+        match_path(b, optional ? ms_ty_args(types, scrutinee)[0] : scrutinee, pat.path, !optional);
+      }
     }
   }
 }

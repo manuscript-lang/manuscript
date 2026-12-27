@@ -147,6 +147,7 @@ typedef enum HirTermKind {
 
 typedef struct HirSwitchArm {
   uint32_t arm_index;
+  uint32_t alt_index; /* UINT32_MAX when one target covers every alternative of arm_index */
   HirBlock target;
 } HirSwitchArm;
 

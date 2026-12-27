@@ -175,14 +175,14 @@ static bool scope_has_type_or_case(const MsCheckProgram *program, const MsScope 
   return false;
 }
 
-static bool payload_type_has_case(const MatchScan *scan, MsTy scrutinee, const MsArm *arm, uint32_t binding_index,
+static bool payload_type_has_case(const MatchScan *scan, MsTy scrutinee, const MsArmPat *pat, uint32_t binding_index,
                                   MsName name) {
   const MsCheckProgram *program = scan->program;
   const MsDef *def = ms_check_def_of(program, scrutinee);
   if (def == NULL || def->kind != MS_TY_ALTERNATIVE) return false;
   size_t ci = 0;
   if (ms_def_find_case(def, name, &ci)) return true;
-  const MsSpan arm_name = path_text(scan, arm->path);
+  const MsSpan arm_name = path_text(scan, pat->path);
   for (size_t i = 0; i < def->cases.len; i++) {
     const MsTyCase *kase = &def->cases.ptr[i];
     if (!ms_span_equal(ms_names_span(program->names, kase->name), arm_name)) continue;
@@ -215,18 +215,22 @@ static void shadowed_payloads(MatchScan *scan, const MsExpr *expr) {
   const MsTy scrutinee = ms_facts_type(&scan->module->facts, expr->u.match.scrutinee->id);
   for (uint32_t i = 0; i < expr->u.match.arms.len; i++) {
     const MsArm *arm = expr->u.match.arms.ptr[i];
-    for (uint32_t j = 0; j < arm->bindings.len; j++) {
-      const MsArmBinding b = arm->bindings.ptr[j];
-      const MsSpan text = ms_names_span(scan->program->names, b.name);
-      if (text.len == 0 || text.ptr[0] < 'A' || text.ptr[0] > 'Z') continue;
-      if (scope_has_type_or_case(scan->program, &scan->module->scope, b.name) ||
-          scope_has_type_or_case(scan->program, &scan->module->imports, b.name) ||
-          (scrutinee != MS_TY_NONE && payload_type_has_case(scan, scrutinee, arm, j, b.name))) {
-        ms_lint_add(scan->findings, "MSL106", scan->file, b.pos,
-                    ms_message_format(scan->arena,
-                                      "Match arm binding '%S' creates a fresh binding instead of matching a type or "
-                                      "case; rename it to a lowercase name, or match the case in a helper",
-                                      text));
+    const uint32_t npats = ms_arm_pat_count(arm);
+    for (uint32_t pi = 0; pi < npats; pi++) {
+      const MsArmPat pat = ms_arm_pat_at(arm, pi);
+      for (uint32_t j = 0; j < pat.bindings.len; j++) {
+        const MsArmBinding b = pat.bindings.ptr[j];
+        const MsSpan text = ms_names_span(scan->program->names, b.name);
+        if (text.len == 0 || text.ptr[0] < 'A' || text.ptr[0] > 'Z') continue;
+        if (scope_has_type_or_case(scan->program, &scan->module->scope, b.name) ||
+            scope_has_type_or_case(scan->program, &scan->module->imports, b.name) ||
+            (scrutinee != MS_TY_NONE && payload_type_has_case(scan, scrutinee, &pat, j, b.name))) {
+          ms_lint_add(scan->findings, "MSL106", scan->file, b.pos,
+                      ms_message_format(scan->arena,
+                                        "Match arm binding '%S' creates a fresh binding instead of matching a type or "
+                                        "case; rename it to a lowercase name, or match the case in a helper",
+                                        text));
+        }
       }
     }
   }
@@ -251,6 +255,7 @@ static void two_arm(MatchScan *scan, const MsExpr *expr) {
   bool has_first = false, has_second = false;
   for (uint32_t i = 0; i < 2; i++) {
     const MsArm *arm = expr->u.match.arms.ptr[i];
+    if (ms_arm_pat_count(arm) != 1 || arm->range_end != NULL) return;
     const MsSpan text = arm->bare && optional ? ms_span_of_text("some") : path_text(scan, arm->path);
     has_first = has_first || ms_span_is_text(text, first);
     has_second = has_second || ms_span_is_text(text, second);

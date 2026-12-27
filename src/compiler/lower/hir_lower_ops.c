@@ -97,9 +97,9 @@ static MirValue hl_call_std_op(HirLowerCtx *hl, const MsSymbol *osym, const MirV
   return mir_b_call(hl->b, lower_instance(hl->cx, &tgt, NULL, 0, NULL), args, nargs);
 }
 
-static bool hl_opt_arm_case(const MsCheckProgram *prog, const MsArm *arm, uint32_t *out) {
-  if (arm->bare) { *out = 1u; return true; }
-  const MsExpr *p = arm->path;
+static bool hl_opt_pat_case(const MsCheckProgram *prog, const MsArmPat *pat, uint32_t *out) {
+  if (pat->bare) { *out = 1u; return true; }
+  const MsExpr *p = pat->path;
   if (p == NULL || (p->kind != MS_E_NAME && p->kind != MS_E_MEMBER)) return false;
   const MsSpan nm = ms_names_span(prog->names, p->kind == MS_E_MEMBER ? p->u.member.name : p->u.sym);
   if (ms_span_is_text(nm, "some")) { *out = 1u; return true; }
@@ -108,7 +108,7 @@ static bool hl_opt_arm_case(const MsCheckProgram *prog, const MsArm *arm, uint32
 }
 
 static bool hl_is_wildcard_arm(const MsCheckProgram *prog, const MsArm *arm) {
-  if (arm->bare) return false;
+  if (arm->alts.len > 1 || arm->bare || arm->range_end != NULL) return false;
   if (arm->path == NULL) return true;
   return arm->path->kind == MS_E_NAME && ms_span_is_text(ms_names_span(prog->names, arm->path->u.sym), "_");
 }
@@ -580,6 +580,45 @@ MirValue hl_emit_rvalue(HirLowerCtx *hl, const HirRvalue *rv, MirTy dst_ty, MsNo
   return mir_b_ty(hl->b, out) != dst_ty ? hl_apply_conv(hl, ast, out, conv_owned) : out;
 }
 
+static bool hl_emit_pat_branch(HirLowerCtx *hl, const MsArmPat *pat, MirTy sty, bool is_alt, bool is_opt,
+                               bool is_iface, MsTy scrut_ms, MirValue scrut, MirValue tag, MirBlock hit,
+                               MirBlock next) {
+  if (pat->range_end != NULL) {
+    const bool uns = sty == MIR_UINT8 || sty == MIR_UINT16 || sty == MIR_UINT32 || sty == MIR_UINT64;
+    const MirValue lo = hl_emit_literal_expr(hl, hl->hfn->module, pat->path, sty);
+    const MirValue hi = hl_emit_literal_expr(hl, hl->hfn->module, pat->range_end, sty);
+    const MirValue ge = mir_b_emit2(hl->b, MOP_Cmp, scrut, lo, mir_imm_cc(uns ? MCC_UGE : MCC_GE), MIR_BOOL);
+    const MirBlock hi_bb = mir_b_new_block(hl->b);
+    mir_b_cond(hl->b, ge, hi_bb, next);
+    mir_b_seal_block(hl->b, hi_bb);
+    mir_b_switch_to(hl->b, hi_bb);
+    const MirCc hi_cc = pat->range_inclusive ? (uns ? MCC_ULE : MCC_LE) : (uns ? MCC_ULT : MCC_LT);
+    const MirValue le = mir_b_emit2(hl->b, MOP_Cmp, scrut, hi, mir_imm_cc(hi_cc), MIR_BOOL);
+    mir_b_cond(hl->b, le, hit, next);
+    return true;
+  }
+  MirValue eq = MIR_NONE;
+  if (is_alt) {
+    uint32_t kase = 0;
+    if (is_opt) (void)hl_opt_pat_case(hl->cx->program, pat, &kase);
+    else kase = ms_facts_ref(hl->facts, pat->id)->index;
+    eq = mir_b_icmp(hl->b, MCC_EQ, tag, mir_b_iconst(hl->b, (int64_t)kase));
+  } else if (is_iface) {
+    const uint32_t vt = lower_vtable(hl->cx, hl->subst, ms_facts_type(hl->facts, pat->id), scrut_ms);
+    if (vt == MIR_NONE) return false;
+    eq = mir_b_emit1(hl->b, MOP_IfaceNew, scrut, (MirImm){.tag = MI_VTABLE, .a = vt, .b = 2}, MIR_BOOL);
+  } else if (sty == MIR_STR) {
+    eq = hl_emit_string_cmp(hl, scrut, hl_emit_literal_expr(hl, hl->hfn->module, pat->path, MIR_STR), true);
+  } else if (sty == MIR_BOOL && pat->path->kind == MS_E_BOOL) {
+    eq = pat->path->u.flag ? scrut : mir_b_emit1(hl->b, MOP_Unary, scrut, mir_imm_kind(MU_NOT), MIR_BOOL);
+  } else {
+    eq = mir_b_emit2(hl->b, MOP_Cmp, scrut, hl_emit_literal_expr(hl, hl->hfn->module, pat->path, sty),
+                     mir_imm_cc(MCC_EQ), MIR_BOOL);
+  }
+  mir_b_cond(hl->b, eq, hit, next);
+  return true;
+}
+
 bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
   MirTy sty = MIR_VOID;
   const MirValue scrut = hl_deref_val(hl, hl_load_operand(hl, t->value, false, &sty), &sty);
@@ -594,35 +633,51 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
                                                        mir_b_iconst(hl->b, 0))
                                         : mir_b_alt_tag(hl->b, scrut))
                               : scrut;
+  /* Emit one MIR MT_SWITCH jump table for multi-case enum matches (including or-patterns). */
+  if (is_alt && !is_opt && t->narms >= 3) {
+    uint32_t total_cases = 0;
+    for (uint32_t i = 0; i + 1 < t->narms; i++) {
+      const HirSwitchArm sw = t->arms[i];
+      const MsArm *arm = t->expr->u.match.arms.ptr[sw.arm_index];
+      if (hl_is_wildcard_arm(hl->cx->program, arm)) { total_cases = 0; break; }
+      total_cases += sw.alt_index != UINT32_MAX ? 1u : ms_arm_pat_count(arm);
+    }
+    if (total_cases >= 3) {
+      MirCase *cases = MS_ARENA_NEW_ARRAY(&hl->cx->module->arena, MirCase, total_cases);
+      uint32_t ci = 0;
+      for (uint32_t i = 0; i + 1 < t->narms; i++) {
+        const HirSwitchArm sw = t->arms[i];
+        const MsArm *arm = t->expr->u.match.arms.ptr[sw.arm_index];
+        const MirBlock hit = hl->mblocks[sw.target];
+        const uint32_t p0 = sw.alt_index != UINT32_MAX ? sw.alt_index : 0u;
+        const uint32_t p1 = sw.alt_index != UINT32_MAX ? sw.alt_index + 1u : ms_arm_pat_count(arm);
+        for (uint32_t p = p0; p < p1; p++) {
+          const MsArmPat pat = ms_arm_pat_at(arm, p);
+          const uint32_t kase = ms_facts_ref(hl->facts, pat.id)->index;
+          cases[ci++] = (MirCase){.value = (int64_t)kase, .target = {.block = hit}};
+        }
+      }
+      mir_b_switch(hl->b, tag, cases, ci, hl->mblocks[t->arms[t->narms - 1].target]);
+      return true;
+    }
+  }
   for (uint32_t i = 0; i < t->narms; i++) {
-    const MsArm *arm = t->expr->u.match.arms.ptr[i];
-    const MirBlock hit = hl->mblocks[t->arms[i].target];
+    const HirSwitchArm sw = t->arms[i];
+    const MsArm *arm = t->expr->u.match.arms.ptr[sw.arm_index];
+    const MirBlock hit = hl->mblocks[sw.target];
     if (hl_is_wildcard_arm(hl->cx->program, arm) || i + 1 == t->narms) {
       mir_b_jmp(hl->b, hit);
       return true;
     }
-    MirValue eq = MIR_NONE;
-    if (is_alt) {
-      uint32_t kase = 0;
-      if (is_opt) (void)hl_opt_arm_case(hl->cx->program, arm, &kase);
-      else kase = ms_facts_ref(hl->facts, arm->id)->index;
-      eq = mir_b_icmp(hl->b, MCC_EQ, tag, mir_b_iconst(hl->b, (int64_t)kase));
-    } else if (is_iface) {
-      const uint32_t vt = lower_vtable(hl->cx, hl->subst, ms_facts_type(hl->facts, arm->id), scrut_ms);
-      if (vt == MIR_NONE) return false;
-      eq = mir_b_emit1(hl->b, MOP_IfaceNew, scrut, (MirImm){.tag = MI_VTABLE, .a = vt, .b = 2}, MIR_BOOL);
-    } else if (sty == MIR_STR) {
-      eq = hl_emit_string_cmp(hl, scrut, hl_emit_literal_expr(hl, hl->hfn->module, arm->path, MIR_STR), true);
-    } else if (sty == MIR_BOOL && arm->path->kind == MS_E_BOOL) {
-      eq = arm->path->u.flag ? scrut : mir_b_emit1(hl->b, MOP_Unary, scrut, mir_imm_kind(MU_NOT), MIR_BOOL);
-    } else {
-      eq = mir_b_emit2(hl->b, MOP_Cmp, scrut, hl_emit_literal_expr(hl, hl->hfn->module, arm->path, sty),
-                       mir_imm_cc(MCC_EQ), MIR_BOOL);
+    const uint32_t p0 = sw.alt_index != UINT32_MAX ? sw.alt_index : 0u;
+    const uint32_t p1 = sw.alt_index != UINT32_MAX ? sw.alt_index + 1u : ms_arm_pat_count(arm);
+    for (uint32_t p = p0; p < p1; p++) {
+      const MsArmPat pat = ms_arm_pat_at(arm, p);
+      const MirBlock next = mir_b_new_block(hl->b);
+      if (!hl_emit_pat_branch(hl, &pat, sty, is_alt, is_opt, is_iface, scrut_ms, scrut, tag, hit, next)) return false;
+      mir_b_seal_block(hl->b, next);
+      mir_b_switch_to(hl->b, next);
     }
-    const MirBlock next = mir_b_new_block(hl->b);
-    mir_b_cond(hl->b, eq, hit, next);
-    mir_b_seal_block(hl->b, next);
-    mir_b_switch_to(hl->b, next);
   }
   mir_b_jmp(hl->b, hl->mblocks[t->target]);
   return true;
