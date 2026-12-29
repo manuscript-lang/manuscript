@@ -57,7 +57,5 @@ typedef int64_t (*JsonCtorFn)(int64_t kind, uint8_t *payload, uint8_t *out);
 uint8_t msstd_json_parse_tree(const MsString *text, uint8_t has_max_bytes, int64_t max_bytes, uint8_t has_max_depth,
                               int64_t max_depth, uint8_t has_max_values, int64_t max_values, const MsTypeDesc *desc,
                               JsonCtorFn ctor, uint8_t *out, MsErr *err);
-uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8_t has_b, int64_t max_b, uint8_t has_d,
-                          int64_t max_d, uint8_t has_v, int64_t max_v, uint8_t ignore_unknown, void *out, MsErr *err);
 
 #endif

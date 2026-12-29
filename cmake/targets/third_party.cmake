@@ -76,33 +76,6 @@ target_compile_definitions(psl_static PUBLIC PSL_STATIC PRIVATE ENABLE_BUILTIN "
 set_target_properties(psl_static PROPERTIES SYSTEM ON POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET default)
 add_library(psl ALIAS psl_static)
 
-# SQLite: public-domain amalgamation (src/third_party/sqlite/sqlite3.c), static library only.
-set(SQLITE_DIR ${MS_TP}/sqlite)
-add_library(sqlite3_static STATIC ${SQLITE_DIR}/sqlite3.c)
-target_include_directories(sqlite3_static PUBLIC ${SQLITE_DIR})
-target_compile_definitions(sqlite3_static PRIVATE
-  SQLITE_THREADSAFE=1
-  SQLITE_DQS=0
-  SQLITE_DEFAULT_MEMSTATUS=0
-  SQLITE_OMIT_LOAD_EXTENSION=1
-  SQLITE_ENABLE_FTS5=1
-  SQLITE_ENABLE_RTREE=1
-  SQLITE_ENABLE_MATH_FUNCTIONS=1
-  SQLITE_ENABLE_DBSTAT_VTAB=1
-  SQLITE_ENABLE_COLUMN_METADATA=1
-)
-if(UNIX)
-  target_compile_definitions(sqlite3_static PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE SQLITE_HAVE_ISNAN=1)
-  if(APPLE)
-    target_compile_definitions(sqlite3_static PRIVATE _DARWIN_C_SOURCE)
-  endif()
-endif()
-if(NOT MSVC)
-  target_compile_options(sqlite3_static PRIVATE -Wno-unused-parameter -Wno-unused-variable -Wno-sign-compare -Wno-implicit-fallthrough)
-endif()
-set_target_properties(sqlite3_static PROPERTIES SYSTEM ON POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET default)
-add_library(sqlite3 ALIAS sqlite3_static)
-
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo" AND DEFINED ENV{MS_CI_TLS_KEY})
   include(MsTlsProducts)
 endif()

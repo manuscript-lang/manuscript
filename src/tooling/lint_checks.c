@@ -706,57 +706,6 @@ static void check_widened_comparison(const Scan *scan, const MsExpr *cmp) {
   check_widened_mask_cmp(scan, right, left);
 }
 
-/* ---- MSL174: interpolated or concatenated SQL passed to SQLite ---- */
-
-static bool expr_is_dynamic_sql(const MsExpr *e) {
-  if (e == NULL) return false;
-  if (e->kind == MS_E_TEXT) {
-    for (uint32_t i = 0; i < e->u.text.len; i++) {
-      if (e->u.text.ptr[i].expr != NULL) return true;
-    }
-    return false;
-  }
-  return e->kind == MS_E_BINARY && e->op == MS_B_ADD;
-}
-
-static bool is_sqlite_sql_method(MsSpan name) {
-  return ms_span_is_text(name, "execute") || ms_span_is_text(name, "exec_script") ||
-         ms_span_is_text(name, "query") || ms_span_is_text(name, "query_as") ||
-         ms_span_is_text(name, "query_one") || ms_span_is_text(name, "query_one_as") ||
-         ms_span_is_text(name, "query_stream") || ms_span_is_text(name, "query_stream_as") ||
-         ms_span_is_text(name, "prepare");
-}
-
-static void check_sql_interp_call(const Scan *scan, const MsExpr *expr) {
-  const MsCall *fact = ms_facts_call(&scan->module->facts, expr->id);
-  if (fact == NULL || fact->callee.kind != MS_REF_METHOD || fact->callee.decl.module >= scan->program->modules.len ||
-      fact->arg_count < 2) {
-    return;
-  }
-  const MsSpan mod = ms_names_span(scan->program->names, scan->program->modules.ptr[fact->callee.decl.module].file);
-  if (!ms_span_is_text(mod, "@std/db/sqlite.ms")) return;
-  const MsExpr *callee = expr->u.call.callee;
-  if (callee->kind == MS_E_APPLY) callee = callee->u.apply.left;
-  if (callee->kind != MS_E_MEMBER) return;
-  const MsSpan mname = ms_names_span(scan->program->names, callee->u.member.name);
-  if (!is_sqlite_sql_method(mname)) return;
-  const MsCallArg sql_arg = fact->args[1];
-  if (sql_arg.source != MS_ARG_WRITTEN) return;
-  const MsExpr *arg_expr = NULL;
-  for (uint32_t i = 0; i < expr->u.call.args.len; i++) {
-    if (expr->u.call.args.ptr[i].value->id == sql_arg.node.node) {
-      arg_expr = expr->u.call.args.ptr[i].value;
-      break;
-    }
-  }
-  if (!expr_is_dynamic_sql(arg_expr)) return;
-  ms_lint_add(scan->findings, "MSL174", scan->file, ms_expr_start(arg_expr),
-              ms_message_format(scan->arena,
-                                "dynamic SQL string passed to `%S`; pass static SQL and bind values via `params` "
-                                "to prevent SQL injection and reuse the statement cache",
-                                mname));
-}
-
 /* ---- Combined single-pass visitor ---- */
 
 static void visit_block(void *ctx, MsStmts body) {
@@ -788,7 +737,6 @@ static void visit_expr(void *ctx, const MsExpr *expr) {
   } else if (expr->kind == MS_E_CALL) {
     check_shared_call(scan, expr);
     check_redundant_conv_call(scan, expr);
-    check_sql_interp_call(scan, expr);
     if (expr->u.call.callee->kind == MS_E_MEMBER && expr->u.call.args.len == 1 &&
         ms_span_is_text(ms_names_span(scan->program->names, expr->u.call.callee->u.member.name), "append")) {
       literal_byte_operand(scan, expr->u.call.args.ptr[0].value, false);
