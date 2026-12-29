@@ -83,6 +83,24 @@ fn read_temp_cause(tag Int, at UInt) String! {
 	return ok(f"{c.text}|{clobber}")
 }
 
+fn read_stored_temp_result(tag Int, at UInt) String! {
+	res := pick_cause(build_causes(tag), at)
+	clobber := f"QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ-{tag}"
+	c := res?
+	return ok(f"{c.text}|{clobber}")
+}
+
+fn read_branch_stored_temp_result(flag Bool, tag Int) String! {
+	res := if flag {
+		pick_cause(build_causes(tag), 0)
+	} else {
+		pick_cause(build_causes(tag), 1)
+	}
+	clobber := f"RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR-{tag}"
+	c := res?
+	return ok(f"{c.text}|{clobber}")
+}
+
 fn read_branch_temp(flag Bool, tag Int) String! {
 	c := if flag {
 		pick_cause(build_causes(tag), 0)?
@@ -164,6 +182,10 @@ fn get_res(hold p &ResPool) &TrackedRes! {
 
 fn forward_res(hold p &ResPool) &TrackedRes! => ok(get_res(p)?)
 
+fn make_tracked_res(id Int, log &String) TrackedRes! => ok(
+	TrackedRes(id: id, label: "owned", log: log.clone())
+)
+
 fn inspect_res(p &ResPool) Int! {
 	r := forward_res(p)?
 	direct := get_res(p)
@@ -221,6 +243,18 @@ test "temporary hold args, mixed branches, var stores, and interface &T! calls" 
 		"heap-cause-two-payload-longer-than-16-3|ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ-3",
 	)?
 	expect_equal(
+		read_stored_temp_result(3, 1)?,
+		"heap-cause-two-payload-longer-than-16-3|QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ-3",
+	)?
+	expect_equal(
+		read_branch_stored_temp_result(true, 6)?,
+		"heap-cause-one-payload-longer-than-16-6|RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR-6",
+	)?
+	expect_equal(
+		read_branch_stored_temp_result(false, 6)?,
+		"heap-cause-two-payload-longer-than-16-6|RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR-6",
+	)?
+	expect_equal(
 		read_branch_temp(true, 4)?,
 		"heap-cause-one-payload-longer-than-16-4|YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY-4",
 	)?
@@ -257,9 +291,12 @@ test "unwrapping &Closeable! with ? does not close borrowed resource" {
 		expect_equal(inspect_res(p)?, 7)?
 		expect_equal(logged(log), "")?
 		expect_equal(p.res.label, "resource-label-longer-than-16-7")?
+
+		owned := make_tracked_res(9, log)?
+		expect_equal(owned.id, 9)?
 	}
 
-	expect_equal(logged(log), "7,")?
+	expect_equal(logged(log), "9,7,")?
 }
 // expect-exit: 0
 // expect-tests: passed=4 failed=0
