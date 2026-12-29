@@ -743,9 +743,10 @@ fn Database.user_version() Int! => ok(
 )
 
 // Sets SQLite's `PRAGMA user_version` integer.
-fn Database.set_user_version(version Int) Void! => self.exec_script(
-	f"PRAGMA user_version = {version}"
-)
+fn Database.set_user_version(version Int) Void! {
+	// ms: allow MSL174 PRAGMA user_version only accepts an integer literal, and version is typed Int
+	return self.exec_script(f"PRAGMA user_version = {version}")
+}
 
 // Applies each SQL migration script in `migrations` whose 1-based version exceeds
 // `PRAGMA user_version`. Each pending migration runs atomically inside an `Immediate`
@@ -822,18 +823,19 @@ fn Database.set_limit(limit Limit, value Int) Int! => sq.msstd_sqlite_limit(
 	self.raw, limit_code_at(limit_index(limit)), check_limit_value(value)?
 )
 
+// Serializes `schema` (defaults to `"main"`) into a self-contained SQLite database
+// image in memory. Pass the bytes to `open_snapshot` to fork or replay the state.
+fn Database.snapshot(schema &String = "main") Bytes! => sq.msstd_sqlite_snapshot(
+	self.raw, schema
+)
+
 // Opens a SQLite database at `path` (or `":memory:"`), applying `options`. Defaults
 // enable WAL mode with `synchronous = NORMAL` on writable file databases, foreign keys,
 // and a 5-second busy timeout.
 // ms: effect std.fs.read
 // ms: effect std.fs.write
 export fn open(path &PathLike, options &OpenOptions = OpenOptions()) Database! {
-	mode := match options.mode {
-		OpenMode.ReadOnly => SQLITE_OPEN_READONLY
-		OpenMode.ReadWrite => SQLITE_OPEN_READWRITE
-		OpenMode.ReadWriteCreate => SQLITE_OPEN_READWRITE_CREATE
-	}
-
+	mode := open_mode_code(options.mode)
 	raw := sq.msstd_sqlite_open(
 		path.path_text(), mode, options.uri, options.wal, options.foreign_keys,
 		duration_ms(options.busy_timeout)?
@@ -847,6 +849,18 @@ export fn open(path &PathLike, options &OpenOptions = OpenOptions()) Database! {
 export fn open_memory(options &OpenOptions = OpenOptions()) Database! {
 	raw := sq.msstd_sqlite_open(
 		":memory:", SQLITE_OPEN_READWRITE_CREATE, false, false, options.foreign_keys,
+		duration_ms(options.busy_timeout)?
+	)?
+	return ok(Database(raw: raw))
+}
+
+// Opens an in-memory SQLite database hydrated from serialized database `data` (for
+// example from `Database.snapshot`) with no filesystem effects. Respects `options.mode`
+// (`ReadOnly` opens an immutable snapshot), `options.foreign_keys`, and
+// `options.busy_timeout`.
+export fn open_snapshot(data &Bytes, options &OpenOptions = OpenOptions()) Database! {
+	raw := sq.msstd_sqlite_open_snapshot(
+		data, open_mode_code(options.mode), options.foreign_keys,
 		duration_ms(options.busy_timeout)?
 	)?
 	return ok(Database(raw: raw))
@@ -894,8 +908,14 @@ fn var TypedRowSource[T].next() T?! {
 
 fn move TypedRowSource[T].close() Void! => self.stmt.close()
 
+fn open_mode_code(mode OpenMode) Int => match mode {
+	OpenMode.ReadOnly => SQLITE_OPEN_READONLY
+	OpenMode.ReadWrite => SQLITE_OPEN_READWRITE
+	OpenMode.ReadWriteCreate => SQLITE_OPEN_READWRITE_CREATE
+}
+
 fn prepare_bound[P Data](db &Database, sql &String, params &P?) Statement! {
-	stmt := db.prepare(sql)?
+	stmt := Statement(raw: sq.msstd_sqlite_prepare_cached(db.raw, sql)?)
 	if params != null { stmt.bind[P](params)? }
 	return ok(stmt)
 }

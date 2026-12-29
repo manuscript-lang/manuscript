@@ -2,12 +2,12 @@
 // conform: phase=test
 import (
 	Bytes from "@std/bytes.ms",
-	promise from "@std/concurrency/promise.ms",
+	PromiseOptions, promise from "@std/concurrency/promise.ms",
 	BackupOptions, CheckpointMode, ColumnType, Limit, OpenMode, OpenOptions, open,
-	open_memory from "@std/db/sqlite.ms",
+	open_memory, open_snapshot from "@std/db/sqlite.ms",
 	remove, temporary_directory from "@std/os/fs.ms",
 	expect_equal, expect_true from "@std/test/test.ms",
-	Duration from "@std/time.ms",
+	Duration, milliseconds, monotonic from "@std/time.ms",
 )
 
 test "prepared statements, manual bind/step/columns, and statement metadata" {
@@ -169,5 +169,77 @@ test "file-backed WAL defaults, readonly mode, checkpoint, backup, limits, and c
 	db.close()?
 	remove(dir, recursive: true)?
 }
+
+test "snapshots fork and replay in memory, error offsets pinpoint SQL, and cache handles nesting" {
+	db := open_memory()?
+	db.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")?
+	db.execute("INSERT INTO items (name) VALUES (?)", ["alpha"])?
+	db.execute("INSERT INTO items (name) VALUES (?)", ["beta"])?
+
+	// Fork two independent in-memory DBs from one snapshot.
+	snap := db.snapshot()?
+	expect_true(snap.length() > 0)?
+
+	fork_a := open_snapshot(snap)?
+	fork_b := open_snapshot(snap)?
+	fork_a.execute("INSERT INTO items (name) VALUES (?)", ["only-a"])?
+	expect_equal(fork_a.query_one_as[Int]("SELECT COUNT(*) FROM items")?, 3)?
+	expect_equal(fork_b.query_one_as[Int]("SELECT COUNT(*) FROM items")?, 2)?
+	expect_equal(db.query_one_as[Int]("SELECT COUNT(*) FROM items")?, 2)?
+
+	// Read-only snapshot rejects writes with EROFS.
+	ro := open_snapshot(snap, OpenOptions(mode: OpenMode.ReadOnly))?
+	expect_equal(ro.query_one_as[Int]("SELECT COUNT(*) FROM items")?, 2)?
+
+	ro_err := ro.execute("INSERT INTO items (name) VALUES (?)", ["nope"])
+	expect_true(ro_err.is_error())?
+	expect_equal(ro_err.err().kind, "EROFS")?
+
+	// Corrupt snapshot bytes fail immediately with EBADMSG.
+	bad_snap := open_snapshot(Bytes([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]))
+	expect_true(bad_snap.is_error())?
+	expect_equal(bad_snap.err().kind, "EBADMSG")?
+
+	// Prepare error includes exact byte offset and SQL snippet.
+	syn_err := db.query("SELECT * FORM items")
+	expect_true(syn_err.is_error())?
+	expect_true(syn_err.err().message.contains("at offset 9"))?
+	expect_true(syn_err.err().message.contains("near \"FORM"))?
+
+	// Reentrant cached statement: run the same SQL while streaming it.
+	var outer = db.query_stream_as[String]("SELECT name FROM items WHERE id >= ?", [1])?
+	first := outer.next()?
+	expect_equal(first, "alpha")?
+
+	nested := db.query_as[String]("SELECT name FROM items WHERE id >= ?", [2])?
+	expect_equal(nested, ["beta"])?
+
+	second := outer.next()?
+	expect_equal(second, "beta")?
+	outer.close()?
+}
+
+test "cancelling a promise interrupts a long-running SQLite query promptly" {
+	started := monotonic()
+
+	work := promise(
+		() => {
+			db := open_memory()?
+
+			// Recursive CTE that would run for many seconds unless sqlite3_interrupt
+			// fires.
+			return db.query_one_as[Int](
+				"WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 200000000) SELECT sum(x) FROM cnt"
+			)
+		},
+		options: PromiseOptions(timeout: milliseconds(50))
+	)
+
+	outcome := work.wait()
+	elapsed_ms := monotonic().difference(started).nanos / 1000000
+	expect_true(outcome.is_error())?
+	expect_equal(outcome.err().kind, "ETIMEDOUT")?
+	expect_true(elapsed_ms < 2000)?
+}
 // expect-exit: 0
-// expect-tests: passed=3 failed=0
+// expect-tests: passed=5 failed=0

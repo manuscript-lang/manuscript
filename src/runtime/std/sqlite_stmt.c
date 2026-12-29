@@ -18,7 +18,71 @@ static int map_col_type(int t) {
   }
 }
 
-uint8_t msstd_sqlite_prepare(void *db_h, const MsString *sql, void **out, MsErr *err) {
+static void cache_unlink_locked(MsSqliteDb *d, MsSqliteCachedStmt *n) {
+  if (n->prev != NULL)
+    n->prev->next = n->next;
+  else
+    d->cache_head = n->next;
+  if (n->next != NULL)
+    n->next->prev = n->prev;
+  else
+    d->cache_tail = n->prev;
+  n->prev = NULL;
+  n->next = NULL;
+  d->cache_count--;
+}
+
+void ms_sqlite_cache_clear_locked(MsSqliteDb *d) {
+  while (d->cache_head != NULL) {
+    MsSqliteCachedStmt *n = d->cache_head;
+    cache_unlink_locked(d, n);
+    if (n->stmt != NULL) (void)sqlite3_finalize(n->stmt);
+    ms_free(n->sql);
+    ms_free(n);
+  }
+}
+
+static bool cache_take_locked(MsSqliteDb *d, MsSpan sql, sqlite3_stmt **stmt_out, char **key_out, size_t *len_out) {
+  for (MsSqliteCachedStmt *n = d->cache_head; n != NULL; n = n->next) {
+    if (n->sql_len == sql.len && (sql.len == 0 || __builtin_memcmp(n->sql, sql.ptr, sql.len) == 0)) {
+      cache_unlink_locked(d, n);
+      *stmt_out = n->stmt;
+      *key_out = n->sql;
+      *len_out = n->sql_len;
+      ms_free(n);
+      return true;
+    }
+  }
+  return false;
+}
+
+static void cache_put_locked(MsSqliteDb *d, sqlite3_stmt *stmt, char *sql, size_t sql_len) {
+  if (d->closed || d->db == NULL || stmt == NULL || sql == NULL) {
+    if (stmt != NULL) (void)sqlite3_finalize(stmt);
+    ms_free(sql);
+    return;
+  }
+  while (d->cache_count >= MS_SQLITE_STMT_CACHE_MAX && d->cache_tail != NULL) {
+    MsSqliteCachedStmt *old = d->cache_tail;
+    cache_unlink_locked(d, old);
+    if (old->stmt != NULL) (void)sqlite3_finalize(old->stmt);
+    ms_free(old->sql);
+    ms_free(old);
+  }
+  MsSqliteCachedStmt *n = ms_alloc_zeroed(sizeof *n);
+  n->stmt = stmt;
+  n->sql = sql;
+  n->sql_len = sql_len;
+  n->next = d->cache_head;
+  if (d->cache_head != NULL)
+    d->cache_head->prev = n;
+  else
+    d->cache_tail = n;
+  d->cache_head = n;
+  d->cache_count++;
+}
+
+static uint8_t prepare_impl(void *db_h, const MsString *sql, bool cached, void **out, MsErr *err) {
   *out = NULL;
   MsSqliteDb *d = db_h;
   if (d == NULL) return MS_STATUS_CLOSED;
@@ -32,12 +96,26 @@ uint8_t msstd_sqlite_prepare(void *db_h, const MsString *sql, void **out, MsErr 
     return MS_STATUS_CLOSED;
   }
   sqlite3_stmt *raw = NULL;
+  char *key_sql = NULL;
+  size_t key_len = 0;
+  if (cached && cache_take_locked(d, span, &raw, &key_sql, &key_len)) {
+    MsSqliteStmt *s = ms_alloc_zeroed(sizeof *s);
+    s->stmt = raw;
+    s->cache_sql = key_sql;
+    s->cache_sql_len = key_len;
+    s->cached = true;
+    ms_sqlite_stmt_link_locked(d, s);
+    uv_mutex_unlock(&d->lock);
+    *out = s;
+    return MS_STATUS_OK;
+  }
   const char *p = (const char *)span.ptr;
   const char *end = p + span.len;
   const char *tail = NULL;
-  const int rc = sqlite3_prepare_v2(d->db, p != NULL ? p : STMT_EMPTY_BUF, (int)span.len, &raw, &tail);
+  const unsigned prep_flags = cached ? SQLITE_PREPARE_PERSISTENT : 0u;
+  const int rc = sqlite3_prepare_v3(d->db, p != NULL ? p : STMT_EMPTY_BUF, (int)span.len, prep_flags, &raw, &tail);
   if (rc != SQLITE_OK) {
-    const uint8_t st = ms_sqlite_fail_db(d->db, rc, "prepare", err);
+    const uint8_t st = ms_sqlite_fail_sql(d->db, rc, "prepare", span, err);
     uv_mutex_unlock(&d->lock);
     return st;
   }
@@ -54,10 +132,24 @@ uint8_t msstd_sqlite_prepare(void *db_h, const MsString *sql, void **out, MsErr 
   }
   MsSqliteStmt *s = ms_alloc_zeroed(sizeof *s);
   s->stmt = raw;
+  if (cached) {
+    s->cached = true;
+    s->cache_sql = ms_alloc(span.len > 0 ? span.len : 1);
+    if (span.len > 0) __builtin_memcpy(s->cache_sql, span.ptr, span.len);
+    s->cache_sql_len = span.len;
+  }
   ms_sqlite_stmt_link_locked(d, s);
   uv_mutex_unlock(&d->lock);
   *out = s;
   return MS_STATUS_OK;
+}
+
+uint8_t msstd_sqlite_prepare(void *db_h, const MsString *sql, void **out, MsErr *err) {
+  return prepare_impl(db_h, sql, false, out, err);
+}
+
+uint8_t msstd_sqlite_prepare_cached(void *db_h, const MsString *sql, void **out, MsErr *err) {
+  return prepare_impl(db_h, sql, true, out, err);
 }
 
 uint8_t msstd_sqlite_stmt_close(void *stmt_h, MsErr *err) {
@@ -67,14 +159,32 @@ uint8_t msstd_sqlite_stmt_close(void *stmt_h, MsErr *err) {
   if (d == NULL) {
     s->stmt = NULL;
     s->has_row = false;
+    ms_free(s->cache_sql);
+    s->cache_sql = NULL;
+    s->cache_sql_len = 0;
     return MS_STATUS_OK;
   }
   uv_mutex_lock(&d->lock);
   ms_sqlite_stmt_unlink_locked(s);
   sqlite3_stmt *raw = s->stmt;
+  char *cache_sql = s->cache_sql;
+  const size_t cache_len = s->cache_sql_len;
+  const bool want_cache = s->cached;
   s->stmt = NULL;
+  s->cache_sql = NULL;
+  s->cache_sql_len = 0;
   s->has_row = false;
   sqlite3 *db = d->db;
+  if (want_cache && raw != NULL && !d->closed && db != NULL) {
+    const int rrc = sqlite3_reset(raw);
+    const int crc = rrc == SQLITE_OK ? sqlite3_clear_bindings(raw) : rrc;
+    if (crc == SQLITE_OK && !sqlite3_stmt_busy(raw)) {
+      cache_put_locked(d, raw, cache_sql, cache_len);
+      uv_mutex_unlock(&d->lock);
+      return MS_STATUS_OK;
+    }
+  }
+  ms_free(cache_sql);
   const int rc = raw != NULL ? sqlite3_finalize(raw) : SQLITE_OK;
   const uint8_t st = rc == SQLITE_OK ? MS_STATUS_OK : ms_sqlite_fail_db(db, rc, "stmt_close", err);
   uv_mutex_unlock(&d->lock);
@@ -84,7 +194,7 @@ uint8_t msstd_sqlite_stmt_close(void *stmt_h, MsErr *err) {
 void ms_sqlite_stmt_free(void *stmt_h) {
   MsSqliteStmt *s = stmt_h;
   if (s == NULL) return;
-  if (s->stmt != NULL) {
+  if (s->stmt != NULL || s->cache_sql != NULL) {
     MsErr ignored = {0};
     (void)msstd_sqlite_stmt_close(s, &ignored);
     ms_err_release(&ignored);
@@ -93,6 +203,7 @@ void ms_sqlite_stmt_free(void *stmt_h) {
 }
 
 typedef struct StepJob {
+  MsSqliteCancelCtx cancel;
   MsSqliteStmt *s;
   bool exec_all;
   uint8_t has_row;
@@ -114,9 +225,18 @@ static void step_job_run(void *data) {
     j->status = MS_STATUS_CLOSED;
     return;
   }
+  if (atomic_load_explicit(&j->cancel.cancelled, memory_order_acquire)) {
+    uv_mutex_unlock(&d->lock);
+    j->status = MS_STATUS_CANCELLED;
+    return;
+  }
   if (j->exec_all) {
     int rc = SQLITE_OK;
     do {
+      if (atomic_load_explicit(&j->cancel.cancelled, memory_order_acquire)) {
+        rc = SQLITE_INTERRUPT;
+        break;
+      }
       rc = sqlite3_step(s->stmt);
     } while (rc == SQLITE_ROW);
     s->has_row = false;
@@ -151,9 +271,9 @@ uint8_t msstd_sqlite_stmt_step(void *stmt_h, uint8_t *has_row_out, MsErr *err) {
   *has_row_out = 0;
   MsSqliteStmt *s = stmt_h;
   if (s == NULL || s->stmt == NULL || s->db == NULL || s->db->closed) return MS_STATUS_CLOSED;
-  StepJob j = {.s = s, .exec_all = false};
+  StepJob j = {.cancel = {.db = s->db}, .s = s, .exec_all = false};
   uint8_t st = MS_STATUS_OK;
-  if (!ms_sqlite_run(s->db->use_pool, step_job_run, &j, err, &st)) {
+  if (!ms_sqlite_run_cancelable(&j.cancel, step_job_run, &j, err, &st)) {
     ms_err_release(&j.err);
     return st;
   }
@@ -171,9 +291,9 @@ uint8_t msstd_sqlite_stmt_step(void *stmt_h, uint8_t *has_row_out, MsErr *err) {
 uint8_t msstd_sqlite_stmt_exec(void *stmt_h, MsErr *err) {
   MsSqliteStmt *s = stmt_h;
   if (s == NULL || s->stmt == NULL || s->db == NULL || s->db->closed) return MS_STATUS_CLOSED;
-  StepJob j = {.s = s, .exec_all = true};
+  StepJob j = {.cancel = {.db = s->db}, .s = s, .exec_all = true};
   uint8_t st = MS_STATUS_OK;
-  if (!ms_sqlite_run(s->db->use_pool, step_job_run, &j, err, &st)) {
+  if (!ms_sqlite_run_cancelable(&j.cancel, step_job_run, &j, err, &st)) {
     ms_err_release(&j.err);
     return st;
   }

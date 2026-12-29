@@ -47,7 +47,17 @@ export extern fn msstd_sqlite_backup(
 
 export extern fn msstd_sqlite_limit(db Ptr[SqliteDb]?, id, value Int) Int!
 
+export extern fn msstd_sqlite_snapshot(db Ptr[SqliteDb]?, schema String) Bytes!
+
+export extern fn msstd_sqlite_open_snapshot(
+	data Bytes, mode Int, foreign_keys Bool, busy_timeout_ms Int
+) Ptr[SqliteDb]!
+
 export extern fn msstd_sqlite_prepare(db Ptr[SqliteDb]?, sql String) Ptr[SqliteStmt]!
+
+export extern fn msstd_sqlite_prepare_cached(
+	db Ptr[SqliteDb]?, sql String
+) Ptr[SqliteStmt]!
 
 export extern fn msstd_sqlite_stmt_close(stmt Ptr[SqliteStmt]?) Void!
 

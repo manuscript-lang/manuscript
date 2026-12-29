@@ -49,7 +49,7 @@ utf8         Utf8Decode +4
 uuid         namespace_dns +7
 xml          XmlAttribute +5
 yaml         YamlOptions +4
-sqlite       BackupOptions +14
+sqlite       BackupOptions +15
 bmp          decode_bmp +1
 codec        bad, byte, byte_up +4
 image        Chroma, ColorMode +9

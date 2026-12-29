@@ -953,6 +953,20 @@ static void test_round29_lint_partial_skim(void) {
     CHECK(spans[0].kind == MS_SKIM_TEXT && ms_span_is_text(ms_span_of((const uint8_t *)src_skim + spans[0].start, spans[0].end - spans[0].start), "\"hello \\q world\""));
     CHECK(spans[1].kind == MS_SKIM_TEXT && ms_span_is_text(ms_span_of((const uint8_t *)src_skim + spans[1].start, spans[1].end - spans[1].start), "\"ok\""));
   }
+  /* MSL174: interpolated or concatenated SQL passed to @std/db/sqlite.ms methods. */
+  CHECK(has_lint_code(&arena, "findings_unit_174_bad.ms",
+                      "import open_memory from \"@std/db/sqlite.ms\"\n"
+                      "fn f(id Int) Void! {\n\tdb := open_memory()?\n\tvoid db.query(f\"SELECT {id}\")?\n}\n",
+                      "MSL174"));
+  CHECK(has_lint_code(&arena, "findings_unit_174_cat.ms",
+                      "import open_memory from \"@std/db/sqlite.ms\"\n"
+                      "fn f(s &String) Void! {\n\tdb := open_memory()?\n\tdb.execute(\"DELETE \" + s)?\n}\n",
+                      "MSL174"));
+  CHECK(!has_lint_code(&arena, "findings_unit_174_ok.ms",
+                       "import open_memory from \"@std/db/sqlite.ms\"\n"
+                       "type Fake {\n\tx Int\n}\nfn Fake.query(sql &String) Void => void\n"
+                       "fn f(id Int) Void! {\n\tdb := open_memory()?\n\tvoid db.query(\"SELECT ?\", [id])?\n\tFake(1).query(f\"{id}\")\n}\n",
+                       "MSL174"));
   ms_arena_free(&arena);
 }
 
