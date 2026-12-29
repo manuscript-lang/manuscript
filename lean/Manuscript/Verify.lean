@@ -627,6 +627,46 @@ theorem wrap_uint64_of_inRange {x : Int}
 
 grind_pattern wrap_uint64_of_inRange => MirTyKind.wrap .uint64 x
 
+/-- `MirTyKind.ofU64 .uint64 u` equals `(u.toNat : Int)`. -/
+theorem ofU64_uint64_eq (u : UInt64) : MirTyKind.ofU64 .uint64 u = (u.toNat : Int) := by
+  unfold MirTyKind.ofU64
+  apply wrap_uint64_of_inRange
+  · exact Int.natCast_nonneg u.toNat
+  · have hlt : u.toNat < 2 ^ 64 := u.toBitVec.isLt
+    simp only [MirTyKind.intMax]
+    change (u.toNat : Int) ≤ 18446744073709551615
+    omega
+
+theorem ofU64_uint64_nonneg (u : UInt64) : 0 ≤ MirTyKind.ofU64 .uint64 u := by
+  rw [ofU64_uint64_eq]
+  exact Int.natCast_nonneg _
+
+theorem ofU64_uint64_and_le_right (a b : UInt64) :
+    MirTyKind.ofU64 .uint64 (a &&& b) ≤ (b.toNat : Int) := by
+  rw [ofU64_uint64_eq, UInt64.toNat_and]
+  exact Int.ofNat_le.mpr Nat.and_le_right
+
+theorem ofU64_uint64_and_le_left (a b : UInt64) :
+    MirTyKind.ofU64 .uint64 (a &&& b) ≤ (a.toNat : Int) := by
+  rw [ofU64_uint64_eq, UInt64.toNat_and]
+  exact Int.ofNat_le.mpr Nat.and_le_left
+
+theorem toU64_toNat_of_inRange {x : Int} (hlo : 0 ≤ x) (hhi : x ≤ MirTyKind.intMax .uint64) :
+    ((MirTyKind.toU64 x).toNat : Int) = x := by
+  have hm : (2 : Int) ^ 64 = 18446744073709551616 := by decide
+  simp only [MirTyKind.toU64, hm]
+  simp only [MirTyKind.intMax] at hhi
+  have hmod : x % 18446744073709551616 = x := Int.emod_eq_of_lt hlo (by omega)
+  simp only [hmod, show ¬(x < 0) by omega, ↓reduceIte]
+  have hlt : x.toNat < 2 ^ 64 := by omega
+  have hnat : (UInt64.ofNat x.toNat).toNat = x.toNat := Nat.mod_eq_of_lt hlt
+  omega
+
+grind_pattern ofU64_uint64_nonneg => MirTyKind.ofU64 .uint64 u
+grind_pattern ofU64_uint64_and_le_right => MirTyKind.ofU64 .uint64 (a &&& b)
+grind_pattern ofU64_uint64_and_le_left => MirTyKind.ofU64 .uint64 (a &&& b)
+grind_pattern toU64_toNat_of_inRange => MirTyKind.toU64 x
+
 /-- Closed-form induction lemma for counted ascending loops with arbitrary positive step (`i = i + step`). -/
 theorem runLoop_counted_up_step (n acc0 delta step : Int)
     (hn0 : 0 ≤ n) (hstep : 0 < step)
@@ -1021,6 +1061,57 @@ theorem runLoopBreak_list_find_idx {α Ret : Type} [DecidableEq α]
       have hne := hAll j hjToNat hj
       simp [eqTarget, hne]
     rw [hNone]; exact hRun
+
+/-- Closed-form induction for counted search loops with `break` (`for i in 0..n { if i == target { break } }`). -/
+theorem runLoopBreak_search_range (n target : Int)
+    (hn0 : 0 ≤ n) (hnMax : n ≤ MirTyKind.intMax .int)
+    (fuel : Nat) (hFuel : n.toNat < fuel) :
+    runLoopBreak (fun p : Int => decide (p < n))
+                 (fun p : Int =>
+                   if p = target then
+                     Except.ok (Sum.inl p)
+                   else
+                     Except.bind (chkAdd .int p 1) fun i' =>
+                     Except.ok (Sum.inr i'))
+                 fuel 0 =
+    if 0 ≤ target ∧ target < n then .ok (.inl target) else .ok (.inr n) := by
+  let Inv : Int → Prop := fun i => 0 ≤ i ∧ i ≤ n ∧ ∀ j : Int, 0 ≤ j → j < i → j ≠ target
+  let PostRet : Int → Prop := fun r => r = target ∧ 0 ≤ target ∧ target < n
+  let meas : Int → Nat := fun i => (n - i).toNat
+  have hStep : ∀ s, Inv s → decide (s < n) = true →
+      (∃ r, (if s = target then Except.ok (Sum.inl s)
+             else Except.bind (chkAdd .int s 1) fun i' => Except.ok (Sum.inr i')) = .ok (.inl r) ∧ PostRet r) ∨
+      (∃ s', (if s = target then Except.ok (Sum.inl s)
+              else Except.bind (chkAdd .int s 1) fun i' => Except.ok (Sum.inr i')) = .ok (.inr s') ∧ Inv s' ∧ meas s' < meas s) := by
+    intro i ⟨hi0, hin, hPrev⟩ hCond
+    have hlt : i < n := of_decide_eq_true hCond
+    by_cases hEq : i = target
+    · left
+      refine ⟨i, ?_, hEq, by omega, by omega⟩
+      simp [hEq]
+    · right
+      have hIRange : MirTyKind.inRange .int (i + 1) := by
+        simp only [MirTyKind.inRange, MirTyKind.intMin, MirTyKind.intMax] at hnMax ⊢; omega
+      refine ⟨i + 1, ?_, ⟨by omega, by omega, ?_⟩, ?_⟩
+      · simp [hEq, chkAdd_ok hIRange, Except.bind]
+      · intro j hj0 hjlt
+        by_cases hjEq : j = i
+        · subst hjEq; exact hEq
+        · exact hPrev j hj0 (by omega)
+      · dsimp [meas]; omega
+  obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+  rcases runLoopBreak_ind Inv PostRet meas _ _ hStep k 0
+      ⟨Int.le_refl 0, hn0, fun _ hj0 hjlt => by omega⟩ (by dsimp [meas]; omega) with
+      ⟨r, hRun, rfl, h0, hlt⟩ | ⟨iFin, hRun, ⟨_, _, hAll⟩, hNotCond⟩
+  · simp only [h0, hlt, and_self, ↓reduceIte]; exact hRun
+  · have hEq : iFin = n := by
+      have hge : ¬ (iFin < n) := of_decide_eq_false hNotCond
+      omega
+    subst iFin
+    have hNotIn : ¬ (0 ≤ target ∧ target < n) := by
+      intro ⟨h0, hlt⟩
+      exact hAll target h0 hlt rfl
+    simp only [hNotIn, ↓reduceIte]; exact hRun
 
 /-- Closed-form induction lemma for counted ascending range loops (`for i in a..b { acc = acc + delta }`)
     with arbitrary symbolic lower bound `a ≤ b`. -/
@@ -1569,6 +1660,7 @@ macro "ms_loop_rw" : tactic =>
     | rw [runLoop_counted_up_field_add] at *
     | rw [runLoop_counted_up_field_sub] at *
     | rw [runLoopBreak_list_find_idx] at *
+    | rw [runLoopBreak_search_range] at *
   ))
 
 /-- Fast checked-op rewrite dispatcher that backtracks cleanly across `chkSub`/`chkAdd`/`chkMul`

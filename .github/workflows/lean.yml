@@ -8,12 +8,18 @@ on:
     paths:
       - 'lean/**'
       - 'src/compiler/verify/**'
+      - 'src/compiler/lower/lower_verify.c'
+      - 'src/stdlib/test/verify.ms'
+      - 'tests/commands/build/emit-lean/**'
       - '.github/workflows/lean.yml'
   push:
     branches: [main]
     paths:
       - 'lean/**'
       - 'src/compiler/verify/**'
+      - 'src/compiler/lower/lower_verify.c'
+      - 'src/stdlib/test/verify.ms'
+      - 'tests/commands/build/emit-lean/**'
       - '.github/workflows/lean.yml'
   workflow_dispatch:
 
@@ -24,10 +30,13 @@ concurrency:
   group: lean-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.artifacts/ccache
+
 jobs:
   lean-verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -57,3 +66,29 @@ jobs:
         run: |
           lake build
           lake env lean Tests/VerificationSuite.lean
+
+      - uses: ./.github/actions/toolchain
+
+      - name: Build ms compiler
+        shell: bash
+        run: |
+          cmake --preset ci
+          cmake --build --preset ci --target ms
+
+      - name: End-to-end ms check --only verify with Lean 4
+        shell: bash
+        run: |
+          MS=".artifacts/build/ci/src/cli/ms"
+          "$MS" check --only verify tests/commands/build/emit-lean/input/src/main.ms
+          "$MS" check --only verify lean/Tests/e2e_verify.ms
+          # Negative soundness check: falsifiable prove(false) must fail with MSV008 and source location.
+          BAD="$(mktemp --suffix=.ms)"
+          trap 'rm -f "$BAD"' EXIT
+          printf 'import prove from "@std/test/verify.ms"\nverify "must fail" {\n\tprove(false)\n}\nfn main() Void { return }\n' > "$BAD"
+          if ERR="$("$MS" check --only verify "$BAD" 2>&1)"; then
+            echo "Expected verification failure for prove(false), got success: $ERR"
+            exit 1
+          fi
+          printf '%s\n' "$ERR"
+          printf '%s\n' "$ERR" | grep -q 'error\[MSV008\]'
+          printf '%s\n' "$ERR" | grep -q 'must fail'

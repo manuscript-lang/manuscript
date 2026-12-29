@@ -11,7 +11,8 @@ namespace Manuscript
 /-- Allocation lifetime class. -/
 inductive AllocKind where
   | slot       -- stack slot (`MOP_Slot`, `MOP_PtrOf`)
-  | heap       -- heap allocation (`msrt_alloc`, `msrt_realloc`, boxed alt/closure/iface)
+  | heap       -- typed heap allocation (boxed alt/closure/iface/shared)
+  | heapBuf    -- byte-addressed raw heap buffer (`msrt_alloc`, `msrt_realloc`)
   | constBlob  -- immutable constant bytes / view
   deriving Repr, DecidableEq, Inhabited
 
@@ -54,10 +55,16 @@ def allocSlot (m : Mem) (init : Val := .undef) (byteSize : Nat := 0) : Addr × M
   let cell : Cell := { kind := .slot, val := init, alive := true, byteSize := byteSize }
   (.loc id [], { m with nextId := id + 1, cells := (id, cell) :: m.cells })
 
-/-- Allocate a fresh heap buffer of `byteSize` bytes (initially zeroed array of bytes/slots). -/
+/-- Allocate a fresh typed heap cell initialized with `init`. -/
 def allocHeap (m : Mem) (init : Val := .undef) (byteSize : Nat := 0) : Addr × Mem :=
   let id := m.nextId
   let cell : Cell := { kind := .heap, val := init, alive := true, byteSize := byteSize }
+  (.loc id [], { m with nextId := id + 1, cells := (id, cell) :: m.cells })
+
+/-- Allocate a fresh byte-addressed heap buffer (`msrt_alloc` / `msrt_realloc`). -/
+def allocHeapBuf (m : Mem) (elems : List Val) (byteSize : Nat := 0) : Addr × Mem :=
+  let id := m.nextId
+  let cell : Cell := { kind := .heapBuf, val := .array elems, alive := true, byteSize := byteSize }
   (.loc id [], { m with nextId := id + 1, cells := (id, cell) :: m.cells })
 
 /-- Mark a heap/slot allocation as freed (no-op on null or constant blobs). -/
@@ -163,7 +170,14 @@ def load (m : Mem) (a : Addr) : Option Val :=
   | .null => none
   | .loc id path =>
     match m.lookupCell id with
-    | some c => if c.alive then readPath c.val path else none
+    | some c =>
+      if !c.alive then none
+      else match path, c.kind with
+      | [], .heapBuf =>
+        match c.val with
+        | .array elems => elems[0]?
+        | v => some v
+      | _, _ => readPath c.val path
     | none => none
 
 /-- Store `v` to structured address `a`. -/
@@ -174,9 +188,16 @@ def store (m : Mem) (a : Addr) (v : Val) : Option Mem :=
     match m.lookupCell id with
     | some c =>
       if !c.alive then none
-      else match writePath c.val path v with
-      | some updated => some (m.updateCell id { c with val := updated })
-      | none => none
+      else
+        let updatedOpt : Option Val := match path, c.kind with
+          | [], .heapBuf =>
+            match c.val with
+            | .array elems => some (.array (Val.listSet elems 0 v))
+            | _ => some (.array [v])
+          | _, _ => writePath c.val path v
+        match updatedOpt with
+        | some updated => some (m.updateCell id { c with val := updated })
+        | none => none
     | none => none
 
 /-- Move out of slot `a`: returns stored value and marks slot `.undef`. -/
@@ -254,9 +275,16 @@ theorem load_store_root (m m' : Mem) (id : Nat) (v : Val)
   cases hc : m.lookupCell id with
   | none => simp [hc] at h
   | some c =>
-    simp [hc, writePath] at h
-    rcases h with ⟨halive, rfl⟩
-    simp [load, lookupCell_updateCell_self, halive, readPath]
+    rcases c with ⟨ckind, cval, calive, csz⟩
+    cases calive
+    · simp [hc] at h
+    · cases ckind
+      · simp [hc, writePath] at h; subst h; simp [load, lookupCell_updateCell_self, readPath]
+      · simp [hc, writePath] at h; subst h; simp [load, lookupCell_updateCell_self, readPath]
+      · cases cval <;> simp [hc] at h <;> subst h <;> simp [load, lookupCell_updateCell_self]
+        case array xs =>
+          cases xs <;> simp [Val.listSet]
+      · simp [hc, writePath] at h; subst h; simp [load, lookupCell_updateCell_self, readPath]
 
 end Mem
 

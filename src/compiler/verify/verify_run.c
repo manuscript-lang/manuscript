@@ -195,20 +195,35 @@ static const VerifySite *site_for_lean_line(const VerifySiteList *sites, uint32_
 
 static bool parse_lean_error_line(MsSpan line, uint32_t *line_out, MsSpan *msg_out) {
   size_t err_pos = 0;
-  if (!ms_span_find(line, ms_span_of_text(": error:"), &err_pos)) return false;
-  /* Format: `<path>:<line>:<col>: error: <message>` */
+  if (!ms_span_find(line, ms_span_of_text(": error"), &err_pos)) return false;
+  /* Formats: `<path>:<line>:<col>: error: <msg>` or `<path>:<line>:<col>: error(lean.code): <msg>` */
+  size_t mstart = 0;
+  if (err_pos + 7 < line.len && line.ptr[err_pos + 7] == ':') {
+    mstart = err_pos + 8;
+  } else if (err_pos + 7 < line.len && line.ptr[err_pos + 7] == '(') {
+    size_t close = err_pos + 8;
+    while (close + 1 < line.len && !(line.ptr[close] == ')' && line.ptr[close + 1] == ':')) close++;
+    if (close + 1 >= line.len) return false;
+    mstart = close + 2;
+  } else {
+    return false;
+  }
   size_t c2 = err_pos;
   while (c2 > 0 && line.ptr[c2 - 1] != ':') c2--;
-  if (c2 == 0) return false;
+  if (c2 == 0 || c2 == err_pos) return false;
+  for (size_t k = c2; k < err_pos; k++) {
+    if (line.ptr[k] < '0' || line.ptr[k] > '9') return false;
+  }
   size_t c1 = c2 - 1;
   while (c1 > 0 && line.ptr[c1 - 1] != ':') c1--;
+  if (c1 + 1 >= c2) return false;
   uint32_t ln = 0;
-  for (size_t k = c1; k + 1 < c2 && line.ptr[k] >= '0' && line.ptr[k] <= '9'; k++) {
+  for (size_t k = c1; k + 1 < c2; k++) {
+    if (line.ptr[k] < '0' || line.ptr[k] > '9') return false;
     ln = ln * 10 + (uint32_t)(line.ptr[k] - '0');
   }
   if (ln == 0) return false;
   *line_out = ln;
-  const size_t mstart = err_pos + 8;
   MsSpan msg = mstart < line.len ? ms_span_of(line.ptr + mstart, line.len - mstart) : ms_span_of_text("proof failed");
   while (msg.len > 0 && (msg.ptr[0] == ' ' || msg.ptr[0] == '\t')) { msg.ptr++; msg.len--; }
   while (msg.len > 0 && (msg.ptr[msg.len - 1] == ' ' || msg.ptr[msg.len - 1] == '\r')) msg.len--;

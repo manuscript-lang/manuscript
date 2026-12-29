@@ -122,6 +122,51 @@ static bool body_has_early_return(const MirModule *m, const MirFunc *fn, uint32_
   return false;
 }
 
+static bool push_callees(const MirModule *m, const MsVerifyCallEdge *const *extra_edges, size_t node,
+                         size_t target, uint32_t gen, uint32_t *seen, uint32_t *stack, size_t *sp) {
+  const size_t nf = m->funcs.len;
+  const MirFunc *fn = &m->funcs.ptr[node];
+  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
+    const MirBlockData *blk = &fn->blocks.ptr[bi];
+    for (size_t ii = 0; ii < blk->insts.len; ii++) {
+      const MirInst *in = &blk->insts.ptr[ii];
+      if (mir_call_fn(in) && in->imm.a < nf) {
+        if (in->imm.a == target) return true;
+        if (seen[in->imm.a] != gen) { seen[in->imm.a] = gen; stack[(*sp)++] = in->imm.a; }
+      }
+    }
+  }
+  for (const MsVerifyCallEdge *e = extra_edges[node]; e != NULL; e = e->next) {
+    if (e->callee < nf) {
+      if (e->callee == target) return true;
+      if (seen[e->callee] != gen) { seen[e->callee] = gen; stack[(*sp)++] = e->callee; }
+    }
+  }
+  return false;
+}
+
+void ms_verify_mark_call_cycles(const MirModule *m, const MsVerifyCallEdge *const *extra_edges,
+                                MsVerifyFuncInfo *info) {
+  const size_t nf = m->funcs.len;
+  if (nf == 0) return;
+  MsArena scratch = ms_arena_new();
+  uint32_t *seen = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, nf + 1);
+  uint32_t *stack = MS_ARENA_NEW_ARRAY(&scratch, uint32_t, nf + 1);
+  for (size_t start = 0; start < nf; start++) {
+    const uint32_t gen = (uint32_t)start + 1u;
+    size_t sp = 0;
+    bool cyclic = push_callees(m, extra_edges, start, start, gen, seen, stack, &sp);
+    while (!cyclic && sp > 0) {
+      cyclic = push_callees(m, extra_edges, stack[--sp], start, gen, seen, stack, &sp);
+    }
+    if (cyclic) {
+      info[start].has_loops = true;
+      info[start].counted_loop = false;
+    }
+  }
+  ms_arena_free(&scratch);
+}
+
 void ms_verify_collect_loop_headers(const MirFunc *fn, uint8_t *is_loop_hdr) {
   if (fn->blocks.len == 0) return;
   MsArena tmp = ms_arena_new();

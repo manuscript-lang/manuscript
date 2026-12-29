@@ -98,14 +98,20 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
   -- === Allocation & memory slots ===
   | "msrt_alloc" =>
     let sz := (args[0]?.bind Val.asIntVal?).map Int.toNat |>.getD 0
-    let (a, m') := mem.allocHeap (.array (List.replicate sz (.int .uint8 0))) sz
+    let (a, m') := mem.allocHeapBuf (List.replicate sz (.int .uint8 0)) sz
     .ok (.addr a) m' .assumed
   | "msrt_realloc" =>
     let sz := (args[1]?.bind Val.asIntVal?).map Int.toNat |>.getD 0
-    let oldVal := match args[0]?.bind Val.asAddr? with
-      | some a => (mem.load a).getD (.array [])
-      | none => .array []
-    let (a, m') := mem.allocHeap oldVal sz
+    let oldElems : List Val := match args[0]?.bind Val.asAddr? with
+      | some (.loc id []) =>
+        match mem.lookupCell id with
+        | some c => match c.val with | .array xs => xs | v => [v]
+        | none => []
+      | some a => match mem.load a with | some (.array xs) => xs | some v => [v] | none => []
+      | none => []
+    let newElems := if oldElems.length ≥ sz then oldElems.take sz
+                    else oldElems ++ List.replicate (sz - oldElems.length) (.int .uint8 0)
+    let (a, m') := mem.allocHeapBuf newElems sz
     .ok (.addr a) m' .assumed
   | "msrt_free" =>
     match args[0]?.bind Val.asAddr? with
