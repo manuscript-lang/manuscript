@@ -302,6 +302,9 @@ bool hir_is_look_or_ref(const MsCheckProgram *prog, MsTy ty) {
 
 bool hir_is_copy_ty(MsCheckProgram *prog, MsTy ty) {
   if (ty == MS_TY_NONE) return true;
+  const MsBuiltin bi = ms_ty_builtin(&prog->types, ty);
+  if (ms_builtin_is_meta_comptime(bi)) return true;
+  if (ms_builtin_is_meta_partial(bi)) return false;
   if (hir_is_look_or_ref(prog, ty)) return false;
   if (ms_ty_kind(&prog->types, ty) == MS_TY_NATIVE && !ms_check_holds_resource(prog, ty)) return true;
   return !hir_ty_needs_clone(prog, ty);

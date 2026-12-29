@@ -546,10 +546,9 @@ static void audit_expr(void *ctx, const MsExpr *e) {
     for (uint32_t i = 0; i < e->u.match.arms.len; i++) {
       for (uint32_t at = 0; at < e->u.match.arms.ptr[i]->bindings.len; at++) {
         const MsArmBinding b = e->u.match.arms.ptr[i]->bindings.ptr[at];
-        if (!ms_scope_has(&p->program->modules.ptr[p->module].scope, b.name) &&
-            ms_facts_type(p->facts, b.id) != MS_TY_NONE && !is_case_name(p->program, b.name)) {
-          un_add(p, b.id, b.name, b.pos);
-        }
+        const MsRef *ref = ms_facts_ref(p->facts, b.id);
+        if ((ref == NULL || ref->kind != MS_REF_TYPE) && !ms_scope_has(&p->program->modules.ptr[p->module].scope, b.name) &&
+            ms_facts_type(p->facts, b.id) != MS_TY_NONE && !is_case_name(p->program, b.name)) un_add(p, b.id, b.name, b.pos);
       }
     }
   }

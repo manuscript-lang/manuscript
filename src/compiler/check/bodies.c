@@ -23,9 +23,11 @@ void body_push_local(Body *body, MsLocal local) {
 }
 
 static void body_free(Body *body) {
+  body_narrow_reset(body, 0);
   resolver_free(&body->resolver); body_scope_reset(body, 0);
   ms_name_index_give(body->program, &body->local_latest);
   ms_local_list_free(&body->locals); body_narrow_list_free(&body->narrowed);
+  body_type_refine_list_free(&body->type_refines);
   ms_node_journal_free(&body->typed); ms_pending_try_list_free(&body->pending_tries);
 }
 
@@ -168,7 +170,9 @@ static void stmt_bind(Body *body, const MsStmt *stmt) {
     ms_method_match_list_free(&found);
   }
   const MsTy kept = stmt->u.bind.is_mutable ? value : body_lifted_function(body, stmt->u.bind.value, value);
-  bind_pattern_from(body, stmt->u.bind.pattern, declared != MS_TY_NONE ? declared : kept, stmt->u.bind.is_mutable, stmt->u.bind.value);
+  const MsTy final_ty = declared != MS_TY_NONE ? declared : kept;
+  body_check_meta_container(body, stmt->pos, final_ty);
+  bind_pattern_from(body, stmt->u.bind.pattern, final_ty, stmt->u.bind.is_mutable, stmt->u.bind.value);
   if (stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.ty != NULL && stmt->u.bind.ty->kind == MS_TYPE_FN) ms_local_list_last(&body->locals)->written_fn = true;
   const MsExprKind written = stmt->u.bind.value->kind;
   if (stmt->u.bind.pattern->kind == MS_P_NAME && stmt->u.bind.ty == NULL && !stmt->u.bind.is_mutable && (written == MS_E_LAMBDA || written == MS_E_MEMBER || written == MS_E_APPLY)) {
@@ -244,7 +248,9 @@ static void stmt_if(Body *body, const MsStmt *stmt) {
 
 static void stmt_for(Body *body, const MsStmt *stmt) {
   const MsTy iterable = body_expr(body, stmt->u.each.iter, MS_TY_NONE); MsTy stream_result = MS_TY_NONE;
-  const MsTy element = element_type(body, iterable, &stream_result);
+  const size_t rmark = body->resolver.names.len;
+  MsTy element = body_meta_for_enter(body, stmt, iterable);
+  if (element == MS_TY_NONE) element = element_type(body, iterable, &stream_result);
   if (element == MS_TY_NONE && !ms_ty_has_invalid(&body->program->types, iterable) && !body->quiet) {
     body_reportf(body, stmt->pos, MS_CHECK_TYPE, "for requires List, Set, Map, a ReadStream, or an Iterator, found %T; iterate a collection, e.g. a list literal [1, 2, 3], or implement ReadStream with 'fn var Type.next() T?!' and 'fn var Type.close() Void!', or Iterator with 'fn var Type.next() T?'", iterable);
   } else if (element != MS_TY_NONE && stream_result != MS_TY_NONE) body_check_for_stream(body, stmt->pos, stream_result);
@@ -252,6 +258,7 @@ static void stmt_for(Body *body, const MsStmt *stmt) {
   const MsLocal *local = body_declare(body, stmt->u.each.name, element, MS_REF_LOCAL, false, stmt->id, stmt->pos);
   body->depth--; body_set_ref(body, stmt->id, body_local_ref(body, local)); body_set_type(body, stmt->id, element);
   body_block(body, stmt->u.each.body); body_scope_reset(body, mark);
+  resolver_leave(body, rmark);
 }
 
 static bool uninferred_call(const Body *body, const MsExpr *expr) {
@@ -275,7 +282,7 @@ static void statement(Body *body, const MsStmt *stmt) {
   case MS_S_RETURN: {
     const MsTyTable *t = &body->program->types;
     const bool prev_settled = body->settling && body->returned != MS_TY_NONE && !ms_ty_has_invalid(t, body->returned) && !body_has_foreign_variable(body, body->returned);
-    const MsTy want = body->result != MS_TY_NONE ? body->result : (prev_settled ? body->returned : MS_TY_NONE);
+    const MsTy want = body_apply_refine(body, body->result != MS_TY_NONE ? body->result : (prev_settled ? body->returned : MS_TY_NONE));
     if (stmt->u.expr != NULL) {
       body->saw_return = true;
       const MsTy returned = want == MS_TY_NONE && body->hint != MS_TY_NONE ? body_expr(body, stmt->u.expr, body->hint) : body_expect(body, stmt->u.expr, want, CONTEXT_TEXT("the return value"));
@@ -351,6 +358,7 @@ static void function_decl(Body *body, const MsSymbol *sym) {
 }
 
 static void method_decl(Body *body, const MsMethod *method) {
+  body_check_meta_escape_method(body, method);
   const MsMethodEntry *e = ms_check_method_at(body->program, body->module, method->id);
   if (e == NULL) return;
   const size_t mark = body->resolver.names.len, scope = body_scope_mark(body), narrow = body_narrow_mark(body);
@@ -386,6 +394,7 @@ static void declaration(Body *body, const MsDecl *decl) {
   body->next_local = 0; body->result = MS_TY_NONE; body->returned = MS_TY_NONE; body->returned_expr = NULL; body->saw_return = false; body->settling = false;
   switch ((MsDeclKind)decl->kind) {
   case MS_D_FN: {
+    body_check_meta_escape_decl(body, decl);
     const MsSymbol *sym = symbol_of(body, decl);
     if (sym != NULL && sym->ty != MS_TY_NONE) { if (decl->u.fn.external) body_check_extern(body, decl, sym->ty); else function_decl(body, sym); }
     break;
@@ -409,15 +418,20 @@ static void declaration(Body *body, const MsDecl *decl) {
     if (declared != MS_TY_NONE && value != MS_TY_NONE && !rejected) body_check_assignable(body, decl->u.konst.value, value, declared, (Context){0});
     const MsSymbol *sym = symbol_of(body, decl);
     if (sym != NULL && sym->ty == MS_TY_NONE) { const MsTy inf = declared != MS_TY_NONE ? declared : value; if (inf != MS_TY_NONE) body->program->symbols.ptr[sym - body->program->symbols.ptr].ty = inf; }
+    body_check_meta_escape_decl(body, decl);
     body_report_decimal_literals(body, decl->u.konst.value);
     break;
   }
   case MS_D_TYPE:
+    body_check_meta_escape_decl(body, decl);
     if (!ms_check_decl_is_c_struct(decl)) report_optionals_last(body, decl->u.type.fields, true);
     field_defaults(body, decl->u.type.fields, symbol_of(body, decl));
     if (ms_check_decl_is_c_struct(decl)) body_check_c_struct(body, decl, symbol_of(body, decl));
     break;
-  case MS_D_ENUM: for (uint32_t i = 0; i < decl->u.enumeration.cases.len; i++) field_defaults(body, decl->u.enumeration.cases.ptr[i]->fields, NULL); break;
+  case MS_D_ENUM:
+    body_check_meta_escape_decl(body, decl);
+    for (uint32_t i = 0; i < decl->u.enumeration.cases.len; i++) field_defaults(body, decl->u.enumeration.cases.ptr[i]->fields, NULL);
+    break;
   case MS_D_INTERFACE: {
     if (decl->u.iface.methods.len == 0 && ms_check_is_user_module(body->program, body->module) && !body->quiet) body_reportf(body, decl->pos, MS_CHECK_TYPE, "an interface declares at least one operation; only the standard library declares a property without operations, like `Data`");
     const MsSymbol *sym = symbol_of(body, decl);

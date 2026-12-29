@@ -182,6 +182,15 @@ typedef struct HirCapture {
 } HirCapture;
 MS_LIST_DEFINE(HirCaptureList, hir_capture_list, HirCapture)
 
+typedef struct HirMetaLoop {
+  HirBlock head_bb, body_bb, step_bb, exit_bb;
+  HirLocal loop_var;
+  MsTy iter_ty;
+  MsTy elem_ty;
+  bool is_cases;
+} HirMetaLoop;
+MS_LIST_DEFINE(HirMetaLoopList, hir_meta_loop_list, HirMetaLoop)
+
 typedef struct HirFunc {
   uint32_t id;
   uint32_t module;
@@ -197,6 +206,7 @@ typedef struct HirFunc {
   HirProjList projs;
   HirPlaceList places;
   HirBlockList blocks;
+  HirMetaLoopList meta_loops;
 } HirFunc;
 MS_LIST_DEFINE(HirFuncList, hir_func_list, HirFunc)
 
@@ -250,7 +260,8 @@ static inline bool hir_ty_is_scalar_copy(const MsCheckProgram *prog, MsTy ty) {
   if (ms_ty_is(t, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(t, ty) == 1) {
     return hir_ty_is_scalar_copy(prog, ms_ty_args(t, ty)[0]);
   }
-  return ms_ty_is(t, ty, MS_BUILTIN_Ref) || ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr);
+  return ms_builtin_is_meta_comptime(ms_ty_builtin(t, ty)) || ms_ty_is(t, ty, MS_BUILTIN_Ref) ||
+         ms_ty_is(t, ty, MS_BUILTIN_Ptr) || ms_ty_is(t, ty, MS_BUILTIN_ConstPtr);
 }
 
 static inline bool hir_expr_may_mutate(const MsFacts *facts, const MsExpr *e) {

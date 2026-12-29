@@ -457,11 +457,12 @@ MS_NODISCARD static bool type_field(Parser *p) {
   if (!member_name(p, &names[0]) || !group_names(p, names, &nnames)) return false;
   const size_t type_at = p->at; size_t end = type_at;
   for (size_t i = 0; i < nnames; i++) {
-    p->at = type_at; MsTypeRef *ty = NULL; MsExpr *def = NULL;
+    p->at = type_at; MsTypeRef *ty = NULL; MsExpr *def = NULL; bool implied = false;
     if (!(parse_kind(p) == MS_T_Amp ? parse_typ(p, &ty) : parse_name_type(p, names[i], &ty))) return false;
     if (parse_take(p, MS_T_Assign)) { if (!parse_expression(p, 0, &def)) return false; }
-    else def = implicit_none(p, ty);
-    end = p->at; parse_push_ptr(p, parse_mk_param(p, names[i].pos, parse_sym(p, names[i]), ty, def, false, false));
+    else { def = implicit_none(p, ty); implied = def != NULL; }
+    end = p->at; MsParam *field = parse_mk_param(p, names[i].pos, parse_sym(p, names[i]), ty, def, false, false);
+    field->implied_default = implied; parse_push_ptr(p, field);
   }
   p->at = end; return parse_end(p);
 }

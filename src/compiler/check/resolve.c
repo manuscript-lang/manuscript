@@ -247,6 +247,17 @@ static MsTy apply(Resolver *resolver, MsTy base, const MsTypeRef *type) {
     if (program->stage == MS_STAGE_DECLARATIONS) ms_pending_bound_list_push(&program->pending_bounds, (MsPendingBound){resolver->module, type->pos, applied, 0, NULL, 0});
     else report_unsatisfied(program, resolver->module, type->pos, applied);
   }
+  if (resolver->report && !ms_check_is_meta_module(program, resolver->module) &&
+      !ms_builtin_is_meta_comptime(outer) && !ms_builtin_is_meta_partial(outer) && outer != MS_BUILTIN_CasePayload && outer != MS_BUILTIN_Ref) {
+    for (size_t i = 0; i < args.len; i++) {
+      if (outer == MS_BUILTIN_Nullable && args.len == 1 && ms_ty_is(&program->types, ms_ty_unref(&program->types, args.ptr[0]), MS_BUILTIN_CasePayload)) continue;
+      if (ms_ty_contains_meta_non_escapable(&program->types, args.ptr[i])) {
+        ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE,
+                         "compile-time meta type %T cannot be stored in %T; extract plain values like String or UInt instead", args.ptr[i], applied);
+        break;
+      }
+    }
+  }
   ms_ty_list_free(&args);
   return applied;
 }
@@ -755,21 +766,38 @@ static void report_edge(FinPass *pass, const FinEdge *edge) {
   ms_check_report(pass->program, program->symbols.ptr[edge->owner].module, edge->pos, MS_CODE(3040, 0), ms_strbuild_finish(&text));
 }
 
+static bool fin_args_safe(MsTyTable *types, const MsTy *active, size_t ac, const MsTy *next, size_t nc, const MsTy *vars, const MsTy *args, size_t nvars) {
+  if (ac != nc) return false;
+  for (size_t i = 0; i < ac; i++) {
+    if (active[i] == next[i]) continue;
+    if (ms_ty_kind(types, next[i]) != MS_TY_VARIABLE) return false;
+    const MsTyVariable *rec = ms_ty_variable(types, next[i]);
+    if (rec == NULL || rec->meta_owner == MS_TY_NONE) return false;
+    const MsTy owner = ms_ty_subst(types, rec->meta_owner, vars, args, nvars);
+    if (ms_ty_kind(types, owner) != MS_TY_VARIABLE && ms_ty_has_variable(types, owner)) return false;
+  }
+  return true;
+}
+
 static void visit_fin(FinPass *pass, MsSymbolId id, const MsTy *args, size_t count) {
   MsCheckProgram *program = pass->program;
   for (size_t i = 0; i < pass->visited.len; i++)
     if (pass->visited.ptr[i].id == id && same_arguments(pass->visited.ptr[i].args, pass->visited.ptr[i].count, args, count)) return;
   fin_visit_list_push(&pass->visited, (FinVisit){.id = id, .args = args, .count = count});
   FinNode *node = &pass->nodes[id]; node->active = args; node->active_count = count;
+  const size_t nvars = count < node->variable_count ? count : node->variable_count;
   for (size_t i = 0; i < node->edges.len; i++) {
     const FinEdge *edge = &node->edges.ptr[i];
     if (!pass->nodes[edge->target].recursive) continue;
     const size_t wanted = edge->arg_count;
     MsTy *next = MS_ARENA_NEW_ARRAY(&program->arena, MsTy, wanted + 1);
     for (size_t at = 0; at < wanted; at++)
-      next[at] = ms_ty_subst(&program->types, edge->args[at], node->variables, args, count < node->variable_count ? count : node->variable_count);
+      next[at] = ms_ty_subst(&program->types, edge->args[at], node->variables, args, nvars);
     const FinNode *target = &pass->nodes[edge->target];
-    if (target->active != NULL) { if (!same_arguments(target->active, target->active_count, next, wanted)) report_edge(pass, edge); continue; }
+    if (target->active != NULL) {
+      if (!fin_args_safe(&program->types, target->active, target->active_count, next, wanted, node->variables, args, nvars)) report_edge(pass, edge);
+      continue;
+    }
     visit_fin(pass, edge->target, next, wanted);
   }
   node->active = NULL;

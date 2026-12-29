@@ -168,7 +168,11 @@ static MsTy symbol_expr(Body *body, const MsExpr *expr, MsName name, const MsSym
 static MsTy name_expr(Body *body, const MsExpr *expr, MsTy expected) {
   const MsName name = expr->u.sym; const MsLocal *local = body_find_any_local(body, name);
   if (local != NULL && local->rejected) { body_report_unknown_binding(body, expr->pos, name, true); return MS_TY_NONE; }
-  if (local != NULL) { body_set_ref(body, expr->id, body_local_ref(body, local)); return local->narrowed != MS_TY_NONE ? local->narrowed : local->ty; }
+  if (local != NULL) {
+    body_set_ref(body, expr->id, body_local_ref(body, local));
+    const MsTy raw = local->narrowed != MS_TY_NONE ? local->narrowed : local->ty;
+    return body_apply_refine(body, raw);
+  }
   const MsSymbol *sym = body_find_symbol(body, name);
   if (sym != NULL) return symbol_expr(body, expr, name, sym, expected);
   uint32_t ns_target = 0;
@@ -231,7 +235,7 @@ static bool type_member(Body *body, const MsExpr *expr, MsTy expected, MsTy *ty)
   if (body_report_type_member(body, expr->pos, owner, expr->u.member.name, false)) return *ty = MS_TY_NONE, true;
   uint32_t index = 0; const MsTyCase *kase = body_case_of(body, owner, expr->u.member.name, &index);
   if (kase != NULL) {
-    if (kase->fields.len == 0) (void)body_opaque_deniedf(body, expr->pos, owner, MS_CHECK_TYPE, "case %N cannot be built here", expr->u.member.name);
+    if (kase->fields.len == 0) { (void)body_opaque_deniedf(body, expr->pos, owner, MS_CHECK_TYPE, "case %N cannot be built here", expr->u.member.name); body_check_meta_construct(body, expr->pos, owner); }
     const MsTy inf = !applied && kase->fields.len == 0 ? infer_case_owner(body, expr, owner, expected) : owner;
     body_set_ref(body, expr->id, (MsRef){.kind = MS_REF_CASE, .index = index, .owner = inf != MS_TY_NONE ? inf : owner});
     *ty = inf;

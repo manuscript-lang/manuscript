@@ -831,6 +831,7 @@ void ms_hir_program_free(HirProgram *hir) {
     HirFunc *fn = &hir->funcs.ptr[i];
     for (size_t b = 0; b < fn->blocks.len; b++) hir_stmt_list_free(&fn->blocks.ptr[b].stmts);
     hir_block_list_free(&fn->blocks);
+    hir_meta_loop_list_free(&fn->meta_loops);
     hir_place_list_free(&fn->places);
     hir_proj_list_free(&fn->projs);
     hir_capture_list_free(&fn->captures);

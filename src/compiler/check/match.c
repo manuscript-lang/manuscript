@@ -20,7 +20,15 @@ typedef struct ArmState {
   MatchIntRange *ranges;
 } ArmState;
 
-typedef struct ArmScope { MsLocal *locals; size_t count; } ArmScope;
+typedef struct ArmScope {
+  MsLocal *locals;
+  size_t count;
+  MsName *type_names;
+  MsTy *type_vars;
+  size_t type_count;
+  BodyTypeRefine *refines;
+  size_t refine_count;
+} ArmScope;
 
 static const MsTyCase *arm_case(Body *body, const MsExpr *path, MsTy scrutinee, uint32_t *index) {
   return path != NULL && (path->kind == MS_E_MEMBER || path->kind == MS_E_NAME)
@@ -398,6 +406,10 @@ typedef struct ArmBound { MsName name; MsTy ty; uint32_t local; bool matched; } 
 static ArmScope arm_statements(Body *body, const MsArm *arm, MsTy scrutinee, ArmState *state) {
   check_arm(body, state, arm);
   const size_t mark = body_scope_mark(body);
+  const size_t rmark = body->resolver.names.len;
+  const size_t nmark = body_narrow_mark(body);
+  const size_t tmark = body->type_refines.len;
+  const bool is_meta = body_meta_is_typeinfo_match(body, scrutinee);
   body->depth++;
   const uint32_t npats = ms_arm_pat_count(arm);
   ArmBound *first_bounds = NULL;
@@ -418,8 +430,18 @@ static ArmScope arm_statements(Body *body, const MsArm *arm, MsTy scrutinee, Arm
     const uint32_t declared = pat.bare && kase != NULL ? 0 : pat.bindings.len;
     if (pi == 0) {
       first_bounds = declared > 0 ? MS_ARENA_NEW_ARRAY(&body->program->arena, ArmBound, declared) : NULL;
+      MsTy meta_targs[4] = {0};
+      uint32_t nmeta_targs = 0;
       for (uint32_t at = 0; at < declared; at++) {
         const MsArmBinding ab = pat.bindings.ptr[at];
+        if (is_meta && body_meta_field_is_type_arg(body, kase, at)) {
+          if (npats > 1 && !pat_binding_is_wild(body, ab.name) && state->report) {
+            body_reportf(body, ab.pos, MS_CHECK_TYPE, "type argument binding %N cannot be combined with '|'; match it in a separate arm or discard with '_'", ab.name);
+          }
+          const MsTy tv = body_meta_bind_type_arg(body, scrutinee, kase, at, ab);
+          if (nmeta_targs < 4) meta_targs[nmeta_targs++] = tv;
+          continue;
+        }
         const MsTy ty = concrete != MS_TY_NONE ? concrete : kase != NULL ? payload(body, scrutinee, kase, at) : bare_payload(body, pat.bare, scrutinee);
         const uint32_t loc = body_declare(body, ab.name, ty, MS_REF_LOCAL, false, ab.id, pat.pos)->id;
         body_set_type(body, ab.id, ty);
@@ -429,11 +451,19 @@ static ArmScope arm_statements(Body *body, const MsArm *arm, MsTy scrutinee, Arm
           first_bounds[first_nbounds++] = (ArmBound){.name = ab.name, .ty = ty, .local = loc};
         }
       }
+      if (is_meta && npats == 1 && kase != NULL) body_meta_refine_arm(body, scrutinee, kase, meta_targs, nmeta_targs);
     } else {
       for (uint32_t b = 0; b < first_nbounds; b++) first_bounds[b].matched = false;
       bool mismatch = false;
       for (uint32_t at = 0; at < declared; at++) {
         const MsArmBinding ab = pat.bindings.ptr[at];
+        if (is_meta && body_meta_field_is_type_arg(body, kase, at)) {
+          if (!pat_binding_is_wild(body, ab.name) && state->report) {
+            body_reportf(body, ab.pos, MS_CHECK_TYPE, "type argument binding %N cannot be combined with '|'; match it in a separate arm or discard with '_'", ab.name);
+          }
+          body_set_ref(body, ab.id, (MsRef){.kind = MS_REF_TYPE});
+          continue;
+        }
         const MsTy ty = concrete != MS_TY_NONE ? concrete : kase != NULL ? payload(body, scrutinee, kase, at) : bare_payload(body, pat.bare, scrutinee);
         body_set_type(body, ab.id, ty);
         if (pat_binding_is_wild(body, ab.name)) continue;
@@ -456,21 +486,55 @@ static ArmScope arm_statements(Body *body, const MsArm *arm, MsTy scrutinee, Arm
   }
 
   body_statements(body, arm->body);
-  ArmScope kept = {.count = body->locals.len - mark, .locals = MS_ARENA_NEW_ARRAY(&body->program->arena, MsLocal, body->locals.len - mark + 1)};
+  ArmScope kept = {
+      .count = body->locals.len - mark,
+      .locals = MS_ARENA_NEW_ARRAY(&body->program->arena, MsLocal, body->locals.len - mark + 1),
+      .type_count = body->resolver.names.len - rmark,
+      .refine_count = body->type_refines.len - tmark,
+  };
   for (size_t at = 0; at < kept.count; at++) kept.locals[at] = body->locals.ptr[mark + at];
+  if (kept.type_count > 0) {
+    kept.type_names = MS_ARENA_NEW_ARRAY(&body->program->arena, MsName, kept.type_count);
+    kept.type_vars = MS_ARENA_NEW_ARRAY(&body->program->arena, MsTy, kept.type_count);
+    for (size_t at = 0; at < kept.type_count; at++) {
+      kept.type_names[at] = body->resolver.names.ptr[rmark + at];
+      kept.type_vars[at] = body->resolver.types.ptr[rmark + at];
+    }
+  }
+  if (kept.refine_count > 0) {
+    kept.refines = MS_ARENA_NEW_ARRAY(&body->program->arena, BodyTypeRefine, kept.refine_count);
+    for (size_t at = 0; at < kept.refine_count; at++) kept.refines[at] = body->type_refines.ptr[tmark + at];
+  }
   body->depth--;
   body_scope_reset(body, mark);
+  body_narrow_reset(body, nmark);
+  ms_name_list_truncate(&body->resolver.names, rmark);
+  ms_ty_list_truncate(&body->resolver.types, rmark);
   return kept;
 }
 
 static MsTy arm_value(Body *body, const MsArm *arm, const ArmScope *kept, MsTy expected, const ArmState *state) {
   const size_t mark = body_scope_mark(body);
+  const size_t rmark = body->resolver.names.len;
+  const size_t nmark = body_narrow_mark(body);
   body->depth++;
   for (size_t at = 0; at < kept->count; at++) body_push_local(body, kept->locals[at]);
+  for (size_t at = 0; at < kept->type_count; at++) {
+    ms_name_list_push(&body->resolver.names, kept->type_names[at]);
+    ms_ty_list_push(&body->resolver.types, kept->type_vars[at]);
+  }
+  for (size_t at = 0; at < kept->refine_count; at++) {
+    const BodyTypeRefine r = kept->refines[at];
+    if (r.refined != MS_TY_NONE) body_push_type_refine(body, r.var, r.refined);
+    else if (r.added_bound != MS_TY_NONE) body_push_bound_refine(body, r.var, r.added_bound);
+  }
   const bool settled = expected != MS_TY_NONE && !state->discarded && !body_has_foreign_variable(body, expected);
   const MsTy value = arm->value == NULL ? MS_TY_NONE : settled ? body_expect(body, arm->value, expected, (Context){0}) : body_expr(body, arm->value, expected);
   body->depth--;
   body_scope_reset(body, mark);
+  body_narrow_reset(body, nmark);
+  ms_name_list_truncate(&body->resolver.names, rmark);
+  ms_ty_list_truncate(&body->resolver.types, rmark);
   return value;
 }
 
@@ -668,11 +732,13 @@ size_t body_narrow_mark(const Body *body) { return body->narrowed.len; }
 void body_narrow_reset(Body *body, size_t mark) {
   while (body->narrowed.len > mark) {
     const BodyNarrow *e = &body->narrowed.ptr[--body->narrowed.len];
-    body->locals.ptr[e->local].narrowed = e->previous;
+    if (e->local == SIZE_MAX) body_pop_type_refine(body);
+    else body->locals.ptr[e->local].narrowed = e->previous;
   }
 }
 void body_narrow(Body *body, const MsExpr *cond, bool truth) {
   if (cond->kind == MS_E_UNARY && cond->op == MS_U_NOT) { body_narrow(body, cond->u.bin.left, !truth); return; }
+  if (cond->kind == MS_E_CALL) { body_narrow_meta_cond(body, cond, truth); return; }
   if (cond->kind != MS_E_BINARY) return;
   const MsBinaryOp op = (MsBinaryOp)cond->op;
   if ((op == MS_B_AND && truth) || (op == MS_B_OR && !truth)) { body_narrow(body, cond->u.bin.left, truth); body_narrow(body, cond->u.bin.right, truth); return; }
@@ -680,7 +746,8 @@ void body_narrow(Body *body, const MsExpr *cond, bool truth) {
   const MsExpr *l = cond->u.bin.left, *r = cond->u.bin.right;
   const MsExpr *name = body_is_none_name(body, r) ? l : body_is_none_name(body, l) ? r : NULL;
   const MsLocal *found = name != NULL && name->kind == MS_E_NAME ? body_find_local(body, name->u.sym) : NULL;
-  const MsTy inner = found != NULL ? ms_ty_unwrap_nullable(&body->program->types, found->ty) : MS_TY_NONE;
+  const MsTy eff = found != NULL ? body_apply_refine(body, found->ty) : MS_TY_NONE;
+  const MsTy inner = eff != MS_TY_NONE ? ms_ty_unwrap_nullable(&body->program->types, eff) : MS_TY_NONE;
   if (found == NULL || found->is_var || found->rejected || found->narrowed != MS_TY_NONE || inner == MS_TY_NONE) return;
   const size_t idx = (size_t)(found - body->locals.ptr);
   body_narrow_list_push(&body->narrowed, (BodyNarrow){.local = idx, .previous = found->narrowed});
@@ -702,7 +769,10 @@ bool body_use_is_narrowed(const Body *body, const MsExpr *expr) {
 }
 void body_note_narrowing(Body *body, const MsExpr *expr, MsTy read) {
   const MsLocal *local = body_find_local(body, expr->u.sym);
-  if (local == NULL || local->narrowed == MS_TY_NONE || local->narrowed != read) return;
-  body_set_type(body, expr->id, local->ty);
-  if (!body_use_is_narrowed(body, expr)) ms_facts_add_conversion(body->facts, &(MsConversion){expr->id, MS_CONV_NARROW, local->ty, read});
+  if (local == NULL || local->narrowed == MS_TY_NONE) return;
+  const MsTy narrowed = body_apply_refine(body, local->narrowed);
+  if (narrowed != read) return;
+  const MsTy from = body_apply_refine(body, local->ty);
+  body_set_type(body, expr->id, from);
+  if (!body_use_is_narrowed(body, expr)) ms_facts_add_conversion(body->facts, &(MsConversion){expr->id, MS_CONV_NARROW, from, read});
 }

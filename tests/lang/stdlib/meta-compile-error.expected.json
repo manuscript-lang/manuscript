@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "phase": "run",
+  "oracle": "Manuscript 2026.12.1",
+  "expected": {
+    "exit_code": 1,
+    "stdout": "",
+    "stderr": "compile_error: require_int does not support String\n  while lowering `require_int`\n\n"
+  }
+}
