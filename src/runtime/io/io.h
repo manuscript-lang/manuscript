@@ -15,6 +15,7 @@ typedef enum MsPoolWait { MS_POOL_DONE = 0, MS_POOL_TIMED_OUT = 1, MS_POOL_CANCE
 
 MS_NONNULL_ARGS(1, 2) MsPoolWait ms_pool_run(MsPoolJobFn run, MsPoolJobFn release, void *data, int64_t timeout_ns);
 MS_NONNULL_ARGS(1) MsPoolWait ms_pool_run_shielded(MsPoolJobFn run, void *data);
+MS_NONNULL_ARGS(1) MsPoolWait ms_pool_run_interruptible(MsPoolJobFn run, MsPoolJobFn on_cancel, void *data);
 MS_NONNULL bool ms_pool_admit(size_t bytes, bool *cancelled);
 void ms_pool_release(void);
 bool ms_pool_on_thread(void);

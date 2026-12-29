@@ -134,20 +134,34 @@ MsPoolWait ms_pool_run(MsPoolJobFn run, MsPoolJobFn release, void *data, int64_t
   return outcome;
 }
 
-MsPoolWait ms_pool_run_shielded(MsPoolJobFn run, void *data) {
+MsPoolWait ms_pool_run_interruptible(MsPoolJobFn run, MsPoolJobFn on_cancel, void *data) {
   PoolJob *j = pool_submit_or_inline(run, NULL, data);
   if (j == NULL) return MS_POOL_DONE;
   const uint32_t got = ms_token_park(j->token, -1);
   if (got != 0) {
+    if (on_cancel != NULL) on_cancel(data);
     uv_mutex_lock(&pool.lock);
     atomic_fetch_add(&pool.finish_waiters, 1);
-    while (atomic_load(&j->state) != JOB_DONE) uv_cond_wait(&pool.finished, &pool.lock);
+    while (atomic_load(&j->state) != JOB_DONE) {
+      if (on_cancel != NULL) {
+        (void)uv_cond_timedwait(&pool.finished, &pool.lock, 5000000ULL);
+        if (atomic_load(&j->state) != JOB_DONE) {
+          uv_mutex_unlock(&pool.lock);
+          on_cancel(data);
+          uv_mutex_lock(&pool.lock);
+        }
+      } else {
+        uv_cond_wait(&pool.finished, &pool.lock);
+      }
+    }
     atomic_fetch_sub(&pool.finish_waiters, 1);
     uv_mutex_unlock(&pool.lock);
   }
   pool_job_unref(j);
   return (got & MS_WAIT_CANCELLED) != 0 ? MS_POOL_CANCELLED : MS_POOL_DONE;
 }
+
+MsPoolWait ms_pool_run_shielded(MsPoolJobFn run, void *data) { return ms_pool_run_interruptible(run, NULL, data); }
 
 bool ms_pool_admit(size_t bytes, bool *cancelled) {
   *cancelled = false;

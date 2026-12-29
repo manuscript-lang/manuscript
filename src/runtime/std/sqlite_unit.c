@@ -29,6 +29,10 @@ uint8_t msstd_sqlite_col_type(void *stmt_h, int64_t index, int64_t *out, MsErr *
 uint8_t msstd_sqlite_col_text(void *stmt_h, int64_t index, MsString *out, MsErr *err);
 uint8_t msstd_sqlite_col_blob(void *stmt_h, int64_t index, MsBytes *out, MsErr *err);
 uint8_t msstd_sqlite_limit(void *db_h, int64_t id, int64_t value, int64_t *out, MsErr *err);
+uint8_t msstd_sqlite_prepare_cached(void *db_h, const MsString *sql, void **out, MsErr *err);
+uint8_t msstd_sqlite_snapshot(void *db_h, const MsString *schema, MsBytes *out, MsErr *err);
+uint8_t msstd_sqlite_open_snapshot(const MsBytes *data, int64_t mode, uint8_t foreign_keys, int64_t busy_timeout_ms,
+                                   void **out, MsErr *err);
 
 #define CHECK(cond)                                                                          \
   do {                                                                                       \
@@ -139,8 +143,94 @@ static void test_guards_and_limits(void) {
   ms_err_release(&err);
 }
 
+static void test_cache_offsets_and_snapshots(void) {
+  void *db = NULL;
+  MsErr err = {0};
+  MsString mem = str(":memory:");
+  CHECK(msstd_sqlite_open(&mem, MS_SQLITE_OPEN_READWRITE_CREATE, 0, 0, 1, 0, &db, &err) == MS_STATUS_OK);
+  ms_string_release(&mem);
+
+  /* Error offset & snippet on syntax error. */
+  void *bad = NULL;
+  MsString bad_sql = str("SELECT * FORM missing_tbl");
+  CHECK(msstd_sqlite_prepare(db, &bad_sql, &bad, &err) != MS_STATUS_OK && bad == NULL);
+  const MsSpan emsg = ms_span_of(err.text, (size_t)err.len);
+  size_t pos = 0;
+  CHECK(ms_span_find(emsg, ms_span_of_text("at offset 9"), &pos));
+  CHECK(ms_span_find(emsg, ms_span_of_text("near \"FORM"), &pos));
+  ms_string_release(&bad_sql);
+  ms_err_release(&err);
+
+  /* Statement cache hit returns the same underlying sqlite3_stmt* and handles reentrant checkout + eviction. */
+  MsString q = str("SELECT 42");
+  void *s1 = NULL;
+  CHECK(msstd_sqlite_prepare_cached(db, &q, &s1, &err) == MS_STATUS_OK);
+  sqlite3_stmt *raw1 = ((MsSqliteStmt *)s1)->stmt;
+  CHECK(msstd_sqlite_stmt_close(s1, &err) == MS_STATUS_OK);
+  ms_sqlite_stmt_free(s1);
+
+  void *s2 = NULL;
+  CHECK(msstd_sqlite_prepare_cached(db, &q, &s2, &err) == MS_STATUS_OK);
+  CHECK(((MsSqliteStmt *)s2)->stmt == raw1);
+  /* Reentrant checkout of same SQL prepares a second distinct statement. */
+  void *s3 = NULL;
+  CHECK(msstd_sqlite_prepare_cached(db, &q, &s3, &err) == MS_STATUS_OK);
+  CHECK(((MsSqliteStmt *)s3)->stmt != raw1);
+  CHECK(msstd_sqlite_stmt_close(s3, &err) == MS_STATUS_OK);
+  ms_sqlite_stmt_free(s3);
+  CHECK(msstd_sqlite_stmt_close(s2, &err) == MS_STATUS_OK);
+  ms_sqlite_stmt_free(s2);
+  ms_string_release(&q);
+
+  /* Eviction beyond MS_SQLITE_STMT_CACHE_MAX (64) without leaks. */
+  for (int i = 0; i < 80; i++) {
+    char buf[32];
+    (void)snprintf(buf, sizeof buf, "SELECT %d", i);
+    MsString sq = str(buf);
+    void *si = NULL;
+    CHECK(msstd_sqlite_prepare_cached(db, &sq, &si, &err) == MS_STATUS_OK);
+    CHECK(msstd_sqlite_stmt_close(si, &err) == MS_STATUS_OK);
+    ms_sqlite_stmt_free(si);
+    ms_string_release(&sq);
+  }
+  CHECK(((MsSqliteDb *)db)->cache_count == MS_SQLITE_STMT_CACHE_MAX);
+
+  /* Snapshot serialize & deserialize round-trip, read-only check, and corrupt rejection. */
+  MsString ddl = str("CREATE TABLE kv (k TEXT PRIMARY KEY, v INT); INSERT INTO kv VALUES ('a', 7);");
+  CHECK(msstd_sqlite_exec_script(db, &ddl, &err) == MS_STATUS_OK);
+  ms_string_release(&ddl);
+
+  MsString main_s = str("main");
+  MsBytes snap = {0};
+  CHECK(msstd_sqlite_snapshot(db, &main_s, &snap, &err) == MS_STATUS_OK && snap.len > 0);
+  ms_string_release(&main_s);
+
+  void *ro = NULL;
+  CHECK(msstd_sqlite_open_snapshot(&snap, MS_SQLITE_OPEN_READONLY, 1, 0, &ro, &err) == MS_STATUS_OK);
+  MsString ins = str("INSERT INTO kv VALUES ('b', 8)");
+  CHECK(msstd_sqlite_exec_script(ro, &ins, &err) == MS_STATUS_READ_ONLY);
+  ms_string_release(&ins);
+  ms_err_release(&err);
+  CHECK(msstd_sqlite_close(ro, &err) == MS_STATUS_OK);
+  ms_sqlite_db_free(ro);
+  ms_bytes_free(&snap);
+
+  MsBytes junk = ms_bytes_from_span(ms_span_of_text("not a sqlite file at all!"));
+  void *corrupt = NULL;
+  CHECK(msstd_sqlite_open_snapshot(&junk, MS_SQLITE_OPEN_READWRITE_CREATE, 1, 0, &corrupt, &err) ==
+        MS_STATUS_INVALID_DATA);
+  CHECK(corrupt == NULL);
+  ms_bytes_free(&junk);
+  ms_err_release(&err);
+
+  CHECK(msstd_sqlite_close(db, &err) == MS_STATUS_OK);
+  ms_sqlite_db_free(db);
+  ms_err_release(&err);
+}
+
 int main(void) {
   test_version_and_empty_binds();
   test_guards_and_limits();
+  test_cache_offsets_and_snapshots();
   return 0;
 }
