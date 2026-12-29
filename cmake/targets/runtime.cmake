@@ -69,7 +69,7 @@ ms_library(ms_std_bignum runtime/std SOURCES bignum.c LINK ms_base ms_values ms_
 ms_library(ms_std_process runtime/std SOURCES system.c host.c os.c process_memory.c proc.c LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 ms_library(ms_std_fs runtime/std SOURCES fs.c fs_stream.c fs_watch.c terminal.c LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 ms_library(ms_std_zlib runtime/std SOURCES zlib.c LINK ms_base ms_values ms_std_text zlib)
-ms_library(ms_std_sqlite runtime/std SOURCES sqlite.c sqlite_stmt.c sqlite_shape.c LINK ms_base ms_values ms_sys ms_io ms_core ms_std_text ms_std_process uv sqlite3)
+ms_library(ms_std_sqlite runtime/std SOURCES sqlite.c sqlite_stmt.c sqlite_shape.c sqlite_vec.c sqlite_policy.c sqlite_pool.c LINK ms_base ms_values ms_sys ms_io ms_core ms_std_text ms_std_process uv sqlite3 m)
 ms_library(ms_std_crypto runtime/std SOURCES crypto.c crypto_pk.c LINK ms_base ms_values ms_std_text openssl_crypto)
 ms_library(ms_std_net runtime/std
   SOURCES net_rt.c net_conn.c net_listen.c tls.c http_curl.c h2_session.c http_serve_rt.c

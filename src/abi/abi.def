@@ -216,3 +216,4 @@ opaque ServeConn
 opaque MsMutex
 opaque SqliteDb
 opaque SqliteStmt
+opaque SqlitePool
