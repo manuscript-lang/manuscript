@@ -1451,7 +1451,15 @@ def msCall {α : Type} (e : Except String α) : Except String α :=
 
 @[simp] theorem msCall_ok {α : Type} (v : α) : msCall (.ok v) = .ok v := rfl
 
-@[simp] theorem msCall_error {α : Type} (msg : String) :
+@[simp] theorem msCall_error_require {α : Type} :
+    msCall (.error "require() precondition failed" : Except String α) =
+      .error "callee precondition failed" := rfl
+
+@[simp] theorem msCall_error_callee {α : Type} :
+    msCall (.error "callee precondition failed" : Except String α) =
+      .error "callee precondition failed" := rfl
+
+theorem msCall_error {α : Type} (msg : String) :
     msCall (.error msg : Except String α) =
       if msg == "require() precondition failed" then .error "callee precondition failed"
       else .error msg := rfl
@@ -1459,6 +1467,29 @@ def msCall {α : Type} (e : Except String α) : Except String α :=
 @[simp] theorem msCall_ite {α : Type} (c : Prop) [Decidable c] (a b : Except String α) :
     msCall (if c then a else b) = if c then msCall a else msCall b := by
   split <;> rfl
+
+@[simp] theorem msCall_bind {α β : Type} (e : Except String α) (f : α → Except String β) :
+    msCall (Except.bind e f) = Except.bind (msCall e) (fun a => msCall (f a)) := by
+  cases e with
+  | ok a => rfl
+  | error msg =>
+    simp only [msCall, Except.bind]
+    split <;> rfl
+
+@[simp] theorem msCall_error_bind {α β : Type} (msg : String) (f : α → Except String β) :
+    Except.bind (msCall (.error msg)) f = msCall (.error msg) := by
+  simp only [msCall]
+  split <;> rfl
+
+@[simp] theorem msCall_isOk {α : Type} (e : Except String α) :
+    (msCall e).isOk = e.isOk := by
+  cases e with
+  | ok _ => rfl
+  | error msg => simp only [msCall]; split <;> rfl
+
+@[simp] theorem msCall_error_ne_ok {α : Type} (msg : String) (v : α) :
+    (msCall (.error msg) = .ok v) ↔ False := by
+  simp only [msCall]; split <;> simp
 
 /-- Helper tactic discharging the arithmetic & lens side-goals of counted-loop induction rewrites. -/
 macro "ms_loop_side" : tactic =>
@@ -1503,15 +1534,56 @@ macro "ms_loop_rw" : tactic =>
     | rw [runLoopBreak_list_find_idx] at *
   ))
 
-/-- Fast checked-op rewrite dispatcher (separated from `ms_loop_rw` so premature loop rewrites
-    cleanly backtrack into `chkSub_ok`/`chkAdd_ok`/`chkMul_ok` with fast `omega` side checks). -/
-macro "ms_chk_rw" : tactic =>
+/-- Fast checked-op rewrite dispatcher that backtracks cleanly across `chkSub`/`chkAdd`/`chkMul`
+    when a side condition fails (e.g. nonlinear products or bound variables under lambdas). -/
+macro "ms_chk_step" : tactic =>
   `(tactic| (
     first
-    | rw [chkSub_ok] at *
-    | rw [chkAdd_ok] at *
-    | rw [chkMul_ok] at *
+    | (focus (rw [chkSub_ok] at *; rotate_left; ms_loop_side))
+    | (focus (rw [chkAdd_ok] at *; rotate_left; ms_loop_side))
+    | (focus (rw [chkMul_ok] at *; rotate_left; ms_loop_side))
   ))
+
+/-- O(1) outer `if`-splitting lemmas that avoid `split`'s internal `simp` blowup on deeply nested
+    `if`/`Except.bind` trees. -/
+theorem ite_prop_of_split {c : Prop} [Decidable c] {a b : Prop}
+    (ht : c → a) (hf : ¬c → b) :
+    if c then a else b := by
+  by_cases h : c <;> simp [h, ht, hf]
+
+theorem ite_eq_of_split {α : Type} {c : Prop} [Decidable c] {a b rhs : α}
+    (ht : c → a = rhs) (hf : ¬c → b = rhs) :
+    (if c then a else b) = rhs := by
+  by_cases h : c <;> simp [h, ht, hf]
+
+theorem ite_bind_eq_of_split {ε α β : Type} {c : Prop} [Decidable c] {a b : Except ε α}
+    {f : α → Except ε β} {rhs : Except ε β}
+    (ht : c → Except.bind a f = rhs) (hf : ¬c → Except.bind b f = rhs) :
+    Except.bind (if c then a else b) f = rhs := by
+  by_cases h : c <;> simp [h, ht, hf]
+
+theorem lawOk_ite_of_split {T R : Type} {c : Prop} [Decidable c] {a b : Except String (T × R)} {P : T → Prop}
+    (ht : c → lawOk a P) (hf : ¬c → lawOk b P) :
+    lawOk (if c then a else b) P := by
+  by_cases h : c <;> simp [h, ht, hf]
+
+theorem except_isOk_ite_of_split {α : Type} {c : Prop} [Decidable c] {a b : Except String α}
+    (ht : c → a.isOk = true) (hf : ¬c → b.isOk = true) :
+    (if c then a else b).isOk = true := by
+  by_cases h : c <;> simp [h, ht, hf]
+
+theorem app2_ite_of_split {α : Type} {β γ : Sort _} {c : Prop} [Decidable c] {a b : α}
+    {f : α → β → γ → Prop} {x : β} {y : γ}
+    (ht : c → f a x y) (hf : ¬c → f b x y) :
+    f (if c then a else b) x y := by
+  by_cases h : c <;> simp [h, ht, hf]
+
+theorem app2_ite_bind_of_split {ε α δ : Type} {β γ : Sort _} {c : Prop} [Decidable c]
+    {a b : Except ε α} {k : α → Except ε δ}
+    {f : Except ε δ → β → γ → Prop} {x : β} {y : γ}
+    (ht : c → f (Except.bind a k) x y) (hf : ¬c → f (Except.bind b k) x y) :
+    f (Except.bind (if c then a else b) k) x y := by
+  by_cases h : c <;> simp [h, ht, hf]
 
 /-- Recursive branch-pruning tactic for acyclic/branching goals after checked-op unfolding. -/
 syntax "ms_tree_acyclic" : tactic
@@ -1537,7 +1609,9 @@ macro_rules
            | ms_loop_side
            | all_goals ms_tree_acyclic)
       | (split at * <;> (
-           try simp only [except_bind_ok, except_bind_err, lawOk_ite, lawOk_ok, lawOk_error,
+           try simp only [except_bind_assoc, except_bind_ok, except_bind_err, lawOk_ite, lawOk_ok, lawOk_error,
+                          msCall_ok, msCall_error_require, msCall_error_callee,
+                          msCall_error_bind, msCall_isOk, msCall_error_ne_ok, msCall_ite, msCall_bind,
                           Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
                           Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
                           decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
@@ -1556,74 +1630,110 @@ theorem except_bind_ok {ε α β : Type} (a : α) (f : α → Except ε β) :
 theorem except_bind_err {ε α β : Type} (e : ε) (f : α → Except ε β) :
     Except.bind (.error e) f = .error e := rfl
 
-/-- Recursive branch-pruning tactic that splits preconditions first, then rewrites counted loops
-    via closed-form induction lemmas before falling back to `ms_tree_acyclic` for checked arithmetic. -/
-syntax "ms_tree_loop" : tactic
-macro_rules
-  | `(tactic| ms_tree_loop) => `(tactic| (
-      first
-      | (with_reducible rfl)
-      | (exact True.intro)
-      | assumption
-      | (symm; assumption)
-      | contradiction
-      | omega
-      | (split at * <;> (
-           try simp only [except_bind_ok, except_bind_err, lawOk_ite, lawOk_ok, lawOk_error,
+theorem except_bind_assoc {ε α β γ : Type} (x : Except ε α) (f : α → Except ε β) (g : β → Except ε γ) :
+    Except.bind (Except.bind x f) g = Except.bind x (fun a => Except.bind (f a) g) := by
+  cases x <;> rfl
+
+/-- Iterative depth-first branch-pruning tactic that splits preconditions in O(1) without
+    `split` simp blowup, rewrites counted loops via closed-form induction lemmas, and falls back
+    to `ms_tree_acyclic` for checked arithmetic. -/
+macro "ms_tree_loop" : tactic =>
+  `(tactic| (
+      repeat (
+        first
+        | (with_reducible rfl)
+        | (exact True.intro)
+        | assumption
+        | (symm; assumption)
+        | contradiction
+        | omega
+        | (with_reducible apply ite_prop_of_split <;> intro)
+        | (with_reducible apply ite_eq_of_split <;> intro)
+        | (with_reducible apply ite_bind_eq_of_split <;> (
+             intro;
+             try simp only [except_bind_assoc, except_bind_ok, except_bind_err, msCall_ok,
+                            msCall_error_require, msCall_error_callee, msCall_error_bind,
+                            Except.error.injEq, reduceCtorEq]))
+        | (with_reducible apply lawOk_ite_of_split <;> (
+             intro;
+             try simp only [lawOk_ok, lawOk_error, msCall_ok, msCall_error_require,
+                            msCall_error_callee, Except.error.injEq, reduceCtorEq]))
+        | (with_reducible apply except_isOk_ite_of_split <;> (
+             intro;
+             try simp only [Except.isOk, Except.toBool, msCall_ok, msCall_isOk]))
+        | (with_reducible apply app2_ite_of_split <;> (
+             intro;
+             try simp only [msCall_ok, msCall_error_require, msCall_error_callee]))
+        | (with_reducible apply app2_ite_bind_of_split <;> (
+             intro;
+             try simp only [except_bind_assoc, except_bind_ok, except_bind_err, msCall_ok,
+                            msCall_error_require, msCall_error_callee, msCall_error_bind]))
+        | (ms_chk_step;
+           try simp only [except_bind_assoc, except_bind_ok, except_bind_err, lawOk_ite, lawOk_ok, lawOk_error,
+                          msCall_ok, msCall_error_require, msCall_error_callee,
+                          msCall_error_bind, msCall_isOk, msCall_error_ne_ok, msCall_ite, msCall_bind,
                           Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
-                          Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
-                          decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
-                          Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true,
-                          MsSet.length_add, MsSet.contains_foldl_add,
-                          List.length_append, List.length_replicate, List.length_map, List.length_range] at *
-           all_goals ms_tree_loop))
-      | (ms_loop_rw <;>
-           first
-           | ms_loop_side
-           | (try simp only [except_bind_ok, except_bind_err, lawOk_ite, lawOk_ok, lawOk_error,
-                             Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
-                             Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
-                             List.length_append, List.length_replicate, List.nil_append,
-                             MsSet.contains_foldl_add] at *
-              all_goals ms_tree_loop))
-      | (focus (ms_chk_rw; rotate_left; (simp only [MirTyKind.intMin, MirTyKind.intMax]; omega);
-                try simp only [except_bind_ok, except_bind_err, lawOk_ite, lawOk_ok, lawOk_error,
+                          reduceCtorEq] at *)
+        | (ms_loop_rw <;>
+             first
+             | ms_loop_side
+             | (try simp only [except_bind_assoc, except_bind_ok, except_bind_err, lawOk_ite, lawOk_ok, lawOk_error,
+                               msCall_ok, msCall_error_require, msCall_error_callee,
+                               msCall_error_bind, msCall_isOk, msCall_error_ne_ok, msCall_ite, msCall_bind,
                                Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
-                               reduceCtorEq] at *;
-                all_goals ms_tree_loop))
-      | (rw [runLoopBreak_list_contains] at * <;>
-           first
-           | ms_loop_side
-           | (try simp only [except_bind_ite, except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
-                             Except.error.injEq, Except.ok.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq] at *
-              all_goals ms_tree_loop))
-      | (try simp only [MirTyKind.inRange, chkAdd, chkSub, chkMul, chkDiv, chkRem, chkNarrow, chkBounds,
-                        inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
-                        evalChk, evalBin, evalBinScalar, evalCmp, evalCmpScalar, evalUnary, evalSelect,
-                        Val.asIntVal?, Val.asBool?, Env.get, Env.set, Env.setMany, Env.empty,
-                        RuntimeTrust.combine, Except.isOk, Except.toBool, bind,
-                        except_bind_ite, except_bind_ok, except_bind_err, pure, Except.pure,
-                        lawOk_ite, lawOk_ok, lawOk_error,
-                        Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
-                        decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
-                        Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-                        Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false,
-                        Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false,
-                        Bool.not_true, Bool.not_false, Bool.false_eq_true, beq_self_eq_true,
-                        List.find?, List.zip, List.map, List.foldl, List.length_append,
-                        List.length_cons, List.length_nil, List.length_set, List.length_reverse,
-                        List.length_replicate, List.length_map, List.length_range, List.nil_append,
-                        List.isEmpty_iff, List.contains_append, List.contains_cons, List.contains_nil,
-                        MsSet.contains_empty, MsSet.contains_add, MsSet.contains_add_self,
-                        MsSet.contains_remove, MsSet.contains_remove_self, MsSet.contains_foldl_add,
-                        MsSet.length_empty, MsSet.length_add, MsSet.isEmpty_empty, MsSet.isEmpty_iff_length_zero,
-                        MsMap.contains_empty, MsMap.contains_add, MsMap.contains_add_self,
-                        MsMap.contains_remove, MsMap.contains_remove_self,
-                        MsMap.get?_empty, MsMap.get?_add, MsMap.get?_add_self,
-                        MsMap.get?_remove, MsMap.get?_remove_self,
-                        MsMap.length_empty, MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero,
-                        beq_iff_eq] at *
-         all_goals ms_tree_acyclic)
+                               Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
+                               List.length_append, List.length_replicate, List.nil_append,
+                               MsSet.contains_foldl_add] at *))
+        | (rw [runLoopBreak_list_contains] at * <;>
+             first
+             | ms_loop_side
+             | (try simp only [except_bind_assoc, except_bind_ite, except_bind_ok, except_bind_err,
+                               msCall_ok, msCall_error_require, msCall_error_callee,
+                               msCall_error_bind, msCall_isOk, msCall_error_ne_ok, msCall_ite, msCall_bind,
+                               Except.isOk, Except.toBool,
+                               Except.error.injEq, Except.ok.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq] at *))
+        | (split at * <;> (
+             try simp only [except_bind_assoc, except_bind_ok, except_bind_err, lawOk_ite, lawOk_ok, lawOk_error,
+                            msCall_ok, msCall_error_require, msCall_error_callee,
+                            msCall_error_bind, msCall_isOk, msCall_error_ne_ok, msCall_ite, msCall_bind,
+                            Except.isOk, Except.toBool, Except.error.injEq, Except.ok.injEq,
+                            Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
+                            decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
+                            Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true,
+                            MsSet.length_add, MsSet.contains_foldl_add,
+                            List.length_append, List.length_replicate, List.length_map, List.length_range] at *))
+        | (grind (branches := 1))
+        | (focus (try simp only [MirTyKind.inRange, chkAdd, chkSub, chkMul, chkDiv, chkRem, chkNarrow, chkBounds,
+                          inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
+                          evalChk, evalBin, evalBinScalar, evalCmp, evalCmpScalar, evalUnary, evalSelect,
+                          Val.asIntVal?, Val.asBool?, Env.get, Env.set, Env.setMany, Env.empty,
+                          RuntimeTrust.combine, Except.isOk, Except.toBool, bind,
+                          except_bind_assoc, except_bind_ite, except_bind_ok, except_bind_err, pure, Except.pure,
+                          lawOk_ite, lawOk_ok, lawOk_error,
+                          msCall_ok, msCall_error_require, msCall_error_callee,
+                          msCall_error_bind, msCall_isOk, msCall_error_ne_ok, msCall_ite, msCall_bind,
+                          Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
+                          decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
+                          Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+                          Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false,
+                          Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false,
+                          Bool.not_true, Bool.not_false, Bool.false_eq_true, beq_self_eq_true,
+                          List.find?, List.zip, List.map, List.foldl, List.length_append,
+                          List.length_cons, List.length_nil, List.length_set, List.length_reverse,
+                          List.length_replicate, List.length_map, List.length_range, List.nil_append,
+                          List.isEmpty_iff, List.contains_append, List.contains_cons, List.contains_nil,
+                          MsSet.contains_empty, MsSet.contains_add, MsSet.contains_add_self,
+                          MsSet.contains_remove, MsSet.contains_remove_self, MsSet.contains_foldl_add,
+                          MsSet.length_empty, MsSet.length_add, MsSet.isEmpty_empty, MsSet.isEmpty_iff_length_zero,
+                          MsMap.contains_empty, MsMap.contains_add, MsMap.contains_add_self,
+                          MsMap.contains_addDefault, MsMap.contains_remove, MsMap.contains_remove_self,
+                          MsMap.get?_empty, MsMap.get?_add, MsMap.get?_add_self, MsMap.get?_addDefault,
+                          MsMap.get?_remove, MsMap.get?_remove_self,
+                          MsMap.length_empty, MsMap.length_add_empty, MsMap.length_addDefault_empty,
+                          MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero,
+                          beq_iff_eq] at *;
+                  ms_tree_acyclic))
+      )
     ))
 
 /-- Automated Manuscript verification tactic: discharges acyclic/branching goals, counted loops
@@ -1631,8 +1741,10 @@ macro_rules
 macro "ms_prove" : tactic =>
   `(tactic| (
     first
-    | (try simp only [bind, pure, Except.pure, except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
+    | (try simp only [bind, pure, Except.pure, except_bind_assoc, except_bind_ok, except_bind_err, Except.isOk, Except.toBool,
                       lawOk_ite, lawOk_ok, lawOk_error,
+                      msCall_ok, msCall_error_require, msCall_error_callee,
+                      msCall_error_bind, msCall_isOk, msCall_error_ne_ok, msCall_ite, msCall_bind,
                       Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
                       MirTyKind.inRange, inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
                       decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
@@ -1647,18 +1759,21 @@ macro "ms_prove" : tactic =>
                       MsSet.contains_remove, MsSet.contains_remove_self, MsSet.contains_foldl_add,
                       MsSet.length_empty, MsSet.isEmpty_empty, MsSet.isEmpty_iff_length_zero,
                       MsMap.contains_empty, MsMap.contains_add, MsMap.contains_add_self,
-                      MsMap.contains_remove, MsMap.contains_remove_self,
-                      MsMap.get?_empty, MsMap.get?_add, MsMap.get?_add_self,
+                      MsMap.contains_addDefault, MsMap.contains_remove, MsMap.contains_remove_self,
+                      MsMap.get?_empty, MsMap.get?_add, MsMap.get?_add_self, MsMap.get?_addDefault,
                       MsMap.get?_remove, MsMap.get?_remove_self,
-                      MsMap.length_empty, MsMap.length_add_empty, MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero] at *
-       first | (grind (branches := 4)) | (all_goals ms_tree_loop))
+                      MsMap.length_empty, MsMap.length_add_empty, MsMap.length_addDefault_empty,
+                      MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero] at *
+       first | (grind (branches := 2)) | (all_goals (ms_tree_loop; done)))
     | (try simp only [MirTyKind.inRange, chkAdd, chkSub, chkMul, chkDiv, chkRem, chkNarrow, chkBounds,
                       inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
                       evalChk, evalBin, evalBinScalar, evalCmp, evalCmpScalar, evalUnary, evalSelect,
                       Val.asIntVal?, Val.asBool?, Env.get, Env.set, Env.setMany, Env.empty,
                       RuntimeTrust.combine, Except.isOk, Except.toBool, bind,
-                      except_bind_ite, except_bind_ok, except_bind_err, pure, Except.pure,
+                      except_bind_assoc, except_bind_ite, except_bind_ok, except_bind_err, pure, Except.pure,
                       lawOk_ite, lawOk_ok, lawOk_error,
+                      msCall_ok, msCall_error_require, msCall_error_callee,
+                      msCall_error_bind, msCall_isOk, msCall_error_ne_ok, msCall_ite, msCall_bind,
                       Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
                       decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
                       Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
@@ -1673,10 +1788,11 @@ macro "ms_prove" : tactic =>
                       MsSet.contains_remove, MsSet.contains_remove_self, MsSet.contains_foldl_add,
                       MsSet.length_empty, MsSet.length_add, MsSet.isEmpty_empty, MsSet.isEmpty_iff_length_zero,
                       MsMap.contains_empty, MsMap.contains_add, MsMap.contains_add_self,
-                      MsMap.contains_remove, MsMap.contains_remove_self,
-                      MsMap.get?_empty, MsMap.get?_add, MsMap.get?_add_self,
+                      MsMap.contains_addDefault, MsMap.contains_remove, MsMap.contains_remove_self,
+                      MsMap.get?_empty, MsMap.get?_add, MsMap.get?_add_self, MsMap.get?_addDefault,
                       MsMap.get?_remove, MsMap.get?_remove_self,
-                      MsMap.length_empty, MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero,
+                      MsMap.length_empty, MsMap.length_add_empty, MsMap.length_addDefault_empty,
+                      MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero,
                       beq_iff_eq] at *
        all_goals ms_tree_acyclic)
     | omega

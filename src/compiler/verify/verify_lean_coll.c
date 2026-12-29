@@ -82,13 +82,91 @@ static bool write_empty_slot(LiftCx *c, MirValue ptr_v) {
   return write_slot_expr(c, ptr_v, ms_verify_lift_copy_sb(c, &empty));
 }
 
-static bool is_std_func(const MirModule *m, const MirFunc *cf) {
-  if (cf->loc.file >= m->files.len) return false;
-  return ms_span_starts_with(m->files.ptr[cf->loc.file], ms_span_of_text("@std/"));
+static bool is_std_file(const MirModule *m, const MirFunc *cf) {
+  return cf->loc.file < m->files.len &&
+         ms_span_starts_with(m->files.ptr[cf->loc.file], ms_span_of_text("@std/"));
 }
 
-bool ms_verify_is_modeled_std_fn(const MirModule *m, const MirFunc *cf, bool *may_fault_out) {
+static bool is_empty_file(const MirModule *m, const MirFunc *cf) {
+  return cf->loc.file >= m->files.len || m->files.ptr[cf->loc.file].len == 0;
+}
+
+static bool is_std_func(const MirModule *m, const MirFunc *cf) {
+  if (is_std_file(m, cf)) return true;
+  if (!is_empty_file(m, cf) || cf->display == MS_NAME_EMPTY) return false;
+  /* Synthetic `.read` wrappers (e.g. `fn hold Map[K, V].get`) have empty file spans and wrap a `@std/` callee. */
+  for (size_t bi = 0; bi < cf->blocks.len; bi++) {
+    const MirBlockData *blk = &cf->blocks.ptr[bi];
+    for (size_t ii = 0; ii < blk->insts.len; ii++) {
+      const MirInst *in = &blk->insts.ptr[ii];
+      if (mir_call_fn(in) && in->imm.a < m->funcs.len) {
+        const MirFunc *callee = &m->funcs.ptr[in->imm.a];
+        if (is_std_file(m, callee) && callee->display == cf->display) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/* Soundness gate: a stdlib collection method can only be abstracted to Lean's structural
+ * `List`/`MsSet`/`MsMap` model when its transitive MIR callgraph invokes no user-defined
+ * code (e.g. custom `equals`, `hash`, or impure `clone`) or dynamic interface methods. */
+static bool std_callgraph_is_pure_std(const MirModule *m, uint32_t root_fid) {
+  const size_t nf = m->funcs.len;
+  if (root_fid >= nf) return false;
+  MsArena arena = ms_arena_new();
+  uint8_t *vis = MS_ARENA_NEW_ARRAY(&arena, uint8_t, nf + 1);
+  uint32_t *stack = MS_ARENA_NEW_ARRAY(&arena, uint32_t, nf + 1);
+  uint32_t sp = 0;
+  vis[root_fid] = 1;
+  stack[sp++] = root_fid;
+  bool pure = true;
+  while (sp > 0 && pure) {
+    const uint32_t fid = stack[--sp];
+    const MirFunc *f = &m->funcs.ptr[fid];
+    if (fid != root_fid && !is_std_file(m, f) && !is_empty_file(m, f)) {
+      pure = false;
+      break;
+    }
+    for (size_t bi = 0; bi < f->blocks.len && pure; bi++) {
+      const MirBlockData *blk = &f->blocks.ptr[bi];
+      for (size_t ii = 0; ii < blk->insts.len; ii++) {
+        const MirInst *in = &blk->insts.ptr[ii];
+        if (mir_call_fn(in) || in->op == MOP_ClosureNew) {
+          if (in->imm.a < nf && !vis[in->imm.a]) {
+            vis[in->imm.a] = 1;
+            stack[sp++] = in->imm.a;
+          }
+        } else if (in->op == MOP_Clone && in->res != MIR_NONE &&
+                   !mir_clone_is_pure(m, mir_value_ty(f, in->res))) {
+          const MirTyData *cd = mir_ty_data(m, mir_ty_unscoped(mir_value_ty(f, in->res)));
+          const uint32_t cfn1 = cd == NULL ? 0
+                                : cd->kind == MK_TYPE ? m->type_defs.ptr[cd->id].clone_fn1
+                                : (cd->kind == MK_ALTERNATIVE && !cd->is_opt) ? m->alts.ptr[cd->id].clone_fn1
+                                : 0;
+          if (cfn1 == 0 || cfn1 - 1 >= nf) {
+            pure = false;
+            break;
+          }
+          if (!vis[cfn1 - 1]) {
+            vis[cfn1 - 1] = 1;
+            stack[sp++] = cfn1 - 1;
+          }
+        } else if (mir_call_method(in)) {
+          pure = false;
+          break;
+        }
+      }
+    }
+  }
+  ms_arena_free(&arena);
+  return pure;
+}
+
+bool ms_verify_is_modeled_std_fn(const MirModule *m, uint32_t fid, bool *may_fault_out) {
   if (may_fault_out != NULL) *may_fault_out = false;
+  if (fid >= m->funcs.len) return false;
+  const MirFunc *cf = &m->funcs.ptr[fid];
   if (!is_std_func(m, cf)) return false;
   const MsSpan dname = cf->display != MS_NAME_EMPTY ? ms_names_span(&m->names, cf->display)
                                                     : ms_names_span(&m->names, cf->name);
@@ -103,13 +181,14 @@ bool ms_verify_is_modeled_std_fn(const MirModule *m, const MirFunc *cf, bool *ma
       "Map.add_default", "Map.remove", "Map.clear",
   };
   for (size_t i = 0; i < MS_COUNT_OF(TOTAL_MODELED); i++) {
-    if (ms_span_is_text(dname, TOTAL_MODELED[i])) return true;
+    if (ms_span_is_text(dname, TOTAL_MODELED[i])) return std_callgraph_is_pure_std(m, fid);
   }
   static const char *const FAULTING_MODELED[] = {
-      "List.get", "Bytes.get", "Bytes.with_value",
+      "List.get", "List.set", "Bytes.get", "Bytes.with_value",
   };
   for (size_t i = 0; i < MS_COUNT_OF(FAULTING_MODELED); i++) {
     if (ms_span_is_text(dname, FAULTING_MODELED[i])) {
+      if (!std_callgraph_is_pure_std(m, fid)) return false;
       if (may_fault_out != NULL) *may_fault_out = true;
       return true;
     }
@@ -151,8 +230,8 @@ bool ms_verify_lift_coll_ext(LiftCx *c, const MirInst *in, MsSpan ename, MsStrBu
 bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent, MsStrBuild *out,
                               MsStrBuild *expr, bool *out_set_res) {
   if (!mir_call_fn(in) || in->imm.a >= c->m->funcs.len) return false;
+  if (!ms_verify_is_modeled_std_fn(c->m, in->imm.a, NULL)) return false;
   const MirFunc *cf = &c->m->funcs.ptr[in->imm.a];
-  if (!is_std_func(c->m, cf)) return false;
   const MsSpan dname = cf->display != MS_NAME_EMPTY ? ms_names_span(&c->m->names, cf->display)
                                                     : ms_names_span(&c->m->names, cf->name);
 
@@ -243,6 +322,23 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     ms_verify_emit_default_val(c->m, rty, expr);
     ms_strbuild_append_byte(expr, ')');
     *out_set_res = in->res != MIR_NONE;
+    return true;
+  }
+  if (ms_span_is_text(dname, "List.set") && in->nargs >= 3) {
+    MsStrBuild cur = ms_strbuild_new();
+    if (!read_slot_expr(c, in->args[0], &cur)) { ms_strbuild_free(&cur); return false; }
+    const MsSpan idx = ms_verify_lift_val_expr(c, in->args[1]);
+    const MsSpan val = ms_verify_lift_val_expr(c, in->args[2]);
+    const MsSpan cs = ms_verify_lift_copy_sb(c, &cur);
+    const uint32_t tmp = c->tmp_counter++;
+    ms_verify_lift_indent(out, *indent);
+    ms_strbuild_printf(out, "let v_%u ← chkBounds (%.*s) (((%.*s).length : Int))\n",
+                       tmp, (int)idx.len, idx.ptr, (int)cs.len, cs.ptr);
+    MsStrBuild next = ms_strbuild_new();
+    ms_strbuild_printf(&next, "((%.*s).set (v_%u.toNat) (%.*s))",
+                       (int)cs.len, cs.ptr, tmp, (int)val.len, val.ptr);
+    (void)write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next));
+    *out_set_res = false;
     return true;
   }
 
@@ -618,8 +714,28 @@ bool ms_verify_lift_coll_ptr_add(LiftCx *c, const MirInst *in, bool *out_set_res
   const SymVal base = c->vals[in->args[0]];
   const SymVal off = c->vals[in->args[1]];
   if (base.valid && base.list_tag == 2) {
-    const MirValue idx_v = (off.valid && off.has_mul_lhs) ? off.mul_lhs : in->args[1];
-    const MsSpan idx_expr = ms_verify_lift_val_expr(c, idx_v);
+    const uint32_t elem_size = mir_type_mem(&c->layouts, base.elem_ty).size;
+    if (elem_size == 0) return false;
+    MsSpan idx_expr;
+    if (elem_size == 1) {
+      idx_expr = ms_verify_lift_val_expr(c, in->args[1]);
+    } else if (off.valid && off.has_mul_lhs && off.mul_const == (int64_t)elem_size) {
+      idx_expr = ms_verify_lift_val_expr(c, off.mul_lhs);
+    } else if (off.valid && off.has_mul_lhs && off.mul_const > (int64_t)elem_size &&
+               (off.mul_const % (int64_t)elem_size) == 0) {
+      const MsSpan lhs = ms_verify_lift_val_expr(c, off.mul_lhs);
+      MsStrBuild ib = ms_strbuild_new();
+      ms_strbuild_printf(&ib, "((%.*s) * (%lld : Int))", (int)lhs.len, lhs.ptr,
+                         (long long)(off.mul_const / (int64_t)elem_size));
+      idx_expr = ms_verify_lift_copy_sb(c, &ib);
+    } else if (off.valid && off.is_const_int && off.const_int >= 0 &&
+               (off.const_int % (int64_t)elem_size) == 0) {
+      MsStrBuild ib = ms_strbuild_new();
+      ms_strbuild_printf(&ib, "(%lld : Int)", (long long)(off.const_int / (int64_t)elem_size));
+      idx_expr = ms_verify_lift_copy_sb(c, &ib);
+    } else {
+      return false;
+    }
     c->vals[in->res] = (SymVal){.valid = true, .ty = MIR_PTR, .expr = base.expr,
                                 .list_tag = 3, .elem_ty = base.elem_ty, .idx_expr = idx_expr,
                                 .has_src_slot = base.has_src_slot, .src_slot_id = base.src_slot_id,
