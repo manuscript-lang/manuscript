@@ -396,6 +396,10 @@ static uint32_t close_opt_slot(Lower *cx, MsTy inner, MirTy opt_ty) {
 }
 
 uint32_t lower_resource_closer(Lower *cx, MsTy concrete, MirTy data_ty) {
+  uint32_t res_alt = 0;
+  if (lower_result_def(cx->module, data_ty, &res_alt) && mir_owns(cx->module->alts.ptr[res_alt].borrowed, 0)) {
+    return MIR_NONE;
+  }
   MsCloser closer;
   if (!hir_closer_of(cx->program, concrete, &closer) || !lowerable(closer.flags) ||
       ((closer.flags & MS_CLOSER_PARTS) != 0 && !lower_parts_supported(cx, concrete))) {
