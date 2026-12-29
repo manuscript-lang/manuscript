@@ -193,5 +193,12 @@ test "regex compile errors point to duplicate flags and group names" {
 		expect_equal(invalid.err().message, "invalid data: " + item[1])?
 	}
 }
+
+test "regex JIT enforces backtracking match budget" {
+	evil := compile("^(a+)+$")?
+	res := evil.find_all("a".repeat(30) + "!", null)
+	expect_equal(res.is_error(), true)?
+	expect_equal(res.err().kind, "EOVERFLOW")?
+}
 // expect-exit: 0
-// expect-tests: passed=11 failed=0
+// expect-tests: passed=12 failed=0
