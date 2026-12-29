@@ -13,6 +13,7 @@
 #include "base/list.h"
 #include "base/map.h"
 #include "base/strbuild.h"
+#include "base/utf8.h"
 #include "runtime/core/map.h"
 #include "runtime/core/unwind.h"
 #include "runtime/std/shape_text.h"
@@ -79,6 +80,78 @@ static uint8_t bind_err_msg(uint8_t status, const char *prefix, const char *deta
   return status;
 }
 
+typedef struct SubShapeBuf {
+  _Alignas(8) uint8_t inline_buf[1024];
+  uint8_t *heap;
+  MsShapeTable table;
+} SubShapeBuf;
+
+static void sub_shape_init(SubShapeBuf *buf, const MsShapeTable *parent, uint32_t shape_idx) {
+  const MsShapeImage *img = parent->image;
+  size_t sz = (size_t)img->strings_at + (size_t)img->strings_size;
+  const size_t shapes_end = (size_t)img->shapes_at + (size_t)img->shape_count * sizeof(MsShape);
+  const size_t members_end = (size_t)img->members_at + (size_t)img->member_count * sizeof(MsShapeMember);
+  if (shapes_end > sz) sz = shapes_end;
+  if (members_end > sz) sz = members_end;
+  buf->heap = sz > sizeof buf->inline_buf ? ms_alloc(sz) : NULL;
+  uint8_t *mem = buf->heap != NULL ? buf->heap : buf->inline_buf;
+  __builtin_memcpy(mem, img, sz);
+  MsShapeImage *copy = (MsShapeImage *)(void *)mem;
+  copy->root = shape_idx;
+  MsShape *shapes = (MsShape *)(void *)(mem + copy->shapes_at);
+  shapes[shape_idx].flags = (uint8_t)(shapes[shape_idx].flags & ~(uint8_t)MS_SHAPE_EMBEDDED);
+  buf->table = (MsShapeTable){.image = copy, .hooks = parent->hooks, .defaults = parent->defaults};
+}
+
+static void sub_shape_free(SubShapeBuf *buf) {
+  ms_free(buf->heap);
+  buf->heap = NULL;
+}
+
+static bool alt_is_unit_enum(const MsShapeTable *table, const MsShape *s) {
+  if (s->kind != MS_SHAPE_ALTERNATIVE || (s->flags & MS_SHAPE_JSON_TREE) != 0) return false;
+  for (uint32_t i = 0; i < s->count; i++)
+    if (ms_shape_member(table, s->first + i)->count != 0) return false;
+  return true;
+}
+
+static bool is_json_shape(const MsShapeTable *table, const MsShape *s) {
+  if ((s->flags & MS_SHAPE_JSON_FORM) != 0) return true;
+  switch (s->kind) {
+    case MS_SHAPE_RECORD:
+    case MS_SHAPE_LIST:
+    case MS_SHAPE_MAP:
+    case MS_SHAPE_SET:
+    case MS_SHAPE_ARRAY:
+    case MS_SHAPE_BIGINT:
+    case MS_SHAPE_DECIMAL:
+    case MS_SHAPE_IP:
+    case MS_SHAPE_CIDR: return true;
+    case MS_SHAPE_ALTERNATIVE: return !alt_is_unit_enum(table, s);
+    default: return false;
+  }
+}
+
+static uint8_t bind_json_slot(sqlite3 *db, sqlite3_stmt *stmt, int idx, const MsShapeTable *table, uint32_t shape_idx,
+                              const uint8_t *slot, MsErr *err) {
+  const MsShape *s = ms_shape_at(table, shape_idx);
+  MsOwnSlot own;
+  const uint8_t *val = ms_own_gather(&own, table, s, slot);
+  SubShapeBuf sub;
+  sub_shape_init(&sub, table, shape_idx);
+  MsString encoded = ms_string_empty();
+  const uint8_t st = msstd_json_stringify(&sub.table, val, 0, 0, 0, 0, 1, 0, &encoded, err);
+  sub_shape_free(&sub);
+  ms_own_done(&own);
+  if (st != MS_STATUS_OK) {
+    ms_string_release(&encoded);
+    return st;
+  }
+  const uint8_t bst = ms_sqlite_bind_text_raw(db, stmt, idx, ms_string_span(&encoded), err);
+  ms_string_release(&encoded);
+  return bst;
+}
+
 static uint8_t bind_slot(sqlite3 *db, sqlite3_stmt *stmt, int idx, const MsShapeTable *table, uint32_t shape_idx,
                          const uint8_t *slot, MsErr *err) {
   const MsShape *s = ms_shape_at(table, shape_idx);
@@ -115,6 +188,7 @@ static uint8_t bind_slot(sqlite3 *db, sqlite3_stmt *stmt, int idx, const MsShape
       return ms_sqlite_bind_blob_raw(db, stmt, idx, ms_bytes_span(AT(MsBytes, val + lay->payload_offset[4])), err);
     return ms_sqlite_fail_msg(MS_STATUS_INVALID_INPUT, "sqlite bind: invalid SqlValue tag", err);
   }
+  if (is_json_shape(table, s)) return bind_json_slot(db, stmt, idx, table, shape_idx, slot, err);
   switch (s->kind) {
     case MS_SHAPE_VOID: {
       const int rc = sqlite3_bind_null(stmt, idx);
@@ -218,7 +292,7 @@ static uint8_t bind_root(sqlite3 *db, sqlite3_stmt *stmt, const MsShapeTable *ta
     }
     return MS_STATUS_OK;
   }
-  if (s->kind == MS_SHAPE_RECORD) {
+  if (s->kind == MS_SHAPE_RECORD && (s->flags & MS_SHAPE_JSON_FORM) == 0 && (s->flags & MS_SHAPE_NAME_ONLY) == 0) {
     const int expected = sqlite3_bind_parameter_count(stmt);
     uint32_t matched = 0;
     for (uint32_t i = 0; i < s->count; i++) {
@@ -395,6 +469,47 @@ static uint8_t decode_col(sqlite3_stmt *stmt, int col, const MsShapeTable *table
   }
   if (ctype == SQLITE_NULL)
     return ms_sqlite_fail_msg(MS_STATUS_INVALID_DATA, "sqlite NULL value for non-nullable target type", err);
+  if (is_json_shape(table, s)) {
+    if (ctype != SQLITE_TEXT && ctype != SQLITE_BLOB)
+      return ms_sqlite_fail_msg(MS_STATUS_INVALID_DATA, "sqlite expected JSON text column", err);
+    MsString text = ms_string_empty();
+    uint8_t tst = MS_STATUS_OK;
+    if (ctype == SQLITE_TEXT) {
+      tst = ms_sqlite_col_text_raw(stmt, col, &text, err);
+    } else {
+      const void *ptr = sqlite3_column_blob(stmt, col);
+      const int n = sqlite3_column_bytes(stmt, col);
+      const MsSpan sp = n > 0 && ptr != NULL ? ms_span_of((const uint8_t *)ptr, (size_t)n) : ms_span_of(NULL, 0);
+      if (!ms_utf8_is_valid(sp.ptr, sp.len))
+        return ms_sqlite_fail_msg(MS_STATUS_INVALID_DATA, "sqlite JSON blob contains invalid UTF-8", err);
+      text = ms_string_from_span(sp);
+    }
+    if (tst != MS_STATUS_OK) return tst;
+    SubShapeBuf sub;
+    sub_shape_init(&sub, table, shape_idx);
+    uint8_t st = MS_STATUS_OK;
+    if ((s->flags & MS_SHAPE_EMBEDDED) != 0) {
+      _Alignas(16) uint8_t inline_out[64];
+      uint8_t *heap_out = s->size > sizeof inline_out ? ms_alloc_zeroed(s->size) : NULL;
+      uint8_t *tmp = heap_out != NULL ? heap_out : inline_out;
+      if (heap_out == NULL && s->size > 0) memset(inline_out, 0, s->size);
+      st = msstd_json_decode(&sub.table, &text, 0, 0, 0, 0, 0, 0, 1, tmp, err);
+      if (st == MS_STATUS_OK) {
+        uint32_t count = 0;
+        const MsShapeMember *leaves = ms_shape_leaves(table, s, &count);
+        for (uint32_t at = 0; at < count; at++) {
+          __builtin_memcpy((uint8_t *)(uintptr_t)ms_shape_member_at(slot, &leaves[at]), tmp + leaves[at].tag,
+                           leaves[at].count);
+        }
+      }
+      ms_free(heap_out);
+    } else {
+      st = msstd_json_decode(&sub.table, &text, 0, 0, 0, 0, 0, 0, 1, slot, err);
+    }
+    sub_shape_free(&sub);
+    ms_string_release(&text);
+    return st;
+  }
   switch (s->kind) {
     case MS_SHAPE_VOID: return MS_STATUS_OK;
     case MS_SHAPE_BOOL:
@@ -528,7 +643,8 @@ uint8_t msstd_sqlite_stmt_row(const MsShapeTable *table, void *stmt_h, void *out
   const uint32_t root_idx = table->image->root;
   const MsShape *root = ms_shape_at(table, root_idx);
   uint8_t st = MS_STATUS_OK;
-  if (root->kind == MS_SHAPE_RECORD) {
+  if (root->kind == MS_SHAPE_RECORD && (root->flags & MS_SHAPE_JSON_FORM) == 0 &&
+      (root->flags & MS_SHAPE_NAME_ONLY) == 0) {
     if ((root->flags & MS_SHAPE_BOXED) != 0) {
       uint8_t *blk = ms_alloc_zeroed(root->value);
       st = decode_record(s->stmt, table, root, blk, err);

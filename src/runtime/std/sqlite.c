@@ -19,7 +19,7 @@ bool ms_sqlite_has_nul(MsSpan s) {
   return ms_span_find(s, ms_span_of((const uint8_t *)"\0", 1), &at);
 }
 
-static bool is_memory_path(MsSpan path, bool uri) {
+bool ms_sqlite_is_memory_path(MsSpan path, bool uri) {
   if (path.len == 0) return true;
   if (ms_span_equal(path, ms_span_of_text(":memory:"))) return true;
   if (uri) {
@@ -86,10 +86,13 @@ static void append_sql_offset(MsStrBuild *sb, sqlite3 *db, MsSpan sql) {
 
 uint8_t ms_sqlite_fail_sql(sqlite3 *db, int rc, const char *op, MsSpan sql, MsErr *err) {
   const int ext = db != NULL ? sqlite3_extended_errcode(db) : rc;
-  const uint8_t st = ms_sqlite_status_of(rc, ext);
+  uint8_t st = ms_sqlite_status_of(rc, ext);
   if (st == MS_STATUS_CANCELLED) return st;
+  const char *msg = db != NULL ? sqlite3_errmsg(db) : sqlite3_errstr(rc);
+  if (st == MS_STATUS_FAILED && (rc & 0xFF) == SQLITE_ERROR && msg != NULL &&
+      ms_span_starts_with(ms_span_of_text(msg), ms_span_of_text("not authorized")))
+    st = MS_STATUS_PERMISSION_DENIED;
   if (err != NULL) {
-    const char *msg = db != NULL ? sqlite3_errmsg(db) : sqlite3_errstr(rc);
     MsStrBuild sb = ms_strbuild_new();
     ms_strbuild_append_text(&sb, "sqlite ");
     ms_strbuild_append_text(&sb, op);
@@ -301,37 +304,58 @@ static uint8_t run_pragma(sqlite3 *db, const char *sql, MsErr *err) {
   return MS_STATUS_OK;
 }
 
+uint8_t ms_sqlite_open_raw_sync(const char *path, int flags, bool wal, bool foreign_keys, bool is_memory, bool readonly,
+                                int busy_timeout_ms, sqlite3 **db_out, MsErr *err) {
+  *db_out = NULL;
+  sqlite3 *db = NULL;
+  const int rc = sqlite3_open_v2(path, &db, flags, NULL);
+  if (rc != SQLITE_OK) {
+    const uint8_t st = ms_sqlite_fail_db(db, rc, "open", err);
+    if (db != NULL) (void)sqlite3_close(db);
+    return st;
+  }
+  (void)sqlite3_extended_result_codes(db, 1);
+  if (busy_timeout_ms > 0) (void)sqlite3_busy_timeout(db, busy_timeout_ms);
+  if (readonly) {
+    const uint8_t st = run_pragma(db, "PRAGMA query_only = ON", err);
+    if (st != MS_STATUS_OK) {
+      (void)sqlite3_close(db);
+      return st;
+    }
+  }
+  if (foreign_keys) {
+    const uint8_t st = run_pragma(db, "PRAGMA foreign_keys = ON", err);
+    if (st != MS_STATUS_OK) {
+      (void)sqlite3_close(db);
+      return st;
+    }
+  }
+  if (wal && !is_memory && !readonly) {
+    uint8_t st = run_pragma(db, "PRAGMA journal_mode = WAL", err);
+    if (st == MS_STATUS_OK) st = run_pragma(db, "PRAGMA synchronous = NORMAL", err);
+    if (st != MS_STATUS_OK) {
+      (void)sqlite3_close(db);
+      return st;
+    }
+  }
+  ms_sqlite_register_vec(db);
+  *db_out = db;
+  return MS_STATUS_OK;
+}
+
+MsSqliteDb *ms_sqlite_wrap_db(sqlite3 *db, bool use_pool) {
+  MsSqliteDb *d = ms_alloc_zeroed(sizeof *d);
+  d->db = db;
+  atomic_init(&d->raw_db, db);
+  d->use_pool = use_pool;
+  (void)uv_mutex_init(&d->lock);
+  return d;
+}
+
 static void open_job_run(void *data) {
   OpenJob *j = data;
-  const int rc = sqlite3_open_v2(j->path, &j->db, j->flags, NULL);
-  if (rc != SQLITE_OK) {
-    j->status = ms_sqlite_fail_db(j->db, rc, "open", &j->err);
-    if (j->db != NULL) {
-      (void)sqlite3_close(j->db);
-      j->db = NULL;
-    }
-    return;
-  }
-  (void)sqlite3_extended_result_codes(j->db, 1);
-  if (j->busy_timeout_ms > 0) (void)sqlite3_busy_timeout(j->db, j->busy_timeout_ms);
-  if (j->foreign_keys) {
-    j->status = run_pragma(j->db, "PRAGMA foreign_keys = ON", &j->err);
-    if (j->status != MS_STATUS_OK) {
-      (void)sqlite3_close(j->db);
-      j->db = NULL;
-      return;
-    }
-  }
-  if (j->wal && !j->is_memory && !j->readonly) {
-    j->status = run_pragma(j->db, "PRAGMA journal_mode = WAL", &j->err);
-    if (j->status == MS_STATUS_OK) j->status = run_pragma(j->db, "PRAGMA synchronous = NORMAL", &j->err);
-    if (j->status != MS_STATUS_OK) {
-      (void)sqlite3_close(j->db);
-      j->db = NULL;
-      return;
-    }
-  }
-  j->status = MS_STATUS_OK;
+  j->status = ms_sqlite_open_raw_sync(j->path, j->flags, j->wal, j->foreign_keys, j->is_memory, j->readonly,
+                                      j->busy_timeout_ms, &j->db, &j->err);
 }
 
 uint8_t msstd_sqlite_open(const MsString *path, int64_t mode, uint8_t uri, uint8_t wal, uint8_t foreign_keys,
@@ -349,7 +373,7 @@ uint8_t msstd_sqlite_open(const MsString *path, int64_t mode, uint8_t uri, uint8
     default: return ms_sqlite_fail_msg(MS_STATUS_INVALID_INPUT, "sqlite invalid open mode", err);
   }
   if (uri != 0) flags |= SQLITE_OPEN_URI;
-  const bool is_mem = is_memory_path(span, uri != 0);
+  const bool is_mem = ms_sqlite_is_memory_path(span, uri != 0);
   MsStackCStr cpath;
   OpenJob j = {
       .path = ms_stack_cstr_init(&cpath, span),
@@ -375,12 +399,7 @@ uint8_t msstd_sqlite_open(const MsString *path, int64_t mode, uint8_t uri, uint8
       ms_err_release(&j.err);
     return j.status;
   }
-  MsSqliteDb *d = ms_alloc_zeroed(sizeof *d);
-  d->db = j.db;
-  atomic_init(&d->raw_db, j.db);
-  d->use_pool = !is_mem;
-  (void)uv_mutex_init(&d->lock);
-  *out = d;
+  *out = ms_sqlite_wrap_db(j.db, !is_mem);
   return MS_STATUS_OK;
 }
 
@@ -395,6 +414,7 @@ uint8_t msstd_sqlite_close(void *db_h, MsErr *err) {
   d->closed = true;
   atomic_store_explicit(&d->raw_db, NULL, memory_order_release);
   ms_sqlite_cache_clear_locked(d);
+  ms_sqlite_policy_free_locked(d);
   while (d->stmts != NULL) {
     MsSqliteStmt *s = d->stmts;
     ms_sqlite_stmt_unlink_locked(s);
@@ -857,11 +877,7 @@ uint8_t msstd_sqlite_open_snapshot(const MsBytes *data, int64_t mode, uint8_t fo
       return st;
     }
   }
-  MsSqliteDb *d = ms_alloc_zeroed(sizeof *d);
-  d->db = db;
-  atomic_init(&d->raw_db, db);
-  d->use_pool = false;
-  (void)uv_mutex_init(&d->lock);
-  *out = d;
+  ms_sqlite_register_vec(db);
+  *out = ms_sqlite_wrap_db(db, false);
   return MS_STATUS_OK;
 }

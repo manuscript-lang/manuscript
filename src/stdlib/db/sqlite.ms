@@ -13,10 +13,8 @@ import (
 	* as sq from "@std/internal/abi/sqlite.ms",
 	SQLITE_OPEN_READONLY, SQLITE_OPEN_READWRITE, SQLITE_OPEN_READWRITE_CREATE,
 	SQLITE_TYPE_BLOB, SQLITE_TYPE_FLOAT, SQLITE_TYPE_INTEGER, SQLITE_TYPE_TEXT,
-	SqliteDb, SqliteStmt from "@std/internal/abi/types.ms",
-	bad_index, begin_savepoint, begin_tx, check_limit_value, ckpt_code, duration_ms,
-	index_arg, limit_code_at, missing_col, missing_index, read_columns, run_migrations,
-	unknown_param from "@std/internal/db/sqlite.ms",
+	SqliteDb, SqlitePool, SqliteStmt from "@std/internal/abi/types.ms",
+	* as dbi from "@std/internal/db/sqlite.ms",
 )
 
 /*
@@ -24,13 +22,15 @@ Embedded SQLite 3 database support backed by the vendored SQLite amalgamation.
 
 `open` configures turnkey defaults for application databases: WAL journaling with
 `synchronous = NORMAL` on writable file databases, foreign-key enforcement on, and a
-5-second busy timeout. Override any setting through `OpenOptions`, or use `open_memory`
-for an in-memory database that requires no filesystem effects.
+5-second busy timeout. Override any setting through `OpenOptions`, use `open_memory`
+or `open_snapshot` for in-memory databases with no filesystem effects, or use
+`open_pool` for concurrent WAL readers paired with a serialized writer.
 
-Use `execute`, `query`, `query_as[T]`, `query_one`, `query_one_as[T]`, `transaction`,
-and `migrate` for everyday work, and drop down to `prepare` (`Statement`),
-`query_stream`, `savepoint`, `checkpoint`, `backup_to`, and `set_limit` when you need
-direct control.
+Nested `Data` fields (records, lists, maps, payload enums, `JsonValue`, `IpAddress`,
+`Cidr`, `BigInt`, `Decimal`) automatically encode to and decode from UTF-8 JSON
+columns, and every connection registers `vec_dims`, `vec_norm`, `vec_dot`, `vec_cosine`,
+`vec_distance_cosine`, and `vec_distance_l2` over packed little-endian float32 BLOBs
+(`encode_vector` / `decode_vector`).
 
 <!-- manuscript-example: {"mode":"fragment","given":[]} -->
 ```manuscript
@@ -75,6 +75,44 @@ export type OpenOptions {
 	busy_timeout Duration = Duration(nanos: 5000000000)
 	// Interpret the path as a SQLite URI (`file:...`) when true.
 	uri Bool = false
+}
+
+// Settings for `open_pool`: one dedicated writer paired with a fixed pool of read-only
+// WAL connections for concurrent reads.
+export type PoolOptions {
+	// Number of concurrent read-only connections to open (1..64; defaults to 4).
+	max_readers UInt = 4
+	// Enable WAL journal mode with `synchronous = NORMAL` on the writer connection.
+	wal Bool = true
+	// Run `PRAGMA foreign_keys = ON` on every pooled connection.
+	foreign_keys Bool = true
+	// How long each connection waits on a lock before returning `EBUSY`.
+	busy_timeout Duration = Duration(nanos: 5000000000)
+	// Interpret the path as a SQLite URI (`file:...`) when true.
+	uri Bool = false
+}
+
+// Declarative SQLite authorizer policy installed by `Database.set_policy` or
+// `Pool.set_read_policy` to sandbox untrusted or LLM-generated SQL. Defaults permit
+// read-only `SELECT` queries only and deny writes, DDL, `PRAGMA`, `ATTACH`, and
+// temporary objects.
+export type SqlPolicy {
+	// When true, denies `INSERT`, `UPDATE`, `DELETE`, DDL, and write transactions.
+	read_only Bool = true
+	// Case-insensitive table allowlist; an empty list allows reading any table.
+	allowed_tables List[String] = []
+	// Permit `PRAGMA` statements when true.
+	allow_pragma Bool = false
+	// Permit `ATTACH` and `DETACH` statements when true.
+	allow_attach Bool = false
+	// Permit reading or creating temporary tables, views, indexes, and triggers.
+	allow_temp Bool = false
+	// Permit `CREATE`, `DROP`, `ALTER`, `REINDEX`, and `ANALYZE` (requires
+	// `read_only: false`).
+	allow_ddl Bool = false
+	// Case-insensitive SQL function allowlist; an empty list allows all registered
+	// functions.
+	allowed_functions List[String] = []
 }
 
 // Locking behavior when starting a transaction with `Database.transaction`.
@@ -249,17 +287,13 @@ export type Row {
 fn Row.length() UInt => self.values.length()
 
 // Returns the zero-based index of the first column named `name`, or `null` if absent.
-fn Row.column_index(name &String) UInt? {
-	for i in 0..self.columns.length() {
-		if self.columns[i] == name { return i }
-	}
-	return null
-}
+fn Row.column_index(name &String) UInt? => dbi.find_column(self.columns, name)
 
 // Borrows the value at zero-based column `index`, or `null` when out of range.
-fn hold Row.get(index UInt) &SqlValue? {
-	if index >= self.values.length() { return null }
-	return self.values[index]
+fn hold Row.get(index UInt) &SqlValue? => if index < self.values.length() {
+	self.values[index]
+} else {
+	null
 }
 
 // Borrows the value of the first column named `name`, or `null` when absent.
@@ -284,110 +318,81 @@ fn Row.is_null_at(index UInt) Bool {
 
 // Reads column `name` as an `Int`, returning `EBADMSG` when missing, null, or another
 // type.
-fn Row.int(name &String) Int! => self.int_at(require_col(self, name)?)
+fn Row.int(name &String) Int! => self.int_at(dbi.require_col(self.columns, name)?)
 
 // Reads column `name` as an optional `Int`, returning `null` for `SQL NULL` and
 // `EBADMSG` for missing columns or type mismatches.
-fn Row.int_or_null(name &String) Int?! {
-	idx := require_col(self, name)?
-	if self.values[idx].is_null() { return ok(null) }
-
-	return ok(self.int_at(idx)?)
-}
+fn Row.int_or_null(name &String) Int?! => col_or_null(
+	self, name, idx => self.int_at(idx)
+)
 
 // Reads column `name` as a `Float` (accepting integer or real), returning `EBADMSG`
 // when missing, null, or another type.
-fn Row.float(name &String) Float! => self.float_at(require_col(self, name)?)
+fn Row.float(name &String) Float! => self.float_at(dbi.require_col(self.columns, name)?)
 
 // Reads column `name` as an optional `Float`, returning `null` for `SQL NULL`.
-fn Row.float_or_null(name &String) Float?! {
-	idx := require_col(self, name)?
-	if self.values[idx].is_null() { return ok(null) }
-
-	return ok(self.float_at(idx)?)
-}
+fn Row.float_or_null(name &String) Float?! => col_or_null(
+	self, name, idx => self.float_at(idx)
+)
 
 // Reads column `name` as a `Bool` (integer `0` or nonzero), returning `EBADMSG` when
 // missing, null, or another type.
-fn Row.bool(name &String) Bool! => self.bool_at(require_col(self, name)?)
+fn Row.bool(name &String) Bool! => self.bool_at(dbi.require_col(self.columns, name)?)
 
 // Reads column `name` as a `String`, returning `EBADMSG` when missing, null, or another
 // type.
-fn Row.text(name &String) String! => self.text_at(require_col(self, name)?)
+fn Row.text(name &String) String! => self.text_at(dbi.require_col(self.columns, name)?)
 
 // Reads column `name` as an optional `String`, returning `null` for `SQL NULL`.
-fn Row.text_or_null(name &String) String?! {
-	idx := require_col(self, name)?
-	if self.values[idx].is_null() { return ok(null) }
-
-	return ok(self.text_at(idx)?)
-}
+fn Row.text_or_null(name &String) String?! => col_or_null(
+	self, name, idx => self.text_at(idx)
+)
 
 // Reads column `name` as `Bytes`, returning `EBADMSG` when missing, null, or another
 // type.
-fn Row.blob(name &String) Bytes! => self.blob_at(require_col(self, name)?)
+fn Row.blob(name &String) Bytes! => self.blob_at(dbi.require_col(self.columns, name)?)
 
 // Reads column `name` as optional `Bytes`, returning `null` for `SQL NULL`.
-fn Row.blob_or_null(name &String) Bytes?! {
-	idx := require_col(self, name)?
-	if self.values[idx].is_null() { return ok(null) }
-
-	return ok(self.blob_at(idx)?)
-}
+fn Row.blob_or_null(name &String) Bytes?! => col_or_null(
+	self, name, idx => self.blob_at(idx)
+)
 
 // Reads column at zero-based `index` as an `Int`.
 fn Row.int_at(index UInt) Int! {
-	v := self.get(index)
-	if v == null { return error(missing_index(index)) }
-
-	n := v.as_int()
-	if n == null { return error(bad_index(index, "integer")) }
-
-	return ok(n)
+	if index >= self.values.length() { return error(dbi.missing_index(index)) }
+	return dbi.expect_at(self.values[index].as_int(), index, "integer")
 }
 
 // Reads column at zero-based `index` as a `Float`.
 fn Row.float_at(index UInt) Float! {
-	v := self.get(index)
-	if v == null { return error(missing_index(index)) }
-
-	n := v.as_float()
-	if n == null { return error(bad_index(index, "float")) }
-
-	return ok(n)
+	if index >= self.values.length() { return error(dbi.missing_index(index)) }
+	return dbi.expect_at(self.values[index].as_float(), index, "float")
 }
 
 // Reads column at zero-based `index` as a `Bool`.
 fn Row.bool_at(index UInt) Bool! {
-	v := self.get(index)
-	if v == null { return error(missing_index(index)) }
-
-	b := v.as_bool()
-	if b == null { return error(bad_index(index, "boolean")) }
-
-	return ok(b)
+	if index >= self.values.length() { return error(dbi.missing_index(index)) }
+	return dbi.expect_at(self.values[index].as_bool(), index, "boolean")
 }
 
 // Reads column at zero-based `index` as a `String`.
 fn Row.text_at(index UInt) String! {
-	v := self.get(index)
-	if v == null { return error(missing_index(index)) }
+	if index >= self.values.length() { return error(dbi.missing_index(index)) }
 
-	s := v.as_text()
-	if s == null { return error(bad_index(index, "text")) }
-
-	return ok(s.clone())
+	return match self.values[index] {
+		SqlValue.Text(s) => ok(s.clone())
+		_ => error(dbi.bad_index(index, "text"))
+	}
 }
 
 // Reads column at zero-based `index` as `Bytes`.
 fn Row.blob_at(index UInt) Bytes! {
-	v := self.get(index)
-	if v == null { return error(missing_index(index)) }
+	if index >= self.values.length() { return error(dbi.missing_index(index)) }
 
-	b := v.as_blob()
-	if b == null { return error(bad_index(index, "blob")) }
-
-	return ok(b.clone())
+	return match self.values[index] {
+		SqlValue.Blob(b) => ok(b.clone())
+		_ => error(dbi.bad_index(index, "blob"))
+	}
 }
 
 // Copies this row's columns into a `Map[String, SqlValue]` keyed by column name. When
@@ -417,36 +422,36 @@ fn move Statement.close() Void! {
 
 // Binds parameters from any `Data` value: a `List` binds positionally (`?1`, `?2`,
 // ...), a record or `Map[String, _]` binds named parameters (`:name`, `@name`,
-// `$name`), a scalar binds `?1`, and `null` / `Void` binds nothing.
+// `$name`), a scalar binds `?1`, and `null` / `Void` binds nothing. Nested `Data`
+// values (records, lists, maps, payload enums, `JsonValue`, `IpAddress`, `Cidr`,
+// `BigInt`, `Decimal`, or any `to_json()` type) encode as UTF-8 JSON text.
 fn Statement.bind[P Data](params &P) Void! {
-	sq.msstd_sqlite_register_value[SqlValue]()
+	register_shape_hooks()
 	return sq.msstd_sqlite_stmt_bind[P](self.raw, params)
 }
 
 // Binds `SQL NULL` to one-based parameter `index`.
-fn Statement.bind_null(index UInt) Void! => sq.msstd_sqlite_bind_null(
-	self.raw, index_arg(index)
-)
+fn Statement.bind_null(index UInt) Void! => dbi.bind_null(self.raw, index)
 
 // Binds an integer to one-based parameter `index`.
-fn Statement.bind_int(index UInt, value Int) Void! => sq.msstd_sqlite_bind_int(
-	self.raw, index_arg(index), value
-)
+fn Statement.bind_int(
+	index UInt, value Int
+) Void! => dbi.bind_int(self.raw, index, value)
 
 // Binds a floating-point number to one-based parameter `index`.
-fn Statement.bind_float(index UInt, value Float) Void! => sq.msstd_sqlite_bind_float(
-	self.raw, index_arg(index), value
-)
+fn Statement.bind_float(
+	index UInt, value Float
+) Void! => dbi.bind_float(self.raw, index, value)
 
 // Binds UTF-8 text to one-based parameter `index`.
-fn Statement.bind_text(index UInt, value &String) Void! => sq.msstd_sqlite_bind_text(
-	self.raw, index_arg(index), value
-)
+fn Statement.bind_text(
+	index UInt, value &String
+) Void! => dbi.bind_text(self.raw, index, value)
 
 // Binds binary bytes to one-based parameter `index`.
-fn Statement.bind_blob(index UInt, value &Bytes) Void! => sq.msstd_sqlite_bind_blob(
-	self.raw, index_arg(index), value
-)
+fn Statement.bind_blob(
+	index UInt, value &Bytes
+) Void! => dbi.bind_blob(self.raw, index, value)
 
 // Binds a dynamic `SqlValue` to one-based parameter `index`.
 fn Statement.bind_value(index UInt, value &SqlValue) Void! => match value {
@@ -459,33 +464,33 @@ fn Statement.bind_value(index UInt, value &SqlValue) Void! => match value {
 
 // Binds `SQL NULL` to named parameter `name` (with or without leading `:`, `@`, or
 // `$`).
-fn Statement.bind_named_null(name &String) Void! => self.bind_null(
-	require_param(self, name)?
-)
+fn Statement.bind_named_null(
+	name &String
+) Void! => self.bind_null(dbi.require_param(self.raw, name)?)
 
 // Binds an integer to named parameter `name`.
 fn Statement.bind_named_int(name &String, value Int) Void! => self.bind_int(
-	require_param(self, name)?, value
+	dbi.require_param(self.raw, name)?, value
 )
 
 // Binds a floating-point number to named parameter `name`.
 fn Statement.bind_named_float(name &String, value Float) Void! => self.bind_float(
-	require_param(self, name)?, value
+	dbi.require_param(self.raw, name)?, value
 )
 
 // Binds UTF-8 text to named parameter `name`.
 fn Statement.bind_named_text(name, value &String) Void! => self.bind_text(
-	require_param(self, name)?, value
+	dbi.require_param(self.raw, name)?, value
 )
 
 // Binds binary bytes to named parameter `name`.
 fn Statement.bind_named_blob(name &String, value &Bytes) Void! => self.bind_blob(
-	require_param(self, name)?, value
+	dbi.require_param(self.raw, name)?, value
 )
 
 // Binds a dynamic `SqlValue` to named parameter `name`.
 fn Statement.bind_named_value(name &String, value &SqlValue) Void! => self.bind_value(
-	require_param(self, name)?, value
+	dbi.require_param(self.raw, name)?, value
 )
 
 // Returns the number of bind parameters in this statement.
@@ -493,18 +498,11 @@ fn Statement.parameter_count() UInt => count_of(sq.ms_sqlite_bind_count(self.raw
 
 // Returns the one-based index of named parameter `name` (accepting `name`, `:name`,
 // `@name`, or `$name`), or `null` if absent.
-fn Statement.parameter_index(name &String) UInt? {
-	idx := sq.ms_sqlite_bind_index(self.raw, name)
-	if idx <= 0 { return null }
-
-	return count_of(idx)
-}
+fn Statement.parameter_index(name &String) UInt? => dbi.param_index(self.raw, name)
 
 // Returns the name of one-based parameter `index`, or `null` for an unnamed parameter
 // or out-of-range index.
-fn Statement.parameter_name(index UInt) String? => sq.ms_sqlite_bind_name(
-	self.raw, index_arg(index)
-)
+fn Statement.parameter_name(index UInt) String? => dbi.param_name(self.raw, index)
 
 // Resets all bound parameters back to `SQL NULL`.
 fn Statement.clear_bindings() Void! => sq.msstd_sqlite_stmt_clear_bindings(self.raw)
@@ -524,7 +522,7 @@ fn Statement.execute() Void! => sq.msstd_sqlite_stmt_exec(self.raw)
 // Steps through all remaining rows, collects them as dynamic `Row` values, and resets
 // the statement.
 fn Statement.query() List[Row]! {
-	cols := read_columns(self.raw)?
+	cols := dbi.read_columns(self.raw)?
 	var rows List[Row] = []
 	while self.step()? { rows.append(read_row_with_columns(self.raw, cols)?) }
 	self.reset()?
@@ -532,14 +530,11 @@ fn Statement.query() List[Row]! {
 }
 
 // Steps through all remaining rows, decodes each into `T` (a `Data` record matched by
-// column name, or a scalar/optional from column 0), and resets the statement.
+// column name, or a scalar/optional from column 0), and resets the statement. Nested
+// `Data` fields decode automatically from UTF-8 JSON text.
 fn Statement.query_as[T Data]() List[T]! {
-	sq.msstd_sqlite_register_value[SqlValue]()
-
-	var rows List[T] = []
-	while self.step()? { rows.append(sq.msstd_sqlite_stmt_row[T](self.raw)?) }
-	self.reset()?
-	return ok(rows)
+	register_shape_hooks()
+	return dbi.query_all_typed[T](self.raw)
 }
 
 // Steps once and returns the first row as a dynamic `Row`, or `null` when the query
@@ -550,8 +545,7 @@ fn Statement.query_one() Row?! {
 		return ok(null)
 	}
 
-	cols := read_columns(self.raw)?
-	row := read_row_with_columns(self.raw, cols)?
+	row := self.row()?
 	self.reset()?
 	return ok(row)
 }
@@ -559,24 +553,16 @@ fn Statement.query_one() Row?! {
 // Steps once and decodes the first row into `T`, or returns `null` when the query
 // produced no rows, then resets the statement.
 fn Statement.query_one_as[T Data]() T?! {
-	sq.msstd_sqlite_register_value[SqlValue]()
-
-	if not self.step()? {
-		self.reset()?
-		return ok(null)
-	}
-
-	item := sq.msstd_sqlite_stmt_row[T](self.raw)?
-	self.reset()?
-	return ok(item)
+	register_shape_hooks()
+	return dbi.query_first_typed[T](self.raw)
 }
 
 // Reads the active row (after `step()` returned `true`) as a dynamic `Row`.
-fn Statement.row() Row! => read_row_with_columns(self.raw, read_columns(self.raw)?)
+fn Statement.row() Row! => read_row_with_columns(self.raw, dbi.read_columns(self.raw)?)
 
 // Decodes the active row (after `step()` returned `true`) into `T`.
 fn Statement.row_as[T Data]() T! {
-	sq.msstd_sqlite_register_value[SqlValue]()
+	register_shape_hooks()
 	return sq.msstd_sqlite_stmt_row[T](self.raw)
 }
 
@@ -584,46 +570,32 @@ fn Statement.row_as[T Data]() T! {
 fn Statement.column_count() UInt => count_of(sq.ms_sqlite_col_count(self.raw))
 
 // Returns the name of zero-based column `index`.
-fn Statement.column_name(index UInt) String! => sq.msstd_sqlite_col_name(
-	self.raw, index_arg(index)
-)
+fn Statement.column_name(index UInt) String! => dbi.col_name(self.raw, index)
 
 // Returns the SQLite storage class of zero-based column `index` in the active row.
 fn Statement.column_type(index UInt) ColumnType! => ok(
-	column_type_of(sq.msstd_sqlite_col_type(self.raw, index_arg(index))?)
+	column_type_of(dbi.col_type(self.raw, index)?)
 )
 
 // Reports whether zero-based column `index` in the active row is `SQL NULL`.
 fn Statement.column_is_null(index UInt) Bool! => ok(
-	column_type_of(
-		sq.msstd_sqlite_col_type(self.raw, index_arg(index))?
-	) == ColumnType.Null
+	self.column_type(index)? == ColumnType.Null
 )
 
 // Reads zero-based column `index` in the active row as an `Int`.
-fn Statement.column_int(index UInt) Int! => sq.msstd_sqlite_col_int(
-	self.raw, index_arg(index)
-)
+fn Statement.column_int(index UInt) Int! => dbi.col_int(self.raw, index)
 
 // Reads zero-based column `index` in the active row as a `Float`.
-fn Statement.column_float(index UInt) Float! => sq.msstd_sqlite_col_float(
-	self.raw, index_arg(index)
-)
+fn Statement.column_float(index UInt) Float! => dbi.col_float(self.raw, index)
 
 // Reads zero-based column `index` in the active row as UTF-8 text.
-fn Statement.column_text(index UInt) String! => sq.msstd_sqlite_col_text(
-	self.raw, index_arg(index)
-)
+fn Statement.column_text(index UInt) String! => dbi.col_text(self.raw, index)
 
 // Reads zero-based column `index` in the active row as binary bytes.
-fn Statement.column_blob(index UInt) Bytes! => sq.msstd_sqlite_col_blob(
-	self.raw, index_arg(index)
-)
+fn Statement.column_blob(index UInt) Bytes! => dbi.col_blob(self.raw, index)
 
 // Reads zero-based column `index` in the active row as a dynamic `SqlValue`.
-fn Statement.column_value(index UInt) SqlValue! => read_col_value(
-	self.raw, index_arg(index)
-)
+fn Statement.column_value(index UInt) SqlValue! => read_col_value(self.raw, index)
 
 // Returns the original SQL text used to prepare this statement.
 fn Statement.sql() String => sq.ms_sqlite_stmt_sql(self.raw)
@@ -639,11 +611,14 @@ fn Statement.is_readonly() Bool => sq.ms_sqlite_stmt_readonly(self.raw)
 // of scope.
 export opaque type Database {
 	raw Ptr[SqliteDb]?
+	pooled Bool = false
 }
 
 // Closes the database connection, finalizing any remaining open statements. Safe to
 // call more than once; later operations return `EBADF`.
 fn move Database.close() Void! {
+	if self.pooled { return ok() }
+
 	res := sq.msstd_sqlite_close(self.raw)
 	sq.ms_sqlite_db_free(self.raw)
 	return res
@@ -694,7 +669,7 @@ fn Database.query_one_as[T Data, P Data = Void](
 // stepping one row at a time without buffering the full result set.
 fn Database.query_stream[P Data = Void](sql &String, params &P?) ReadStream[Row]! {
 	stmt := prepare_bound(self, sql, params)?
-	cols := read_columns(stmt.raw)?
+	cols := dbi.read_columns(stmt.raw)?
 	return ok(ReadStream[Row](RowSource(stmt: stmt, columns: cols)))
 }
 
@@ -702,8 +677,8 @@ fn Database.query_stream[P Data = Void](sql &String, params &P?) ReadStream[Row]
 fn Database.query_stream_as[T Data, P Data = Void](
 	sql &String, params &P?
 ) ReadStream[T]! {
-	sq.msstd_sqlite_register_value[SqlValue]()
-	return ok(ReadStream[T](TypedRowSource[T](stmt: prepare_bound(self, sql, params)?)))
+	register_shape_hooks()
+	return ok(ReadStream[T](dbi.prepare_typed_stream[T, P](self.raw, sql, params)?))
 }
 
 // Runs `body` inside a SQL transaction (`BEGIN` / `COMMIT`). Any error, fault, or
@@ -712,24 +687,31 @@ fn Database.transaction[T = Void](
 	body fn(&Database) T!,
 	mode TransactionMode = TransactionMode.Deferred
 ) T! {
-	mode_idx := match mode {
+	idx := match mode {
 		TransactionMode.Deferred => 0
 		TransactionMode.Immediate => 1
 		TransactionMode.Exclusive => 2
 	}
 
-	var guard = begin_tx(self.raw, mode_idx)?
+	var guard = dbi.begin_tx(self.raw, idx)?
 	result := body(self)?
 	sq.msstd_sqlite_exec_script(self.raw, "COMMIT")?
 	guard.active = false
 	return ok(result)
 }
 
+// Runs `body` inside a `BEGIN IMMEDIATE` write transaction, acquiring the write lock up
+// front so concurrent WAL writers honor `busy_timeout` instead of failing
+// mid-transaction.
+fn Database.write_transaction[T = Void](body fn(&Database) T!) T! => self.transaction(
+	body, mode: TransactionMode.Immediate
+)
+
 // Runs `body` inside a named SQLite `SAVEPOINT` so nested transactions can roll back
 // independently. Releases the savepoint on `ok`, or rolls back to it and releases it
 // on error, fault, or cancellation.
 fn Database.savepoint[T = Void](name &String, body fn(&Database) T!) T! {
-	var guard = begin_savepoint(self.raw, name)?
+	var guard = dbi.begin_savepoint(self.raw, name)?
 	result := body(self)?
 	sq.msstd_sqlite_exec_script(self.raw, f"RELEASE SAVEPOINT {guard.quoted}")?
 	guard.active = false
@@ -752,7 +734,7 @@ fn Database.set_user_version(version Int) Void! {
 // `PRAGMA user_version`. Each pending migration runs atomically inside an `Immediate`
 // transaction together with updating `user_version`. Returns the number of migrations
 // applied.
-fn Database.migrate(migrations &List[String]) UInt! => run_migrations(
+fn Database.migrate(migrations &List[String]) UInt! => dbi.run_migrations(
 	self.raw, self.user_version()?, migrations
 )
 
@@ -776,9 +758,9 @@ fn Database.is_readonly(schema &String = "main") Bool => sq.ms_sqlite_is_readonl
 
 // Updates how long SQLite waits on a locked database before returning `EBUSY`. Zero
 // disables busy waiting.
-fn Database.set_busy_timeout(timeout &Duration) Void! => sq.msstd_sqlite_busy_timeout(
-	self.raw, duration_ms(timeout)?
-)
+fn Database.set_busy_timeout(
+	timeout &Duration
+) Void! => dbi.set_timeout(self.raw, timeout)
 
 // Interrupts a long-running query on this connection.
 fn Database.interrupt() Void => sq.ms_sqlite_interrupt(self.raw)
@@ -788,15 +770,14 @@ fn Database.interrupt() Void => sq.ms_sqlite_interrupt(self.raw)
 fn Database.checkpoint(
 	mode CheckpointMode = CheckpointMode.Passive, schema &String = "main"
 ) CheckpointResult! {
-	code := ckpt_code(
-		match mode {
-			CheckpointMode.Passive => 0
-			CheckpointMode.Full => 1
-			CheckpointMode.Restart => 2
-			CheckpointMode.Truncate => 3
-		}
-	)
-	raw := sq.msstd_sqlite_checkpoint(self.raw, schema, code)?
+	idx := match mode {
+		CheckpointMode.Passive => 0
+		CheckpointMode.Full => 1
+		CheckpointMode.Restart => 2
+		CheckpointMode.Truncate => 3
+	}
+
+	raw := sq.msstd_sqlite_checkpoint(self.raw, schema, dbi.ckpt_code(idx))?
 	return ok(CheckpointResult(
 		log_frames: raw.log_frames, checkpointed_frames: raw.checkpointed_frames,
 		busy: raw.busy != 0
@@ -810,18 +791,26 @@ fn Database.backup_to(
 	dest_path &PathLike, options &BackupOptions = BackupOptions()
 ) Void! => sq.msstd_sqlite_backup(
 	self.raw, dest_path.path_text(), options.source_schema, options.dest_schema,
-	options.pages_per_step, duration_ms(options.sleep)?
+	options.pages_per_step, dbi.duration_ms(options.sleep)?
 )
 
 // Returns the current value of per-connection runtime `limit`.
-fn Database.limit(limit Limit) Int! => sq.msstd_sqlite_limit(
-	self.raw, limit_code_at(limit_index(limit)), -1
-)
+fn Database.limit(limit Limit) Int! => dbi.get_limit(self.raw, limit_index(limit))
 
 // Sets per-connection runtime `limit` to `value` and returns its previous value.
-fn Database.set_limit(limit Limit, value Int) Int! => sq.msstd_sqlite_limit(
-	self.raw, limit_code_at(limit_index(limit)), check_limit_value(value)?
+fn Database.set_limit(limit Limit, value Int) Int! => dbi.set_limit(
+	self.raw, limit_index(limit), value
 )
+
+// Installs declarative authorizer `policy` on this connection and clears cached
+// statements so later queries obey the sandbox (`EACCES` on disallowed actions).
+fn Database.set_policy(policy &SqlPolicy) Void! => sq.msstd_sqlite_set_policy(
+	self.raw, policy.read_only, policy.allowed_tables, policy.allow_pragma,
+	policy.allow_attach, policy.allow_temp, policy.allow_ddl, policy.allowed_functions
+)
+
+// Removes any installed authorizer policy from this connection.
+fn Database.clear_policy() Void! => sq.msstd_sqlite_clear_policy(self.raw)
 
 // Serializes `schema` (defaults to `"main"`) into a self-contained SQLite database
 // image in memory. Pass the bytes to `open_snapshot` to fork or replay the state.
@@ -829,42 +818,147 @@ fn Database.snapshot(schema &String = "main") Bytes! => sq.msstd_sqlite_snapshot
 	self.raw, schema
 )
 
+// A WAL-mode SQLite connection pool pairing one dedicated writer with a fixed set of
+// concurrent read-only reader connections. Tasks waiting for a connection park
+// cooperatively and respect cancellation.
+export opaque type Pool {
+	raw Ptr[SqlitePool]?
+}
+
+// Closes every pooled reader and writer connection and wakes waiting tasks with
+// `EBADF`.
+fn move Pool.close() Void! {
+	res := sq.msstd_sqlite_pool_close(self.raw)
+	sq.ms_sqlite_pool_free(self.raw)
+	return res
+}
+
+// Checks out a read-only connection, passes it to `body`, and returns it to the pool
+// automatically on exit, error, fault, or cancellation.
+fn Pool.read[T = Void](body fn(&Database) T!) T! {
+	lease := dbi.acquire_reader(self.raw)?
+	db := Database(raw: lease.db, pooled: true)
+	return body(db)
+}
+
+// Checks out the writer connection, runs `body` inside an `Immediate` transaction, and
+// returns the writer to the pool automatically on exit, error, fault, or cancellation.
+fn Pool.write[T = Void](body fn(&Database) T!) T! => with_writer(
+	self, db => db.write_transaction(body)
+)
+
+// Executes a single write statement on the pool's writer connection.
+fn Pool.execute[P Data = Void](sql &String, params &P?) Void! => with_writer(
+	self, db => db.execute(sql, params)
+)
+
+// Executes a multi-statement SQL script on the pool's writer connection.
+fn Pool.exec_script(sql &String) Void! => with_writer(self, db => db.exec_script(sql))
+
+// Executes a read query on a pooled reader connection and returns all dynamic `Row`s.
+fn Pool.query[P Data = Void](sql &String, params &P?) List[Row]! => self.read(
+	db => db.query(sql, params)
+)
+
+// Executes a read query on a pooled reader connection and decodes every row into `T`.
+fn Pool.query_as[T Data, P Data = Void](sql &String, params &P?) List[T]! => self.read(
+	db => db.query_as[T](sql, params)
+)
+
+// Executes a read query on a pooled reader connection and returns the first `Row`.
+fn Pool.query_one[P Data = Void](sql &String, params &P?) Row?! => self.read(
+	db => db.query_one(sql, params)
+)
+
+// Executes a read query on a pooled reader connection and decodes the first row into
+// `T`.
+fn Pool.query_one_as[T Data, P Data = Void](sql &String, params &P?) T?! => self.read(
+	db => db.query_one_as[T](sql, params)
+)
+
+// Applies numbered SQL migrations on the pool's writer connection.
+fn Pool.migrate(migrations &List[String]) UInt! => with_writer(
+	self, db => db.migrate(migrations)
+)
+
+// Runs a WAL checkpoint on the pool's writer connection.
+fn Pool.checkpoint(
+	mode CheckpointMode = CheckpointMode.Passive, schema &String = "main"
+) CheckpointResult! => with_writer(self, db => db.checkpoint(mode, schema))
+
+// Copies the pooled database online into `dest_path` from the writer connection.
+// ms: effect std.fs.read
+// ms: effect std.fs.write
+fn Pool.backup_to(
+	dest_path &PathLike, options &BackupOptions = BackupOptions()
+) Void! => with_writer(self, db => db.backup_to(dest_path, options))
+
+// Serializes the pooled database into memory from a reader connection.
+fn Pool.snapshot(schema &String = "main") Bytes! => self.read(db => db.snapshot(schema))
+
+// Installs authorizer `policy` on every reader connection in this pool to sandbox
+// concurrent read queries.
+fn Pool.set_read_policy(
+	policy &SqlPolicy
+) Void! => sq.msstd_sqlite_pool_set_read_policy(
+	self.raw, policy.read_only, policy.allowed_tables, policy.allow_pragma,
+	policy.allow_attach, policy.allow_temp, policy.allow_ddl, policy.allowed_functions
+)
+
+// Clears any installed authorizer policy from every reader connection in this pool.
+fn Pool.clear_read_policy() Void! => sq.msstd_sqlite_pool_clear_read_policy(self.raw)
+
 // Opens a SQLite database at `path` (or `":memory:"`), applying `options`. Defaults
 // enable WAL mode with `synchronous = NORMAL` on writable file databases, foreign keys,
 // and a 5-second busy timeout.
 // ms: effect std.fs.read
 // ms: effect std.fs.write
 export fn open(path &PathLike, options &OpenOptions = OpenOptions()) Database! {
-	mode := open_mode_code(options.mode)
-	raw := sq.msstd_sqlite_open(
-		path.path_text(), mode, options.uri, options.wal, options.foreign_keys,
-		duration_ms(options.busy_timeout)?
-	)?
+	flags := dbi.pack_open_flags(
+		open_mode_code(options.mode), options.uri, options.wal, options.foreign_keys
+	)
+	raw := dbi.open_db(path.path_text(), flags, options.busy_timeout)?
 	return ok(Database(raw: raw))
 }
 
 // Opens a fresh in-memory SQLite database with no filesystem effects. Foreign keys and
 // busy timeout follow `options`; WAL mode is skipped because in-memory databases have
 // no journal file.
-export fn open_memory(options &OpenOptions = OpenOptions()) Database! {
-	raw := sq.msstd_sqlite_open(
-		":memory:", SQLITE_OPEN_READWRITE_CREATE, false, false, options.foreign_keys,
-		duration_ms(options.busy_timeout)?
-	)?
-	return ok(Database(raw: raw))
-}
+export fn open_memory(options &OpenOptions = OpenOptions()) Database! => ok(
+	Database(raw: dbi.open_mem(options.foreign_keys, options.busy_timeout)?)
+)
 
 // Opens an in-memory SQLite database hydrated from serialized database `data` (for
 // example from `Database.snapshot`) with no filesystem effects. Respects `options.mode`
 // (`ReadOnly` opens an immutable snapshot), `options.foreign_keys`, and
 // `options.busy_timeout`.
 export fn open_snapshot(data &Bytes, options &OpenOptions = OpenOptions()) Database! {
-	raw := sq.msstd_sqlite_open_snapshot(
-		data, open_mode_code(options.mode), options.foreign_keys,
-		duration_ms(options.busy_timeout)?
+	raw := dbi.open_snap(
+		data, open_mode_code(options.mode), options.foreign_keys, options.busy_timeout
 	)?
 	return ok(Database(raw: raw))
 }
+
+// Opens a file-backed SQLite connection pool (`Pool`) with one dedicated writer and
+// `options.max_readers` concurrent read-only WAL connections.
+// ms: effect std.fs.read
+// ms: effect std.fs.write
+export fn open_pool(path &PathLike, options &PoolOptions = PoolOptions()) Pool! {
+	flags := dbi.pack_open_flags(0, options.uri, options.wal, options.foreign_keys)
+	raw := dbi.open_db_pool(
+		path.path_text(), options.max_readers, flags, options.busy_timeout
+	)?
+	return ok(Pool(raw: raw))
+}
+
+// Encodes `values` as a packed little-endian float32 BLOB for SQLite's built-in
+// `vec_cosine`, `vec_distance_cosine`, `vec_distance_l2`, `vec_dot`, `vec_norm`, and
+// `vec_dims` SQL functions.
+export fn encode_vector(values &List[Float]) Bytes => dbi.encode_vec_bytes(values)
+
+// Decodes a packed little-endian float32 BLOB back into a `List[Float]`, returning
+// `EBADMSG` when the byte length is not a multiple of 4.
+export fn decode_vector(blob &Bytes) List[Float]! => dbi.decode_vec_bytes(blob)
 
 // Returns the version string of the vendored SQLite library (for example `"3.55.0"`).
 export fn sqlite_version() String => sq.ms_sqlite_version()
@@ -890,23 +984,21 @@ fn var RowSource.next() Row?! {
 
 fn move RowSource.close() Void! => self.stmt.close()
 
-type TypedRowSource[T Data] {
-	stmt Statement
-	done Bool = false
+fn register_shape_hooks() Void {
+	sq.msstd_sqlite_register_value[SqlValue]()
+	dbi.register_json_hooks()
 }
 
-fn var TypedRowSource[T].next() T?! {
-	if self.done { return ok(null) }
-
-	if not self.stmt.step()? {
-		self.done = true
-		return ok(null)
-	}
-
-	return ok(sq.msstd_sqlite_stmt_row[T](self.stmt.raw)?)
+fn with_writer[T = Void](pool &Pool, body fn(&Database) T!) T! {
+	lease := dbi.acquire_writer(pool.raw)?
+	db := Database(raw: lease.db, pooled: true)
+	return body(db)
 }
 
-fn move TypedRowSource[T].close() Void! => self.stmt.close()
+fn col_or_null[T](row &Row, name &String, read fn(UInt) T!) T?! {
+	idx := dbi.require_col(row.columns, name)?
+	return if row.values[idx].is_null() { ok(null) } else { ok(read(idx)?) }
+}
 
 fn open_mode_code(mode OpenMode) Int => match mode {
 	OpenMode.ReadOnly => SQLITE_OPEN_READONLY
@@ -920,17 +1012,15 @@ fn prepare_bound[P Data](db &Database, sql &String, params &P?) Statement! {
 	return ok(stmt)
 }
 
-fn limit_index(limit Limit) UInt {
-	return match limit {
-		Limit.Length => 0
-		Limit.SqlLength => 1
-		Limit.Column => 2
-		Limit.ExprDepth => 3
-		Limit.CompoundSelect => 4
-		Limit.VdbeOp => 5
-		Limit.FunctionArg => 6
-		_ => limit_index_hi(limit)
-	}
+fn limit_index(limit Limit) UInt => match limit {
+	Limit.Length => 0
+	Limit.SqlLength => 1
+	Limit.Column => 2
+	Limit.ExprDepth => 3
+	Limit.CompoundSelect => 4
+	Limit.VdbeOp => 5
+	Limit.FunctionArg => 6
+	_ => limit_index_hi(limit)
 }
 
 fn limit_index_hi(limit Limit) UInt => match limit {
@@ -951,42 +1041,22 @@ fn column_type_of(code Int) ColumnType {
 	return ColumnType.Null
 }
 
-fn read_col_value(raw Ptr[SqliteStmt]?, idx Int) SqlValue! {
-	code := sq.msstd_sqlite_col_type(raw, idx)?
+fn read_col_value(raw Ptr[SqliteStmt]?, idx UInt) SqlValue! {
+	code := dbi.col_type(raw, idx)?
 	if code == SQLITE_TYPE_INTEGER {
-		return ok(SqlValue.Integer(sq.msstd_sqlite_col_int(raw, idx)?))
+		return ok(SqlValue.Integer(dbi.col_int(raw, idx)?))
 	}
 	if code == SQLITE_TYPE_FLOAT {
-		return ok(SqlValue.Real(sq.msstd_sqlite_col_float(raw, idx)?))
+		return ok(SqlValue.Real(dbi.col_float(raw, idx)?))
 	}
-	if code == SQLITE_TYPE_TEXT {
-		return ok(SqlValue.Text(sq.msstd_sqlite_col_text(raw, idx)?))
-	}
-	if code == SQLITE_TYPE_BLOB {
-		return ok(SqlValue.Blob(sq.msstd_sqlite_col_blob(raw, idx)?))
-	}
+	if code == SQLITE_TYPE_TEXT { return ok(SqlValue.Text(dbi.col_text(raw, idx)?)) }
+	if code == SQLITE_TYPE_BLOB { return ok(SqlValue.Blob(dbi.col_blob(raw, idx)?)) }
 
 	return ok(SqlValue.Null)
 }
 
 fn read_row_with_columns(raw Ptr[SqliteStmt]?, cols &List[String]) Row! {
 	var vals = List[SqlValue](reserve: cols.length())
-	for i in 0..cols.length() {
-		vals.append(read_col_value(raw, index_arg(i))?)
-	}
+	for i in 0..cols.length() { vals.append(read_col_value(raw, i)?) }
 	return ok(Row(columns: cols.clone(), values: vals))
-}
-
-fn require_col(row &Row, name &String) UInt! {
-	idx := row.column_index(name)
-	if idx == null { return error(missing_col(name)) }
-
-	return ok(idx)
-}
-
-fn require_param(stmt &Statement, name &String) UInt! {
-	idx := stmt.parameter_index(name)
-	if idx == null { return error(unknown_param(name)) }
-
-	return ok(idx)
 }

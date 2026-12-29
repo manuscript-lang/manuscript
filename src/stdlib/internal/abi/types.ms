@@ -173,3 +173,5 @@ export extern type MsMutex
 export extern type SqliteDb
 
 export extern type SqliteStmt
+
+export extern type SqlitePool

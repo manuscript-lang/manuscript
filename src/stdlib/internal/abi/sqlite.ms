@@ -7,7 +7,8 @@ import (
 	Bytes from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
 
-	MsSqliteCheckpoint, SqliteDb, SqliteStmt from "@std/internal/abi/types.ms",
+	MsSqliteCheckpoint, SqliteDb, SqlitePool,
+	SqliteStmt from "@std/internal/abi/types.ms",
 )
 
 export extern fn ms_sqlite_version() String
@@ -118,3 +119,37 @@ export extern fn msstd_sqlite_register_value[T]() Void
 export extern fn msstd_sqlite_stmt_bind[P](stmt Ptr[SqliteStmt]?, value P) Void!
 
 export extern fn msstd_sqlite_stmt_row[T](stmt Ptr[SqliteStmt]?) T!
+
+export extern fn msstd_sqlite_set_policy(
+	db Ptr[SqliteDb]?, read_only Bool, allowed_tables List[String], allow_pragma,
+	allow_attach, allow_temp, allow_ddl Bool, allowed_functions List[String]
+) Void!
+
+export extern fn msstd_sqlite_clear_policy(db Ptr[SqliteDb]?) Void!
+
+export extern fn msstd_sqlite_pool_open(
+	path String, max_readers Int, uri, wal, foreign_keys Bool, busy_timeout_ms Int
+) Ptr[SqlitePool]!
+
+export extern fn msstd_sqlite_pool_close(pool Ptr[SqlitePool]?) Void!
+
+export extern fn ms_sqlite_pool_free(pool Ptr[SqlitePool]?) Void
+
+export extern fn msstd_sqlite_pool_acquire_reader(pool Ptr[SqlitePool]?) Ptr[SqliteDb]!
+
+export extern fn ms_sqlite_pool_release_reader(
+	pool Ptr[SqlitePool]?, db Ptr[SqliteDb]?
+) Void
+
+export extern fn msstd_sqlite_pool_acquire_writer(pool Ptr[SqlitePool]?) Ptr[SqliteDb]!
+
+export extern fn ms_sqlite_pool_release_writer(
+	pool Ptr[SqlitePool]?, db Ptr[SqliteDb]?
+) Void
+
+export extern fn msstd_sqlite_pool_set_read_policy(
+	pool Ptr[SqlitePool]?, read_only Bool, allowed_tables List[String], allow_pragma,
+	allow_attach, allow_temp, allow_ddl Bool, allowed_functions List[String]
+) Void!
+
+export extern fn msstd_sqlite_pool_clear_read_policy(pool Ptr[SqlitePool]?) Void!
