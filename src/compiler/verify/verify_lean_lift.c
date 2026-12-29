@@ -142,8 +142,13 @@ void ms_verify_lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *exp
     break;
   }
   case MB_ASHR:
-    ms_strbuild_printf(expr, "(Int.fdiv %.*s (2 ^ ((MirTyKind.toU64 %.*s).toNat %% 64)))",
-                       (int)a.len, a.ptr, (int)b.len, b.ptr);
+    if (mir_ty_unscoped(rty) == MIR_UINT64) {
+      ms_strbuild_printf(expr, "(MirTyKind.wrap .uint64 (Int.fdiv (MirTyKind.wrap .int %.*s) (2 ^ ((MirTyKind.toU64 %.*s).toNat %% 64))))",
+                         (int)a.len, a.ptr, (int)b.len, b.ptr);
+    } else {
+      ms_strbuild_printf(expr, "(Int.fdiv %.*s (2 ^ ((MirTyKind.toU64 %.*s).toNat %% 64)))",
+                         (int)a.len, a.ptr, (int)b.len, b.ptr);
+    }
     break;
   case MB_ROTL:
     ms_strbuild_printf(expr, "(MirTyKind.ofU64 %s (rotl64 (MirTyKind.toU64 %.*s) (MirTyKind.toU64 %.*s)))",

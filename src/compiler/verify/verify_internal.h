@@ -218,6 +218,13 @@ bool ms_verify_lift_ind_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *
 void ms_verify_lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *out);
 void ms_verify_lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *out);
 void ms_verify_lift_cmp(LiftCx *c, const MirInst *in, MsStrBuild *out);
+typedef struct MsVerifyCallEdge {
+  uint32_t callee;
+  struct MsVerifyCallEdge *next;
+} MsVerifyCallEdge;
+
+void ms_verify_mark_call_cycles(const MirModule *m, const MsVerifyCallEdge *const *extra_edges,
+                                MsVerifyFuncInfo *info);
 void ms_verify_collect_loop_headers(const MirFunc *fn, uint8_t *is_loop_hdr);
 bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, const MirDomTree *dom,
                                       const MirPreds *preds, const MirInst *const *defs, uint32_t hdr_id);

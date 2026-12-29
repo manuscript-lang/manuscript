@@ -554,4 +554,130 @@ theorem u8_div_and_rem_in_range (a b : Int)
       if !decide (0 ≤ q ∧ q ≤ 255 ∧ 0 ≤ r ∧ r < b) then .error "fail" else return ()) = .ok () := by
   ms_prove
 
+-- 31. Real compiler-ABI closure (`env : .ptr` + `ptrField (.capture 0)` + `load`)
+--     and real compiler-ABI vtable thunk (`self : .ptr` + `load`)
+def realAbiClosureAndIfaceMod : MirModule := {
+  name := "real_abi"
+  vtables := [{ id := 0, name := "Offset_vt", ifaceId := 0, methods := [1] }]
+  funcs := [
+    -- fn 0: Offset.add(self : Offset, x : Int) = self.f0 + x
+    { id := 0, name := "add", paramTypes := [.type, .int], retType := .int
+      blocks := [{
+        id := 0, params := [0, 1]
+        insts := [
+          { res := some 2, op := .typeGet 0 0, args := [0] },
+          { res := some 3, op := .bin .add .int, args := [2, 1] }
+        ]
+        term := .ret (some 3)
+      }]
+    },
+    -- fn 1: real vtable thunk `add.vt(self_ptr : .ptr, x : Int)`
+    { id := 1, name := "add.vt", paramTypes := [.ptr, .int], retType := .int
+      blocks := [{
+        id := 0, params := [0, 1]
+        insts := [
+          { res := some 2, op := .load false false .type, args := [0] },
+          { res := some 3, op := .call (.direct 0) .int, args := [2, 1] }
+        ]
+        term := .ret (some 3)
+      }]
+    },
+    -- fn 2: real closure body `closure(env : .ptr, y : Int)`
+    { id := 2, name := "closure.2", paramTypes := [.ptr, .int], retType := .int
+      blocks := [{
+        id := 0, params := [0, 1]
+        insts := [
+          { res := some 2, op := .ptrField (.capture 0), args := [0] },
+          { res := some 3, op := .load false false .int, args := [2] },
+          { res := some 4, op := .bin .add .int, args := [1, 3] }
+        ]
+        term := .ret (some 4)
+      }]
+    },
+    -- fn 3: call owned interface via vtable thunk
+    { id := 3, name := "call_owned_iface", paramTypes := [.int, .int], retType := .int
+      blocks := [{
+        id := 0, params := [0, 1]
+        insts := [
+          { res := some 2, op := .typeNew 0, args := [0] },
+          { res := some 3, op := .ifaceNew (.own 0), args := [2] },
+          { res := some 4, op := .call (.method 0 0) .int, args := [3, 1] }
+        ]
+        term := .ret (some 4)
+      }]
+    },
+    -- fn 4: call closure with real env pointer ABI
+    { id := 4, name := "call_real_closure", paramTypes := [.int, .int], retType := .int
+      blocks := [{
+        id := 0, params := [0, 1]
+        insts := [
+          { res := some 2, op := .closureNew 2, args := [0] },
+          { res := some 3, op := .call .indirect .int, args := [2, 1] }
+        ]
+        term := .ret (some 3)
+      }]
+    }
+  ]
+}
+
+theorem real_abi_vtable_and_closure_dispatch :
+    (match evalFunc realAbiClosureAndIfaceMod 10 3 [.int .int 10, .int .int 32] Mem.empty with
+     | .ret (.int .int 42) _ .proven => true
+     | _ => false) = true ∧
+    (match evalFunc realAbiClosureAndIfaceMod 10 4 [.int .int 10, .int .int 32] Mem.empty with
+     | .ret (.int .int 42) _ .proven => true
+     | _ => false) = true := by
+  constructor <;>
+    simp [evalFunc, MirModule.getFunc?, MirModule.getVtable?, MirFunc.getBlock?,
+          evalBlock, evalInsts, evalInst, evalBin, evalBinScalar, Val.asIntVal?, Val.asAddr?,
+          MirTyKind.wrap, MirTyKind.bitWidth, MirTyKind.isSignedInt,
+          Mem.empty, Mem.allocSlot, Mem.load, Mem.lookupCell, Mem.readPath, Addr.extend,
+          Env.setMany, Env.set, Env.get, Env.empty, RuntimeTrust.combine, realAbiClosureAndIfaceMod]
+
+-- 32. Heap buffer (`msrt_alloc` + offset-0 store + offset-1 store + `msrt_realloc`) preserves elements
+theorem heap_buf_alloc_store_realloc :
+    (let m0 := Mem.empty
+     let (a, m1) := match Runtime.evalExtern "msrt_alloc" [.int .int 2] m0 with
+       | .ok (.addr p) m' _ => (p, m')
+       | _ => (.null, m0)
+     let m2 := (m1.store a (.int .int 11)).getD m1
+     let m3 := (m2.store (a.addOffset 1) (.int .int 31)).getD m2
+     let (b, m4) := match Runtime.evalExtern "msrt_realloc" [.addr a, .int .int 4] m3 with
+       | .ok (.addr p) m' _ => (p, m')
+       | _ => (.null, m3)
+     match m4.load b, m4.load (b.addOffset 1) with
+     | some (.int .int 11), some (.int .int 31) => true
+     | _, _ => false) = true := by
+  decide
+
+-- 33. `evalLeaf` matches `mir_word_leaf` (`data=0, len=1, cap=2, table=1`) and `ashr` sign-extends `uint64`
+theorem evalLeaf_layout_and_ashr_u64 :
+    let buf : Val := .record 0 [.addr (.loc 1 []), .int .uint64 5, .int .uint64 8]
+    let ifv : Val := .iface 3 (.int .int 99)
+    (evalLeaf .data buf Mem.empty).map Prod.fst = some (.addr (.loc 1 [])) ∧
+    (evalLeaf .len buf Mem.empty).map Prod.fst = some (.int .uint64 5) ∧
+    (evalLeaf .cap buf Mem.empty).map Prod.fst = some (.int .uint64 8) ∧
+    (evalLeaf .data ifv Mem.empty).map Prod.fst = some (.int .int 99) ∧
+    (evalLeaf .table ifv Mem.empty).map Prod.fst = some (.int .int 3) ∧
+    evalBinScalar .ashr .uint64 (.int .uint64 9223372036854775808) (.int .uint64 1) =
+      some (.int .uint64 13835058055282163712) := by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, ?_⟩
+  simp [evalBinScalar, Val.asIntVal?, MirTyKind.toU64, MirTyKind.wrap, MirTyKind.bitWidth, MirTyKind.isSignedInt]
+
+-- 34. `UInt64` bitwise mask bounds and counted `runLoopBreak` search
+theorem u64_mask_and_break_search (x n target : Int)
+    (hn0 : 0 ≤ n) (hnHi : n ≤ 1000) :
+    MirTyKind.ofU64 .uint64 (MirTyKind.toU64 x &&& MirTyKind.toU64 255) ≤ 255 ∧
+    (do
+      let r ← runLoopBreak (fun p : Int => decide (p < n))
+        (fun p : Int =>
+          if decide (p = target) then return (.inl p)
+          else do let p' ← chkAdd .int p 1; return (.inr p'))
+        ((n - 0 + 1).toNat + 1) 0
+      match r with
+      | .inl v => return v
+      | .inr _ => return (-1 : Int)) =
+    .ok (if 0 ≤ target ∧ target < n then target else -1) := by
+  refine ⟨?_, ?_⟩ <;> ms_prove
+
 end VerificationSuite

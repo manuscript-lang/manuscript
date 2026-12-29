@@ -1745,6 +1745,68 @@ static void test_audit_wave2_soundness_and_invariants(void) {
   }
 }
 
+static void test_audit_wave3_recursion_require_and_errors(void) {
+  /* 1. Self-recursion, mutual recursion, and their callers must never report proven/assumed. */
+  static const char SRC_REC[] =
+      "fn self_inf(x Int) Int { return self_inf(x) }\n"
+      "fn call_inf(x Int) Int { return self_inf(x) }\n"
+      "fn mut_a(x Int) Int { return mut_b(x) }\n"
+      "fn mut_b(x Int) Int { return mut_a(x) }\n"
+      "fn main() Void { return }\n";
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(SRC_REC, &arena, &names, &graph, &prog);
+    MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+    CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+    const MsSpan out = ms_strbuild_span(&lean);
+    CHECK(span_contains(out, "{ name := \"self_inf\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 1, status := VerifyStatus.unverified"));
+    CHECK(span_contains(out, "{ name := \"call_inf\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 2, status := VerifyStatus.unverified"));
+    CHECK(span_contains(out, "{ name := \"mut_a\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 3, status := VerifyStatus.unverified"));
+    CHECK(span_contains(out, "{ name := \"mut_b\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 4, status := VerifyStatus.unverified"));
+    CHECK(!span_contains(out, "theorem faultFree_self_inf_"));
+    CHECK(!span_contains(out, "theorem faultFree_mut_a_"));
+    ms_strbuild_free(&lean);
+    ms_strbuild_free(&why);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
+  /* 2. Runtime require() and its unguarded caller must not report VerifyStatus.proven. */
+  static const char SRC_REQ[] =
+      "import require from \"@std/test/verify.ms\"\n"
+      "fn needs_pos(x Int) Int {\n"
+      "  require(x > 0)\n"
+      "  return x\n"
+      "}\n"
+      "fn bad_caller(x Int) Int { return needs_pos(x) }\n"
+      "fn main() Void { return }\n";
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(SRC_REQ, &arena, &names, &graph, &prog);
+    MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+    CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+    const MsSpan out = ms_strbuild_span(&lean);
+    CHECK(span_contains(out, "theorem precondSafe_needs_pos_"));
+    CHECK(span_contains(out, "{ name := \"needs_pos\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 3, status := VerifyStatus.unverified"));
+    CHECK(span_contains(out, "{ name := \"bad_caller\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 6, status := VerifyStatus.unverified"));
+    CHECK(!span_contains(out, "theorem faultFree_bad_caller_"));
+    ms_strbuild_free(&lean);
+    ms_strbuild_free(&why);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
@@ -1761,6 +1823,7 @@ int main(void) {
   test_round28_verify_soundness();
   test_audit_coll_soundness_and_lifting();
   test_audit_wave2_soundness_and_invariants();
+  test_audit_wave3_recursion_require_and_errors();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

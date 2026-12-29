@@ -316,7 +316,17 @@ def evalInst (mod : MirModule) (fuel : Nat) (inst : MirInst) (env : Env) (mem : 
           | some vt =>
             match vt.methods[methodIdx]? with
             | some fid =>
-              match evalFunc mod f' fid (payload :: restArgs) mem with
+              let (recvArg, mem') := match mod.getFunc? fid with
+                | some fn =>
+                  if fn.paramTypes.head? == some .ptr then
+                    match payload with
+                    | .addr _ => (payload, mem)
+                    | _ =>
+                      let (a, m') := mem.allocSlot payload 0
+                      (.addr a, m')
+                  else (payload, mem)
+                | none => (payload, mem)
+              match evalFunc mod f' fid (recvArg :: restArgs) mem' with
               | .ret v m' t' => bind v m' t'
               | .fault msg m' => .fault msg m'
               | .outOfFuel => .outOfFuel
@@ -330,8 +340,16 @@ def evalInst (mod : MirModule) (fuel : Nat) (inst : MirInst) (env : Env) (mem : 
       | f' + 1 =>
         match argVals with
         | .closure fid caps :: callArgs =>
-          -- Closure ABI: captured environment passed alongside explicit call args.
-          match evalFunc mod f' fid (caps ++ callArgs) mem with
+          -- Closure ABI: real MIR closures take `env : .ptr` as param 0 and project captures via
+          -- `ptr.field (.capture k)` + `load`; direct-capture test fixtures pass `caps ++ callArgs`.
+          let (args', mem') := match mod.getFunc? fid with
+            | some fn =>
+              if fn.paramTypes.length == callArgs.length + 1 && fn.paramTypes.head? == some .ptr then
+                let (a, m') := mem.allocSlot (.closure fid caps) 0
+                (.addr a :: callArgs, m')
+              else (caps ++ callArgs, mem)
+            | none => (caps ++ callArgs, mem)
+          match evalFunc mod f' fid args' mem' with
           | .ret v m' t' => bind v m' t'
           | .fault msg m' => .fault msg m'
           | .outOfFuel => .outOfFuel

@@ -305,7 +305,7 @@ def evalBinScalar (kind : MirBin) (resTy : MirTyKind) (a b : Val) : Option Val :
         | .lshr => MirTyKind.ofU64 shiftTy (ux >>> shiftAmt)
         | .ashr =>
           let s := (uy.toNat % 64)
-          shiftTy.wrap (Int.fdiv x ((2 : Int) ^ s))
+          shiftTy.wrap (Int.fdiv (MirTyKind.int.wrap x) ((2 : Int) ^ s))
         | .rotl => MirTyKind.ofU64 resTy (rotl64 ux uy)
         | .rotr => MirTyKind.ofU64 resTy (rotr64 ux uy)
         | _ => 0
@@ -554,31 +554,25 @@ def evalLeaf (word : MirWord) (a : Val) (m : Mem) : Option (Val × Mem) :=
       let (addr, m') := m.allocSlot (.array elems) elems.length
       some (.addr addr, m')
     | .table => some (.addr .null, m)
-  | .record _ fs =>
-    -- Standard Manuscript List/Bytes/Map/Set layout: fields encode len/cap/data/table words.
+  | .iface vid payload =>
     match word with
-    | .len =>
-      match fs[0]? with
-      | some v => some (v, m)
-      | none => some (.int .int 0, m)
-    | .cap =>
-      match fs[1]? with
-      | some v => some (v, m)
-      | none => some (.int .int 0, m)
-    | .data =>
-      match fs[2]? with
-      | some v => some (v, m)
-      | none => some (.addr .null, m)
-    | .table =>
-      match fs[3]? with
-      | some v => some (v, m)
-      | none => some (.addr .null, m)
+    | .data => some (payload, m)
+    | .table => some (.int .int (Int.ofNat vid), m)
+    | _ => none
+  | .record _ fs =>
+    -- Matches `mir_word_leaf` in `src/compiler/mir/mir_layout.h`:
+    -- data=0 (MIR_IFACE_DATA_LEAF), len=1 (MIR_LIST_LEN_LEAF), cap=2 (MIR_LIST_CAP_LEAF), table=1 (MIR_IFACE_TABLE_LEAF).
+    match word with
+    | .data => some (fs[0]?.getD (.addr .null), m)
+    | .len => some (fs[1]?.getD (.int .int 0), m)
+    | .cap => some (fs[2]?.getD (.int .int 0), m)
+    | .table => some (fs[1]?.getD (.addr .null), m)
   | .obj _ _ data =>
     match word with
-    | .len => some (data[0]?.getD (.int .int 0), m)
-    | .cap => some (data[1]?.getD (.int .int 0), m)
-    | .data => some (data[2]?.getD (.addr .null), m)
-    | .table => some (data[3]?.getD (.addr .null), m)
+    | .data => some (data[0]?.getD (.addr .null), m)
+    | .len => some (data[1]?.getD (.int .int 0), m)
+    | .cap => some (data[2]?.getD (.int .int 0), m)
+    | .table => some (data[1]?.getD (.addr .null), m)
   | _ => none
 
 /-- Exact semantics of `MOP_Select` (scalar Bool or vector mask). -/

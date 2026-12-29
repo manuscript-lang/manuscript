@@ -555,13 +555,8 @@ static bool is_guarded_chk(const MirModule *m, const MirFunc *fn, const MirDomTr
   return false;
 }
 
-typedef struct CallEdge {
-  uint32_t callee;
-  struct CallEdge *next;
-} CallEdge;
-
-static void push_call_edge(MsArena *arena, CallEdge **edges, size_t fi, uint32_t callee) {
-  CallEdge *e = MS_ARENA_NEW(arena, CallEdge);
+static void push_call_edge(MsArena *arena, MsVerifyCallEdge **edges, size_t fi, uint32_t callee) {
+  MsVerifyCallEdge *e = MS_ARENA_NEW(arena, MsVerifyCallEdge);
   e->callee = callee;
   e->next = edges[fi];
   edges[fi] = e;
@@ -719,18 +714,27 @@ static bool propagate_callee(const MirModule *m, MsVerifyFuncInfo *info, size_t 
   return changed;
 }
 
-/* Analyzes loops (back-edges via dominators), fault sites, indirect calls, and transitive trust across `module`. */
-static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
+static bool is_verify_block_fid(const MsVerifyLowered *low, size_t fi) {
+  if (low == NULL) return false;
+  for (uint32_t i = 0; i < low->nblocks; i++) {
+    if (low->blocks[i].func == fi) return true;
+  }
+  return false;
+}
+
+/* Analyzes loops (back-edges via dominators), call cycles, fault sites, indirect calls, and transitive trust. */
+static MsVerifyFuncInfo *analyze_module(const MirModule *m, const MsVerifyLowered *low, MsArena *arena) {
   const size_t nf = m->funcs.len;
   MsVerifyFuncInfo *info = MS_ARENA_NEW_ARRAY(arena, MsVerifyFuncInfo, nf + 1);
   MsArena edge_arena = ms_arena_new();
-  CallEdge **extra_edges = MS_ARENA_NEW_ARRAY(&edge_arena, CallEdge *, nf + 1);
+  MsVerifyCallEdge **extra_edges = MS_ARENA_NEW_ARRAY(&edge_arena, MsVerifyCallEdge *, nf + 1);
 
   for (size_t fi = 0; fi < nf; fi++) {
     const MirFunc *fn = &m->funcs.ptr[fi];
     info[fi].trust = MS_VT_PROVEN;
     info[fi].loop_header = MIR_NONE;
     if (fn->blocks.len == 0) continue;
+    const bool is_vb = is_verify_block_fid(low, fi);
 
     /* Dominator back-edge detection for loops and sound dominator-guard verification for checks. */
     MsArena scratch = ms_arena_new();
@@ -770,7 +774,8 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
           const MsVerifyTrust et = ms_verify_extern_trust(ename);
           if (et > info[fi].trust) info[fi].trust = (uint8_t)et;
           if (et == MS_VT_UNVERIFIED) info[fi].unmodeled_extern_count++;
-          if (ms_span_is_text(ename, "msrt_panic") || ms_span_starts_with(ename, ms_span_of_text("msrt_post_"))) {
+          if (ms_span_is_text(ename, "msrt_panic") || ms_span_starts_with(ename, ms_span_of_text("msrt_post_")) ||
+              (!is_vb && (ms_span_is_text(ename, "msrt_verify_require") || ms_span_is_text(ename, "msrt_verify_prove")))) {
             info[fi].has_fault_sites = true;
             info[fi].fault_term_count++;
           }
@@ -836,6 +841,8 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
     ms_arena_free(&scratch);
   }
 
+  ms_verify_mark_call_cycles(m, (const MsVerifyCallEdge *const *)extra_edges, info);
+
   for (size_t fi = 0; fi < nf; fi++) {
     info[fi].trans_has_fault_sites = info[fi].has_fault_sites;
     info[fi].trans_has_loops = info[fi].has_loops;
@@ -858,7 +865,7 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
           }
         }
       }
-      for (const CallEdge *e = extra_edges[fi]; e != NULL; e = e->next) {
+      for (const MsVerifyCallEdge *e = extra_edges[fi]; e != NULL; e = e->next) {
         if (propagate_callee(m, info, fi, e->callee)) changed = true;
       }
     }
@@ -870,7 +877,7 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
 void ms_verify_emit_lean_ir(const MirModule *m, const MsVerifyLowered *lowered,
                             MsSpan only_filter, MsArena *arena, MsVerifyLeanMeta *meta_out,
                             MsStrBuild *out) {
-  MsVerifyFuncInfo *finfo = analyze_module(m, arena);
+  MsVerifyFuncInfo *finfo = analyze_module(m, lowered, arena);
   *meta_out = (MsVerifyLeanMeta){
       .module = m,
       .lowered = lowered,
