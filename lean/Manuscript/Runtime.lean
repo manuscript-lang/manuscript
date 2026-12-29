@@ -71,6 +71,7 @@ private def bytesHash (bs : List UInt8) : Int :=
 def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
   match name with
   -- === Verification intrinsics ===
+  | "msrt_verify_given" => .ok .undef mem .proven
   | "msrt_verify_require" =>
     match args with
     | [.bool true] => .ok .void mem .proven
@@ -343,7 +344,9 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
     .ok (.int .uint64 0) mem .assumed
 
   -- === Synchronization, tasks, promises, callbacks, and monotonic clocks ===
-  | "msrt_spin_lock" | "msrt_spin_unlock" | "msrt_spin_free"
+  | "msrt_mutex_new" =>
+    .ok (.addr .null) mem .assumed
+  | "msrt_mutex_lock" | "msrt_mutex_unlock" | "msrt_mutex_free"
   | "msrt_promise_put" | "msrt_promise_drop" | "msrt_promise_close"
   | "msrt_c_callback_enter" | "msrt_c_callback_leave" =>
     .ok .void mem .assumed
@@ -380,7 +383,7 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
     .ok (.str []) mem .assumed
   | "msrt_bytes_rfind" | "msrt_string_parse_int" | "msrt_string_scalar_at"
   | "msrt_string_scalar_length" | "ms_zlib_crc32" | "msstd_os_wall_clock"
-  | "ms_regex_slots" | "ms_regex_exec" | "msstd_sh_add" | "msstd_json_decode"
+  | "ms_regex_slots" | "ms_regex_exec" | "msstd_json_decode"
   | "msstd_jr_list_op" | "msstd_jr_map_op" | "msstd_fs_stat_raw" | "msstd_fs_path_op"
   | "msstd_fs_scandir_typed" | "msstd_fs_file_op" | "msstd_net_handle_close"
   | "ms_serve_rt_conn_get" | "ms_serve_rt_conn_set" | "ms_serve_rt_conn_consume"
@@ -410,7 +413,9 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
     .ok (.float true 0.0) mem .assumed
 
   -- === Unknown external/FFI call ===
-  | _ => .ok .undef mem .unverified
+  | _ =>
+    if name.startsWith "msrt_verify_given" then .ok .undef mem .proven
+    else .ok .undef mem .unverified
 
 end Runtime
 

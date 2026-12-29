@@ -689,7 +689,6 @@ static bool is_guarded_coll_index(const MirModule *m, const MirFunc *fn, const M
 
 static bool propagate_callee(const MirModule *m, MsVerifyFuncInfo *info, size_t fi, uint32_t cfid) {
   bool changed = false;
-  const MirFunc *cfn = &m->funcs.ptr[cfid];
   const MsVerifyFuncInfo *callee = &info[cfid];
   if (callee->trust > info[fi].trust) {
     info[fi].trust = callee->trust;
@@ -698,7 +697,7 @@ static bool propagate_callee(const MirModule *m, MsVerifyFuncInfo *info, size_t 
   const bool caller_is_std = m->funcs.ptr[fi].loc.file < m->files.len &&
                              ms_span_starts_with(m->files.ptr[m->funcs.ptr[fi].loc.file], ms_span_of_text("@std/"));
   bool modeled_may_fault = false;
-  const bool modeled_std = ms_verify_is_modeled_std_fn(m, cfn, &modeled_may_fault);
+  const bool modeled_std = ms_verify_is_modeled_std_fn(m, cfid, &modeled_may_fault);
   if (!modeled_std || caller_is_std) {
     if (callee->trans_has_fault_sites && !info[fi].trans_has_fault_sites) {
       info[fi].trans_has_fault_sites = true;
@@ -716,6 +715,10 @@ static bool propagate_callee(const MirModule *m, MsVerifyFuncInfo *info, size_t 
       info[fi].trans_has_indirect = true;
       changed = true;
     }
+  } else if ((callee->trans_has_loops || callee->trans_has_fault_sites || callee->trans_has_indirect) &&
+             info[fi].trust < MS_VT_ASSUMED) {
+    info[fi].trust = MS_VT_ASSUMED;
+    changed = true;
   }
   return changed;
 }
@@ -760,7 +763,7 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, MsArena *arena) {
           }
         } else if (mir_call_fn(in) && in->imm.a < nf) {
           bool may_fault = false;
-          if (ms_verify_is_modeled_std_fn(m, &m->funcs.ptr[in->imm.a], &may_fault) && may_fault &&
+          if (ms_verify_is_modeled_std_fn(m, in->imm.a, &may_fault) && may_fault &&
               !is_guarded_coll_index(m, fn, &dom, &preds, defs, nvals, bi, in)) {
             info[fi].has_fault_sites = true;
             info[fi].chk_count++;

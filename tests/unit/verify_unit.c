@@ -1428,6 +1428,183 @@ static void test_round28_verify_soundness(void) {
   ms_arena_free(&arena);
 }
 
+static void test_audit_coll_soundness_and_lifting(void) {
+  /* 1. Map.get (.read wrapper), Map.add_default, List.set, verifyReport trust, and @ms-verify-site placement. */
+  static const char SRC_COLL[] =
+      "import given, require, prove from \"@std/test/verify.ms\"\n"
+      "fn map_lookup(m Map[Int, Int], k Int) Int? {\n"
+      "  return m.get(k)\n"
+      "}\n"
+      "verify \"map get and list set\" {\n"
+      "  var m = Map[Int, Int]()\n"
+      "  k := given[Int]()\n"
+      "  v := given[Int]()\n"
+      "  m.add(k, v)\n"
+      "  r := m.get(k)\n"
+      "  prove(r != null)\n"
+      "  m.add_default(k, 0)\n"
+      "  prove(m.contains(k))\n"
+      "  var xs = [10, 20, 30]\n"
+      "  xs[1] = 99\n"
+      "  prove(xs.length() == 3)\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(SRC_COLL, &arena, &names, &graph, &prog);
+    MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+    CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+    const MsSpan out = ms_strbuild_span(&lean);
+    CHECK(span_contains(out, "theorem verify_0_map_get_and_list_set"));
+    CHECK(span_contains(out, "MsMap.get?"));
+    CHECK(span_contains(out, "MsMap.addDefault"));
+    CHECK(span_contains(out, ".set (v_"));
+    CHECK(span_contains(out, "theorem faultFree_map_lookup_"));
+    CHECK(span_contains(out, "{ name := \"map_lookup\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 3, "
+                             "status := VerifyStatus.assumed"));
+    /* @ms-verify-site must precede def ms_verify_0 so elaboration errors map to the right block. */
+    size_t site_pos = 0, def_pos = 0;
+    CHECK(ms_span_find(out, ms_span_of_text("-- @ms-verify-site verify_unit_case.ms:5 verify \"map get and list set\""), &site_pos));
+    CHECK(ms_span_find(out, ms_span_of_text("@[simp] def ms_verify_0"), &def_pos));
+    CHECK(site_pos < def_pos);
+    ms_strbuild_free(&lean);
+    ms_strbuild_free(&why);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
+  /* 2. CustomKey with user equals/hash must NOT be abstracted to structural MsSet/MsMap. */
+  static const char SRC_CUSTOM_EQ[] =
+      "import given, require, prove from \"@std/test/verify.ms\"\n"
+      "type CustomKey {\n"
+      "  id Int\n"
+      "  tag Int\n"
+      "}\n"
+      "fn CustomKey.equals(other &CustomKey) Bool {\n"
+      "  return self.id == other.id\n"
+      "}\n"
+      "fn CustomKey.hash() Int {\n"
+      "  return self.id.hash()\n"
+      "}\n"
+      "verify \"custom equals\" {\n"
+      "  var s = Set[CustomKey]()\n"
+      "  s.add(CustomKey(id: 1, tag: 10))\n"
+      "  prove(not s.contains(CustomKey(id: 1, tag: 20)))\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(SRC_CUSTOM_EQ, &arena, &names, &graph, &prog);
+    MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+    CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+    const MsSpan out = ms_strbuild_span(&lean);
+    CHECK(span_contains(out, "-- @ms-verify-unverified verify_unit_case.ms:12 verify \"custom equals\""));
+    CHECK(!span_contains(out, "theorem verify_0_custom_equals"));
+    ms_strbuild_free(&lean);
+    ms_strbuild_free(&why);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
+  /* 3. List[BadClone].clone() invoking user panic must be reported unverified, not assumed/proven. */
+  static const char SRC_BAD_CLONE[] =
+      "import panic from \"@std/core.ms\"\n"
+      "type BadClone {\n"
+      "  x Int\n"
+      "}\n"
+      "fn BadClone.clone() BadClone {\n"
+      "  if self.x < 0 { panic(\"bad\") }\n"
+      "  return BadClone(x: self.x)\n"
+      "}\n"
+      "fn clone_bad_list(xs List[BadClone]) List[BadClone] {\n"
+      "  return xs.clone()\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(SRC_BAD_CLONE, &arena, &names, &graph, &prog);
+    MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+    CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+    const MsSpan out = ms_strbuild_span(&lean);
+    CHECK(span_contains(out, "{ name := \"clone_bad_list\", kind := \"fn\", file := \"verify_unit_case.ms\", line := 10, "
+                             "status := VerifyStatus.unverified"));
+    CHECK(!span_contains(out, "theorem faultFree_clone_bad_list_"));
+    ms_strbuild_free(&lean);
+    ms_strbuild_free(&why);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
+  /* 4. Law theorems calling helper functions must unfold helper ms_fn_* definitions. */
+  static const char SRC_LAW_HELPER[] =
+      "import require from \"@std/test/verify.ms\"\n"
+      "fn valid_pair(a Int, b Int) Bool {\n"
+      "  return a >= 0 and a <= b\n"
+      "}\n"
+      "type Span {\n"
+      "  lo Int\n"
+      "  hi Int\n"
+      "}\n"
+      "fn Span.invariant() Bool {\n"
+      "  return valid_pair(self.lo, self.hi)\n"
+      "}\n"
+      "fn make_span(lo Int, hi Int) Span {\n"
+      "  require(lo >= 0 and lo <= hi)\n"
+      "  return Span(lo: lo, hi: hi)\n"
+      "}\n"
+      "fn var Span.bump(d Int) Void {\n"
+      "  require(d >= 0 and d <= self.hi - self.lo)\n"
+      "  self.lo = self.lo + d\n"
+      "}\n"
+      "fn main() Void {\n"
+      "  return\n"
+      "}\n";
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(SRC_LAW_HELPER, &arena, &names, &graph, &prog);
+    MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+    CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+    const MsSpan out = ms_strbuild_span(&lean);
+    CHECK(span_contains(out, "theorem invariant_Span_bump_"));
+    CHECK(span_contains(out, "theorem constructor_Span_make_span_"));
+    /* Both invariant and constructor proofs must unfold ms_fn_0 (valid_pair). */
+    size_t inv_pos = 0;
+    CHECK(ms_span_find(out, ms_span_of_text("theorem invariant_Span_bump_"), &inv_pos));
+    const MsSpan inv_tail = ms_span_of(out.ptr + inv_pos, out.len - inv_pos);
+    CHECK(span_contains(inv_tail, "ms_fn_0"));
+    ms_strbuild_free(&lean);
+    ms_strbuild_free(&why);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
@@ -1442,6 +1619,7 @@ int main(void) {
   test_iface_view_lifting_after_mutation();
   test_round27_verify_encapsulation_and_defaults();
   test_round28_verify_soundness();
+  test_audit_coll_soundness_and_lifting();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

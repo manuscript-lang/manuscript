@@ -320,13 +320,65 @@ theorem length_add_of_not_contains {α β : Type} [BEq α] [LawfulBEq α]
     rw [hFilt]
     omega
 
+@[simp] theorem contains_addDefault {α β : Type} [BEq α] [LawfulBEq α]
+    (m : MsMap α β) (k : α) (v : β) (x : α) :
+    MsMap.contains (MsMap.addDefault m k v) x = (x == k || MsMap.contains m x) := by
+  unfold MsMap.addDefault
+  by_cases hk : MsMap.contains m k = true
+  · simp only [hk, ↓reduceIte]
+    by_cases hxk : x = k
+    · subst hxk; simp [hk]
+    · simp [beq_false_of_ne hxk]
+  · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+    unfold MsMap.contains
+    simp only [List.any_cons]
+    by_cases hxk : x = k
+    · subst hxk; simp
+    · simp [beq_false_of_ne hxk, beq_false_of_ne (Ne.symm hxk)]
+
+@[simp] theorem get?_addDefault {α β : Type} [BEq α] [LawfulBEq α]
+    (m : MsMap α β) (k : α) (v : β) (x : α) :
+    MsMap.get? (MsMap.addDefault m k v) x =
+      if MsMap.contains m k then MsMap.get? m x
+      else if x == k then some v else MsMap.get? m x := by
+  unfold MsMap.addDefault
+  by_cases hk : MsMap.contains m k = true
+  · simp [hk]
+  · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+    unfold MsMap.get?
+    simp only [List.find?_cons]
+    by_cases hxk : x = k
+    · subst hxk; simp
+    · have hkx : (k == x) = false := beq_false_of_ne (Ne.symm hxk)
+      have hxk' : (x == k) = false := beq_false_of_ne hxk
+      simp [hkx, hxk']
+
+theorem length_addDefault_le {α β : Type} [BEq α] (m : MsMap α β) (k : α) (v : β) :
+    MsMap.length (MsMap.addDefault m k v) ≤ MsMap.length m + 1 := by
+  unfold MsMap.addDefault MsMap.length
+  split
+  · omega
+  · simp only [List.length_cons]; omega
+
+theorem length_addDefault_of_not_contains {α β : Type} [BEq α]
+    (m : MsMap α β) (k : α) (v : β) (h : MsMap.contains m k = false) :
+    MsMap.length (MsMap.addDefault m k v) = MsMap.length m + 1 := by
+  unfold MsMap.addDefault MsMap.length
+  simp only [h, Bool.false_eq_true, ↓reduceIte, List.length_cons]
+  omega
+
 grind_pattern length_nonneg => MsMap.length m
 grind_pattern length_remove_le => MsMap.length (MsMap.remove m k)
 grind_pattern length_add_le => MsMap.length (MsMap.add m k v)
 grind_pattern length_add_of_not_contains => MsMap.length (MsMap.add m k v)
+grind_pattern length_addDefault_le => MsMap.length (MsMap.addDefault m k v)
+grind_pattern length_addDefault_of_not_contains => MsMap.length (MsMap.addDefault m k v)
 
 @[simp] theorem length_add_empty {α β : Type} [BEq α] (k : α) (v : β) :
     MsMap.length (MsMap.add MsMap.empty k v) = 1 := rfl
+
+@[simp] theorem length_addDefault_empty {α β : Type} [BEq α] (k : α) (v : β) :
+    MsMap.length (MsMap.addDefault MsMap.empty k v) = 1 := rfl
 
 @[simp] theorem isEmpty_iff_length_zero {α β : Type} (m : MsMap α β) :
     MsMap.isEmpty m = decide (MsMap.length m = 0) := by

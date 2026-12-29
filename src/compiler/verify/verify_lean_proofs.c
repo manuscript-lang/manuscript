@@ -598,8 +598,35 @@ static void emit_method_params_and_ranges(const MirModule *m, const MirFunc *mf,
   }
 }
 
-static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_fn, const bool *mut_recv_fn,
-                              const MirTy *mut_recv_ty, MsStrBuild *out) {
+static void emit_proof_tactic(const MirModule *m, const MirFunc *fn, uint32_t fid, uint32_t norder,
+                              const uint32_t *order, const bool *lifted_fn, const bool *is_vb,
+                              const bool *iface_m_lifted, uint32_t max_iface_methods, bool at_all,
+                              MsStrBuild *out) {
+  bool any_iface = false;
+  for (uint32_t p = 0; p < fn->nparams; p++) {
+    if (mir_ty_data(m, mir_ty_unscoped(fn->params[p].ty))->kind == MK_IFACE) {
+      ms_strbuild_printf(out, "  %scases p_%u\n", any_iface ? "all_goals " : "", p);
+      any_iface = true;
+    }
+  }
+  ms_strbuild_printf(out, "  %ssimp only [ms_fn_%u", any_iface ? "all_goals " : "", fid);
+  for (uint32_t cj = 0; cj < norder; cj++) {
+    const uint32_t cfid = order[cj];
+    if (cfid != fid && lifted_fn[cfid] && !is_vb[cfid]) ms_strbuild_printf(out, ", ms_fn_%u", cfid);
+  }
+  for (uint32_t iid = 0; iid < m->ifaces.len; iid++) {
+    if (ms_verify_is_liftable_iface(m, iid)) ms_strbuild_printf(out, ", MsIface_%u.inRange", iid);
+    for (uint32_t slot = 0; slot < max_iface_methods; slot++) {
+      if (iface_m_lifted[iid * max_iface_methods + slot]) ms_strbuild_printf(out, ", ms_iface_%u_m_%u", iid, slot);
+    }
+  }
+  ms_strbuild_printf(out, "]%s\n  %sms_prove\n\n", (any_iface || at_all) ? " at *" : "", any_iface ? "all_goals " : "");
+}
+
+static void emit_law_theorems(const MsVerifyLeanMeta *meta, uint32_t norder, const uint32_t *order,
+                              const bool *lifted_fn, const bool *is_vb, const bool *mut_recv_fn,
+                              const MirTy *mut_recv_ty, const bool *iface_m_lifted, uint32_t max_iface_methods,
+                              MsStrBuild *out) {
   const MirModule *m = meta->module;
   const MsVerifyLowered *low = meta->lowered;
   if (low == NULL) return;
@@ -646,7 +673,7 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
         ms_strbuild_printf(out, " (hInv : ms_fn_%u p_0 = .ok true) :\n    lawOk (ms_fn_%u p_0", law->invariant_fn, mid);
         for (uint32_t p = 1; p < mf->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
         ms_strbuild_printf(out, ") (fun s' => ms_fn_%u s' = .ok true) := by\n", law->invariant_fn);
-        ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u] at *\n  ms_prove\n\n", law->invariant_fn, mid);
+        emit_proof_tactic(m, mf, mid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, true, out);
       }
       if (has_tr) {
         ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u transition %.*s\n", (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
@@ -660,8 +687,7 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
         ms_strbuild_printf(out, " :\n    lawOk (ms_fn_%u p_0", mid);
         for (uint32_t p = 1; p < mf->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
         ms_strbuild_printf(out, ") (fun s' => ms_fn_%u p_0 s' = .ok true) := by\n", law->transition_fn);
-        if (has_inv) ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u, ms_fn_%u] at *\n  ms_prove\n\n", law->invariant_fn, law->transition_fn, mid);
-        else ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u] at *\n  ms_prove\n\n", law->transition_fn, mid);
+        emit_proof_tactic(m, mf, mid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, true, out);
       }
     }
     if (law->invariant_fn == MIR_NONE) continue;
@@ -723,45 +749,9 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, const bool *lifted_f
                                     : " with\n    | .ok (.c_%u v) => ms_fn_%u v = .ok true\n    | .ok _ => True\n    | .error msg => msg = \"require() precondition failed\" := by\n",
                            ok_case, law->invariant_fn);
       }
-      ms_strbuild_printf(out, "  simp only [ms_fn_%u, ms_fn_%u", law->invariant_fn, cid);
-      for (uint32_t p = 0; p < cf->nparams; p++) {
-        const MirTy pty = mir_ty_unscoped((p == 0 && mut_recv_fn[cid]) ? mut_recv_ty[cid] : cf->params[p].ty);
-        for (uint32_t li = 0; li < low->nlaws; li++) {
-          const MsVerifyLawMir *plaw = &low->laws[li];
-          if (plaw->invariant_fn != MIR_NONE && lifted_fn[plaw->invariant_fn] &&
-              plaw->invariant_fn != law->invariant_fn && mir_ty_unscoped(plaw->mir_ty) == pty) {
-            ms_strbuild_printf(out, ", ms_fn_%u", plaw->invariant_fn);
-            break;
-          }
-        }
-      }
-      ms_strbuild_append_text(out, ", bind, Except.bind, pure, Except.pure] at *\n  ms_prove\n\n");
+      emit_proof_tactic(m, cf, cid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, true, out);
     }
   }
-}
-
-static void emit_proof_tactic(const MirModule *m, const MirFunc *fn, uint32_t fid, uint32_t norder,
-                              const uint32_t *order, const bool *lifted_fn, const bool *is_vb,
-                              const bool *iface_m_lifted, uint32_t max_iface_methods, MsStrBuild *out) {
-  bool any_iface = false;
-  for (uint32_t p = 0; p < fn->nparams; p++) {
-    if (mir_ty_data(m, mir_ty_unscoped(fn->params[p].ty))->kind == MK_IFACE) {
-      ms_strbuild_printf(out, "  %scases p_%u\n", any_iface ? "all_goals " : "", p);
-      any_iface = true;
-    }
-  }
-  ms_strbuild_printf(out, "  %ssimp only [ms_fn_%u", any_iface ? "all_goals " : "", fid);
-  for (uint32_t cj = 0; cj < norder; cj++) {
-    const uint32_t cfid = order[cj];
-    if (cfid != fid && lifted_fn[cfid] && !is_vb[cfid]) ms_strbuild_printf(out, ", ms_fn_%u", cfid);
-  }
-  for (uint32_t iid = 0; iid < m->ifaces.len; iid++) {
-    if (ms_verify_is_liftable_iface(m, iid)) ms_strbuild_printf(out, ", MsIface_%u.inRange", iid);
-    for (uint32_t slot = 0; slot < max_iface_methods; slot++) {
-      if (iface_m_lifted[iid * max_iface_methods + slot]) ms_strbuild_printf(out, ", ms_iface_%u_m_%u", iid, slot);
-    }
-  }
-  ms_strbuild_printf(out, "]%s\n  %sms_prove\n\n", any_iface ? " at *" : "", any_iface ? "all_goals " : "");
 }
 
 void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
@@ -869,7 +859,8 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     }
   }
 
-  emit_law_theorems(meta, lifted_fn, mut_recv_fn, mut_recv_ty, out);
+  emit_law_theorems(meta, norder, order, lifted_fn, is_vb, mut_recv_fn, mut_recv_ty, iface_m_lifted,
+                    max_iface_methods, out);
 
   for (uint32_t oi = 0; oi < norder; oi++) {
     const uint32_t fid = order[oi];
@@ -919,7 +910,7 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
       ms_strbuild_printf(out, " : (ms_fn_%u", fid);
       for (uint32_t p = 0; p < fn->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
       ms_strbuild_append_text(out, ").isOk = true := by\n");
-      emit_proof_tactic(m, fn, fid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, out);
+      emit_proof_tactic(m, fn, fid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, false, out);
     } else if (!mut_recv_fn[fid]) {
       ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u precond_safe %.*s\n", (int)file.len, file.ptr, ms_verify_func_line(fn), (int)fname.len, fname.ptr);
       ms_strbuild_append_text(out, "theorem precondSafe_");
@@ -940,7 +931,7 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
       ms_strbuild_printf(out, " :\n    match ms_fn_%u", fid);
       for (uint32_t p = 0; p < fn->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
       ms_strbuild_append_text(out, " with\n    | .ok _ => True\n    | .error msg => msg = \"require() precondition failed\" := by\n");
-      emit_proof_tactic(m, fn, fid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, out);
+      emit_proof_tactic(m, fn, fid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, false, out);
     }
   }
 

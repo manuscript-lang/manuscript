@@ -5,6 +5,7 @@
 #include "compiler/lower/lower.h"
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_analysis.h"
+#include "compiler/mir/mir_layout.h"
 #include "compiler/mir/mir_pass.h"
 #include "compiler/mir/mir_pipeline.h"
 #include "compiler/opt/opt.h"
@@ -131,6 +132,7 @@ typedef struct SymVal {
   uint32_t src_path_len;
   bool has_mul_lhs;
   MirValue mul_lhs;
+  int64_t mul_const;
   LitBuf *lit_buf;
   int64_t lit_off;
   bool is_cap_env;   /* closure param 0 env pointer */
@@ -162,6 +164,7 @@ typedef struct LiftCx {
   const bool *iface_m_lifted;
   uint32_t max_iface_methods;
   MsArena scratch;
+  MirLayouts layouts;
   SymVal *vals;
   MsSpan *slot_exprs;
   MirTy *slot_tys;
@@ -182,7 +185,7 @@ void ms_verify_lift_emit_field_read(MsSpan base, const PathStep *path, uint32_t 
 void ms_verify_lift_emit_field_update(const MirModule *m, MsSpan base, const PathStep *path, uint32_t idx, uint32_t n,
                                       MsSpan nv, MsStrBuild *out);
 bool ms_verify_lift_note_slot_mut(LiftCx *c, uint32_t slot_id, bool is_early_ret_blk);
-bool ms_verify_is_modeled_std_fn(const MirModule *m, const MirFunc *cf, bool *may_fault_out);
+bool ms_verify_is_modeled_std_fn(const MirModule *m, uint32_t fid, bool *may_fault_out);
 bool ms_verify_lift_coll_ext(LiftCx *c, const MirInst *in, MsSpan ename, MsStrBuild *expr, bool *out_set_res);
 bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent, MsStrBuild *out,
                               MsStrBuild *expr, bool *out_set_res);

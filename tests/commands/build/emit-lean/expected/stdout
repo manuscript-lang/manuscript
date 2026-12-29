@@ -115,6 +115,7 @@ def module : MirModule := {
 @[simp] def ms_fn_1 : Except String Unit := do
   return ()
 
+-- @ms-verify-site main.ms:13 verify "clamp stays in bounds"
 @[simp] def ms_verify_0 (g_0 : Int) (g_1 : Int) (g_2 : Int) : Except String Unit := do
   if !((decide (g_1 ≤ g_2))) then return () else do
     let v_0 ← msCall (ms_fn_0 (g_0) (g_1) (g_2))
@@ -124,7 +125,6 @@ def module : MirModule := {
     else do
       .error "prove() assertion failed"
 
--- @ms-verify-site main.ms:13 verify "clamp stays in bounds"
 theorem verify_0_clamp_stays_in_bounds (g_0 : Int) (g_1 : Int) (g_2 : Int) (hg_0 : MirTyKind.inRange .int (g_0)) (hg_1 : MirTyKind.inRange .int (g_1)) (hg_2 : MirTyKind.inRange .int (g_2)) : ms_verify_0 g_0 g_1 g_2 = .ok () := by
   simp only [ms_verify_0, ms_fn_0, ms_fn_1]
   ms_prove

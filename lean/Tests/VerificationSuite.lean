@@ -214,7 +214,7 @@ theorem triangular_loop_exact (n : Int) (hn0 : 0 ≤ n) (hnHi : n ≤ 1000000) :
       return total) = .ok (n * (n - 1) / 2) := by
   ms_prove
 
--- 12. Expanded stdlib runtime contracts (alloc_zeroed, memcpy, free, decode_utf8, spin_lock)
+-- 12. Expanded stdlib runtime contracts (alloc_zeroed, memcpy, free, decode_utf8, mutex_lock)
 private def isAssumedOk : RuntimeResult → Bool
   | .ok _ _ .assumed => true
   | _ => false
@@ -226,7 +226,7 @@ theorem runtime_expanded_contracts :
     let r2 := Runtime.evalExtern "memcpy" [.addr a0, .addr a0, .int .int 0] m0
     let r3 := Runtime.evalExtern "ms_free" [.addr a0] m0
     let r4 := Runtime.evalExtern "msrt_bytes_decode_utf8" [.str [72, 105]] m0
-    let r5 := Runtime.evalExtern "msrt_spin_lock" [.addr a0] m0
+    let r5 := Runtime.evalExtern "msrt_mutex_lock" [.addr a0] m0
     isAssumedOk r1 && isAssumedOk r2 && isAssumedOk r3 && isAssumedOk r4 && isAssumedOk r5 = true := by
   decide
 
@@ -497,5 +497,36 @@ example (occ : Nat → Bool) (n home : Nat) (hPos : 0 < n) (hHome : home < n)
 
 example (b : UInt8) : 1 ≤ RuntimeProofs.utf8CharLen b ∧ RuntimeProofs.utf8CharLen b ≤ 4 :=
   RuntimeProofs.utf8CharLen_bounds b
+
+-- 25. `msCall` callee precondition wrapping & `ms_prove` simplification
+theorem msCall_satisfied_callee_ok (x : Int) (hx : MirTyKind.inRange .int x) :
+    (if !decide (0 ≤ x ∧ x ≤ 1000) then return () else do
+       let v ← msCall (if !decide (0 ≤ x) then .error "require() precondition failed" else chkAdd .int x 1)
+       if !decide (v = x + 1) then .error "prove() assertion failed" else return ()) = .ok () := by
+  ms_prove
+
+theorem msCall_distinguishes_callee_require :
+    msCall (.error "require() precondition failed" : Except String Int) =
+      .error "callee precondition failed" := by
+  ms_prove
+
+-- 26. `MsMap.addDefault` algebraic laws
+theorem map_addDefault_laws (m : MsMap Int Int) (k v : Int) :
+    MsMap.contains (MsMap.addDefault m k v) k = true ∧
+    (MsMap.contains m k = false → MsMap.get? (MsMap.addDefault m k v) k = some v) ∧
+    (MsMap.contains m k = true → MsMap.get? (MsMap.addDefault m k v) k = MsMap.get? m k) := by
+  refine ⟨?_, ?_, ?_⟩ <;> ms_prove
+
+-- 27. Runtime extern lockstep contracts for `msrt_verify_given` and `msrt_mutex_new`
+private def isProvenOk : RuntimeResult → Bool
+  | .ok _ _ .proven => true
+  | _ => false
+
+theorem runtime_verify_given_and_mutex_new :
+    let m0 := Mem.empty
+    let r1 := Runtime.evalExtern "msrt_verify_given" [] m0
+    let r2 := Runtime.evalExtern "msrt_mutex_new" [] m0
+    isProvenOk r1 && isAssumedOk r2 = true := by
+  decide
 
 end VerificationSuite
