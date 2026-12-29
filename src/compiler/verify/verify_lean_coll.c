@@ -274,7 +274,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     const MsSpan cs = ms_strbuild_span(&cur);
     ms_strbuild_printf(&next, "((%.*s) ++ [(%.*s)])", (int)cs.len, cs.ptr, (int)v.len, v.ptr);
     ms_strbuild_free(&cur);
-    (void)write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next));
+    if (!write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next))) c->failed = true;
     *out_set_res = false;
     return true;
   }
@@ -290,7 +290,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     const MsSpan cs = ms_strbuild_span(&cur);
     ms_strbuild_printf(&next, "((%.*s).reverse)", (int)cs.len, cs.ptr);
     ms_strbuild_free(&cur);
-    (void)write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next));
+    if (!write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next))) c->failed = true;
     *out_set_res = false;
     return true;
   }
@@ -303,6 +303,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     MsStrBuild next = ms_strbuild_new();
     ms_strbuild_printf(&next, "((%.*s).dropLast)", (int)cs.len, cs.ptr);
     if (!write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next))) {
+      c->failed = true;
       *out_set_res = false;
       return true;
     }
@@ -337,7 +338,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     MsStrBuild next = ms_strbuild_new();
     ms_strbuild_printf(&next, "((%.*s).set (v_%u.toNat) (%.*s))",
                        (int)cs.len, cs.ptr, tmp, (int)val.len, val.ptr);
-    (void)write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next));
+    if (!write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next))) c->failed = true;
     *out_set_res = false;
     return true;
   }
@@ -464,7 +465,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     const MsSpan cs = ms_strbuild_span(&cur);
     ms_strbuild_printf(&next, "(MsSet.add (%.*s) (%.*s))", (int)cs.len, cs.ptr, (int)k.len, k.ptr);
     ms_strbuild_free(&cur);
-    (void)write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next));
+    if (!write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next))) c->failed = true;
     *out_set_res = false;
     return true;
   }
@@ -476,7 +477,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     const MsSpan cs = ms_strbuild_span(&cur);
     ms_strbuild_printf(&next, "(MsSet.remove (%.*s) (%.*s))", (int)cs.len, cs.ptr, (int)k.len, k.ptr);
     ms_strbuild_free(&cur);
-    (void)write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next));
+    if (!write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next))) c->failed = true;
     *out_set_res = false;
     return true;
   }
@@ -531,7 +532,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     const char *op = ms_span_is_text(dname, "Map.add") ? "MsMap.add" : "MsMap.addDefault";
     ms_strbuild_printf(&next, "(%s (%.*s) (%.*s) (%.*s))", op, (int)cs.len, cs.ptr, (int)k.len, k.ptr, (int)v.len, v.ptr);
     ms_strbuild_free(&cur);
-    (void)write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next));
+    if (!write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next))) c->failed = true;
     *out_set_res = false;
     return true;
   }
@@ -543,7 +544,7 @@ bool ms_verify_lift_coll_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t 
     const MsSpan cs = ms_strbuild_span(&cur);
     ms_strbuild_printf(&next, "(MsMap.remove (%.*s) (%.*s))", (int)cs.len, cs.ptr, (int)k.len, k.ptr);
     ms_strbuild_free(&cur);
-    (void)write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next));
+    if (!write_slot_expr(c, in->args[0], ms_verify_lift_copy_sb(c, &next))) c->failed = true;
     *out_set_res = false;
     return true;
   }
@@ -573,7 +574,8 @@ bool ms_verify_lift_coll_type_new(LiftCx *c, const MirInst *in, MirTy rty, MsStr
         *out_set_res = false;
         return true;
       }
-      if (ptr_v.valid && ptr_v.list_tag == 4 && ptr_v.lit_buf != NULL) {
+      if (ptr_v.valid && ptr_v.list_tag == 4 && ptr_v.lit_buf != NULL &&
+          len_v.valid && len_v.is_const_int && len_v.const_int == (int64_t)ptr_v.lit_buf->len) {
         c->vals[in->res] = (SymVal){.valid = true, .ty = rty, .expr = ms_span_of_text("()"),
                                     .list_tag = 4, .lit_buf = ptr_v.lit_buf};
         *out_set_res = false;
@@ -605,7 +607,8 @@ bool ms_verify_lift_coll_type_new(LiftCx *c, const MirInst *in, MirTy rty, MsStr
   }
   if (ck == MS_VC_LIST && arg.valid && arg.list_tag == 4 && arg.lit_buf != NULL) {
     const LitBuf *lb = arg.lit_buf;
-    /* Emit elements ordered by byte offset. */
+    const uint32_t elem_size = mir_type_mem(&c->layouts, (MirTy)(td->seq_elem1 - 1)).size;
+    /* Emit elements ordered by byte offset and verify dense 0, elem_size, 2*elem_size layout. */
     uint32_t *ord = MS_ARENA_NEW_ARRAY(&c->scratch, uint32_t, lb->len + 1);
     for (uint32_t k = 0; k < lb->len; k++) ord[k] = k;
     for (uint32_t i = 0; i < lb->len; i++) {
@@ -615,6 +618,13 @@ bool ms_verify_lift_coll_type_new(LiftCx *c, const MirInst *in, MirTy rty, MsStr
           ord[i] = ord[j];
           ord[j] = t;
         }
+      }
+    }
+    for (uint32_t k = 0; k < lb->len; k++) {
+      if (elem_size == 0 || lb->offs[ord[k]] != (int64_t)k * (int64_t)elem_size) {
+        c->failed = true;
+        *out_set_res = false;
+        return true;
       }
     }
     ms_strbuild_append_text(expr, "([");
@@ -717,10 +727,10 @@ bool ms_verify_lift_coll_ptr_add(LiftCx *c, const MirInst *in, bool *out_set_res
     const uint32_t elem_size = mir_type_mem(&c->layouts, base.elem_ty).size;
     if (elem_size == 0) return false;
     MsSpan idx_expr;
-    if (elem_size == 1) {
-      idx_expr = ms_verify_lift_val_expr(c, in->args[1]);
-    } else if (off.valid && off.has_mul_lhs && off.mul_const == (int64_t)elem_size) {
+    if (off.valid && off.has_mul_lhs && off.mul_const == (int64_t)elem_size) {
       idx_expr = ms_verify_lift_val_expr(c, off.mul_lhs);
+    } else if (elem_size == 1) {
+      idx_expr = ms_verify_lift_val_expr(c, in->args[1]);
     } else if (off.valid && off.has_mul_lhs && off.mul_const > (int64_t)elem_size &&
                (off.mul_const % (int64_t)elem_size) == 0) {
       const MsSpan lhs = ms_verify_lift_val_expr(c, off.mul_lhs);
@@ -752,14 +762,34 @@ bool ms_verify_lift_coll_ptr_add(LiftCx *c, const MirInst *in, bool *out_set_res
   return false;
 }
 
+static void read_live_list_expr(const LiftCx *c, const SymVal *ptr, MsStrBuild *out) {
+  if (ptr->has_src_slot) {
+    if (ptr->src_path_len > 0) {
+      ms_verify_lift_emit_field_read(c->slot_exprs[ptr->src_slot_id], ptr->src_field_path, ptr->src_path_len, out);
+    } else {
+      ms_strbuild_append(out, c->slot_exprs[ptr->src_slot_id]);
+    }
+  } else {
+    ms_strbuild_append(out, ptr->expr);
+  }
+}
+
 bool ms_verify_lift_coll_load(LiftCx *c, const MirInst *in, MsStrBuild *expr, bool *out_set_res) {
   if (in->nargs < 1 || in->args[0] >= c->fn->values.len) return false;
   const SymVal ptr = c->vals[in->args[0]];
   if (ptr.valid && ptr.list_tag == 3) {
-    ms_strbuild_printf(expr, "((%.*s).getD ((%.*s).toNat) ",
-                       (int)ptr.expr.len, ptr.expr.ptr, (int)ptr.idx_expr.len, ptr.idx_expr.ptr);
-    ms_verify_emit_default_val(c->m, ptr.elem_ty, expr);
-    ms_strbuild_append_byte(expr, ')');
+    MsStrBuild cur = ms_strbuild_new();
+    read_live_list_expr(c, &ptr, &cur);
+    const MsSpan cs = ms_strbuild_span(&cur);
+    MsStrBuild elem = ms_strbuild_new();
+    ms_strbuild_printf(&elem, "((%.*s).getD ((%.*s).toNat) ",
+                       (int)cs.len, cs.ptr, (int)ptr.idx_expr.len, ptr.idx_expr.ptr);
+    ms_verify_emit_default_val(c->m, ptr.elem_ty, &elem);
+    ms_strbuild_append_byte(&elem, ')');
+    if (ptr.path_len > 0) ms_verify_lift_emit_field_read(ms_strbuild_span(&elem), ptr.field_path, ptr.path_len, expr);
+    else ms_strbuild_append(expr, ms_strbuild_span(&elem));
+    ms_strbuild_free(&elem);
+    ms_strbuild_free(&cur);
     *out_set_res = in->res != MIR_NONE;
     return true;
   }
@@ -782,10 +812,28 @@ bool ms_verify_lift_coll_store(LiftCx *c, const MirInst *in, bool *out_set_res) 
       return true;
     }
     const MsSpan nv = ms_verify_lift_val_expr(c, in->args[1]);
+    MsStrBuild cur = ms_strbuild_new();
+    read_live_list_expr(c, &ptr, &cur);
+    const MsSpan cs = ms_strbuild_span(&cur);
+    MsStrBuild elem_val = ms_strbuild_new();
+    if (ptr.path_len > 0) {
+      MsStrBuild old_elem = ms_strbuild_new();
+      ms_strbuild_printf(&old_elem, "((%.*s).getD ((%.*s).toNat) ",
+                         (int)cs.len, cs.ptr, (int)ptr.idx_expr.len, ptr.idx_expr.ptr);
+      ms_verify_emit_default_val(c->m, ptr.elem_ty, &old_elem);
+      ms_strbuild_append_byte(&old_elem, ')');
+      ms_verify_lift_emit_field_update(c->m, ms_strbuild_span(&old_elem), ptr.field_path, 0, ptr.path_len, nv, &elem_val);
+      ms_strbuild_free(&old_elem);
+    } else {
+      ms_strbuild_append(&elem_val, nv);
+    }
+    const MsSpan evs = ms_strbuild_span(&elem_val);
     MsStrBuild next = ms_strbuild_new();
     ms_strbuild_printf(&next, "((%.*s).set ((%.*s).toNat) (%.*s))",
-                       (int)ptr.expr.len, ptr.expr.ptr, (int)ptr.idx_expr.len, ptr.idx_expr.ptr,
-                       (int)nv.len, nv.ptr);
+                       (int)cs.len, cs.ptr, (int)ptr.idx_expr.len, ptr.idx_expr.ptr,
+                       (int)evs.len, evs.ptr);
+    ms_strbuild_free(&elem_val);
+    ms_strbuild_free(&cur);
     const MsSpan next_sp = ms_verify_lift_copy_sb(c, &next);
     if (ptr.src_path_len > 0) {
       MsStrBuild upd = ms_strbuild_new();

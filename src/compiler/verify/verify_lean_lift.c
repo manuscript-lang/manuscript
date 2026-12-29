@@ -48,7 +48,12 @@ static uint32_t alloc_sym_slot(LiftCx *c, MsSpan init_expr, MirTy ty) {
   return id;
 }
 
-static uint32_t alloc_given(LiftCx *c, MirTy ty) {
+static uint32_t alloc_given(LiftCx *c, MirValue val, MirTy ty) {
+  if (val != MIR_NONE) {
+    for (uint32_t i = 0; i < c->ngivens; i++) {
+      if (c->givens[i].val == val) return c->givens[i].id;
+    }
+  }
   if (c->ngivens >= c->cap_givens) {
     const uint32_t ncap = c->cap_givens == 0 ? 16u : c->cap_givens * 2u;
     GivenSym *arr = MS_ARENA_NEW_ARRAY(&c->scratch, GivenSym, ncap);
@@ -57,7 +62,7 @@ static uint32_t alloc_given(LiftCx *c, MirTy ty) {
     c->cap_givens = ncap;
   }
   const uint32_t gid = c->ngivens++;
-  c->givens[gid] = (GivenSym){.id = gid, .ty = ty};
+  c->givens[gid] = (GivenSym){.id = gid, .ty = ty, .val = val};
   return gid;
 }
 
@@ -91,8 +96,24 @@ void ms_verify_lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *exp
     break;
   case MB_SDIV: ms_strbuild_printf(expr, "(truncDiv %.*s %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr); break;
   case MB_SREM: ms_strbuild_printf(expr, "(truncRem %.*s %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr); break;
-  case MB_SMIN: case MB_UMIN: ms_strbuild_printf(expr, "(min %.*s %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr); break;
-  case MB_SMAX: case MB_UMAX: ms_strbuild_printf(expr, "(max %.*s %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr); break;
+  case MB_SMIN: ms_strbuild_printf(expr, "(min %.*s %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr); break;
+  case MB_SMAX: ms_strbuild_printf(expr, "(max %.*s %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr); break;
+  case MB_UMIN:
+  case MB_UMAX: {
+    const MirTyKind k0 = (MirTyKind)mir_ty_data(c->m, mir_ty_unscoped(mir_value_ty(c->fn, in->args[0])))->kind;
+    const MirTyKind k1 = (MirTyKind)mir_ty_data(c->m, mir_ty_unscoped(mir_value_ty(c->fn, in->args[1])))->kind;
+    const bool u0 = k0 == MK_UINT8 || k0 == MK_UINT16 || k0 == MK_UINT32 || k0 == MK_UINT64;
+    const bool u1 = k1 == MK_UINT8 || k1 == MK_UINT16 || k1 == MK_UINT32 || k1 == MK_UINT64;
+    if (u0 && u1) {
+      ms_strbuild_printf(expr, "(%s %.*s %.*s)", (MirBin)in->imm.a == MB_UMIN ? "min" : "max",
+                         (int)a.len, a.ptr, (int)b.len, b.ptr);
+    } else {
+      const char *op = (MirBin)in->imm.a == MB_UMIN ? "≤" : "≥";
+      ms_strbuild_printf(expr, "(if MirTyKind.toU64 %.*s %s MirTyKind.toU64 %.*s then %.*s else %.*s)",
+                         (int)a.len, a.ptr, op, (int)b.len, b.ptr, (int)a.len, a.ptr, (int)b.len, b.ptr);
+    }
+    break;
+  }
   case MB_AND:
     if (rty == MIR_BOOL) ms_strbuild_printf(expr, "(%.*s && %.*s)", (int)a.len, a.ptr, (int)b.len, b.ptr);
     else ms_strbuild_printf(expr, "(MirTyKind.ofU64 %s (MirTyKind.toU64 %.*s &&& MirTyKind.toU64 %.*s))",
@@ -140,14 +161,27 @@ static void lift_bin(LiftCx *c, const MirInst *in, MirTy rty, MsStrBuild *expr) 
 
 void ms_verify_lift_cmp(LiftCx *c, const MirInst *in, MsStrBuild *expr) {
   const MsSpan a = val_expr(c, in->args[0]), b = val_expr(c, in->args[1]);
+  const MirCc cc = (MirCc)in->imm.a;
+  const bool is_u = cc == MCC_ULT || cc == MCC_ULE || cc == MCC_UGT || cc == MCC_UGE;
   const char *op = "=";
-  switch ((MirCc)in->imm.a) {
+  switch (cc) {
   case MCC_EQ: op = "="; break;
   case MCC_NE: op = "≠"; break;
   case MCC_LT: case MCC_ULT: op = "<"; break;
   case MCC_LE: case MCC_ULE: op = "≤"; break;
   case MCC_GT: case MCC_UGT: op = ">"; break;
   case MCC_GE: case MCC_UGE: op = "≥"; break;
+  }
+  if (is_u) {
+    const MirTyKind k0 = (MirTyKind)mir_ty_data(c->m, mir_ty_unscoped(mir_value_ty(c->fn, in->args[0])))->kind;
+    const MirTyKind k1 = (MirTyKind)mir_ty_data(c->m, mir_ty_unscoped(mir_value_ty(c->fn, in->args[1])))->kind;
+    const bool u0 = k0 == MK_UINT8 || k0 == MK_UINT16 || k0 == MK_UINT32 || k0 == MK_UINT64;
+    const bool u1 = k1 == MK_UINT8 || k1 == MK_UINT16 || k1 == MK_UINT32 || k1 == MK_UINT64;
+    if (!u0 || !u1) {
+      ms_strbuild_printf(expr, "(decide (MirTyKind.toU64 %.*s %s MirTyKind.toU64 %.*s))",
+                         (int)a.len, a.ptr, op, (int)b.len, b.ptr);
+      return;
+    }
   }
   ms_strbuild_printf(expr, "(decide (%.*s %s %.*s))", (int)a.len, a.ptr, op, (int)b.len, b.ptr);
 }
@@ -159,12 +193,13 @@ static bool lift_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent,
   if (mir_call_ext(in)) {
     const MsSpan ename = ms_names_span(&c->m->names, c->m->externs.ptr[in->imm.a].name);
     if (ms_span_starts_with(ename, ms_span_of_text("msrt_verify_given")) && c->is_verify_block) {
-      if (!ms_verify_is_liftable_ty(c->m, rty)) { c->failed = true; return false; }
-      const uint32_t gid = alloc_given(c, rty);
+      if (c->loop_depth > 0 || !ms_verify_is_liftable_ty(c->m, rty)) { c->failed = true; return false; }
+      const uint32_t gid = alloc_given(c, in->res, rty);
       ms_strbuild_printf(expr, "g_%u", gid);
       return true;
     }
     if (ms_span_is_text(ename, "msrt_verify_require")) {
+      if (c->is_verify_block && c->loop_depth > 0) { c->failed = true; return false; }
       const SymVal cv = in->nargs >= 1 && in->args[0] < c->fn->values.len ? c->vals[in->args[0]] : (SymVal){0};
       if (cv.valid && cv.is_const_bool) {
         if (!cv.const_bool) {
@@ -272,25 +307,41 @@ static bool lift_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent,
   if (mir_call_fn(in) && in->imm.a < c->m->funcs.len && c->lifted_fn[in->imm.a]) {
     const uint32_t callee = in->imm.a, tmp = c->tmp_counter++;
     const bool cmut = c->mut_recv_fn[callee];
-    uint32_t mut_slot = 0;
+    SymVal mut_sv = {0};
+    MsSpan recv_expr = {0};
     if (cmut) {
-      const SymVal sv = in->nargs > 0 ? c->vals[in->args[0]] : (SymVal){0};
-      if (!sv.valid || !sv.is_slot || sv.path_len > 0) { c->failed = true; return false; }
-      mut_slot = sv.slot_id;
-      if (!ms_verify_lift_note_slot_mut(c, mut_slot, false)) { c->failed = true; return false; }
+      mut_sv = in->nargs > 0 ? c->vals[in->args[0]] : (SymVal){0};
+      if (!mut_sv.valid || !mut_sv.is_slot || !ms_verify_lift_note_slot_mut(c, mut_sv.slot_id, false)) {
+        c->failed = true;
+        return false;
+      }
+      if (mut_sv.path_len > 0) {
+        MsStrBuild rb = ms_strbuild_new();
+        ms_verify_lift_emit_field_read(c->slot_exprs[mut_sv.slot_id], mut_sv.field_path, mut_sv.path_len, &rb);
+        recv_expr = copy_sb(c, &rb);
+      } else {
+        recv_expr = c->slot_exprs[mut_sv.slot_id];
+      }
     }
     emit_indent(out, *indent);
     if (cmut) ms_strbuild_printf(out, "let (s_%u, v_%u) ← msCall (ms_fn_%u", tmp, tmp, callee);
     else ms_strbuild_printf(out, "let v_%u ← msCall (ms_fn_%u", tmp, callee);
     for (uint32_t a = 0; a < in->nargs; a++) {
-      const MsSpan av = (a == 0 && cmut) ? c->slot_exprs[mut_slot] : val_expr(c, in->args[a]);
+      const MsSpan av = (a == 0 && cmut) ? recv_expr : val_expr(c, in->args[a]);
       ms_strbuild_printf(out, " (%.*s)", (int)av.len, av.ptr);
     }
     ms_strbuild_append_text(out, ")\n");
     if (cmut) {
       MsStrBuild sn = ms_strbuild_new();
       ms_strbuild_printf(&sn, "s_%u", tmp);
-      c->slot_exprs[mut_slot] = copy_sb(c, &sn);
+      const MsSpan ssp = copy_sb(c, &sn);
+      if (mut_sv.path_len > 0) {
+        MsStrBuild upd = ms_strbuild_new();
+        ms_verify_lift_emit_field_update(c->m, c->slot_exprs[mut_sv.slot_id], mut_sv.field_path, 0, mut_sv.path_len, ssp, &upd);
+        c->slot_exprs[mut_sv.slot_id] = copy_sb(c, &upd);
+      } else {
+        c->slot_exprs[mut_sv.slot_id] = ssp;
+      }
     }
     ms_strbuild_printf(expr, "v_%u", tmp);
     return in->res != MIR_NONE;
@@ -619,7 +670,8 @@ void ms_verify_lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *
     case MOP_PtrField: {
       if (ms_verify_lift_cap_field(c, in, &set_res)) break;
       const SymVal base = in->args[0] < c->fn->values.len ? c->vals[in->args[0]] : (SymVal){0};
-      if (!base.valid || !base.is_slot || (in->imm.tag != MI_FIELD && in->imm.tag != MI_ALTFIELD)) {
+      if (!base.valid || (!base.is_slot && base.list_tag != 3) ||
+          (in->imm.tag != MI_FIELD && in->imm.tag != MI_ALTFIELD)) {
         c->failed = true;
         break;
       }
@@ -636,9 +688,11 @@ void ms_verify_lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *
       } else {
         npath[base.path_len] = (PathStep){.is_alt = false, .field_idx = in->imm.b, .rec_tid = in->imm.a};
       }
-      c->vals[in->res] = (SymVal){.valid = true, .ty = MIR_PTR, .expr = ms_span_of_text("()"),
-                                  .is_slot = true, .slot_id = base.slot_id,
-                                  .field_path = npath, .path_len = base.path_len + 1};
+      SymVal nv = base;
+      nv.ty = MIR_PTR;
+      nv.field_path = npath;
+      nv.path_len = base.path_len + 1;
+      c->vals[in->res] = nv;
       set_res = false;
       break;
     }
@@ -792,7 +846,7 @@ void ms_verify_lift_block(LiftCx *c, uint32_t bid, uint32_t indent, MsStrBuild *
       ms_strbuild_append_text(out, ".error \"fault\"\n");
     } else {
       emit_indent(out, indent);
-      ms_strbuild_append_text(out, c->is_verify_block ? "return ()\n" : ".error \"unreachable\"\n");
+      ms_strbuild_append_text(out, ".error \"unreachable\"\n");
     }
   }
 
@@ -902,85 +956,4 @@ bool ms_verify_lift_func(const MsVerifyLeanMeta *meta, uint32_t fid, bool is_mut
   mir_layouts_free(&c.layouts);
   ms_arena_free(&c.scratch);
   return ok;
-}
-
-bool ms_verify_lift_verify_block(const MsVerifyLeanMeta *meta, const MsVerifyBlockMir *vb, uint32_t vb_idx,
-                                 const bool *lifted_fn, const bool *mut_recv_fn, const bool *is_closure_fn,
-                                 const bool *iface_m_lifted, uint32_t max_iface_methods, MsStrBuild *out) {
-  const MirModule *m = meta->module;
-  const MirFunc *fn = &m->funcs.ptr[vb->func];
-  const MsVerifyFuncInfo *vfi = &meta->finfo[vb->func];
-  if ((vfi->has_loops && !vfi->counted_loop) || fn->blocks.len == 0) return false;
-
-  LiftCx c = {.m = m, .fn = fn, .lifted_fn = lifted_fn, .mut_recv_fn = mut_recv_fn,
-              .is_closure_fn = is_closure_fn, .iface_m_lifted = iface_m_lifted,
-              .max_iface_methods = max_iface_methods,
-              .scratch = ms_arena_new(), .is_verify_block = true};
-  mir_layouts_init(&c.layouts, m);
-  c.vals = MS_ARENA_NEW_ARRAY(&c.scratch, SymVal, fn->values.len + 1);
-  c.in_stack = MS_ARENA_NEW_ARRAY(&c.scratch, uint8_t, fn->blocks.len + 1);
-  if (vfi->counted_loop) {
-    c.is_loop_hdr = MS_ARENA_NEW_ARRAY(&c.scratch, uint8_t, fn->blocks.len + 1);
-    c.loop_stack = MS_ARENA_NEW_ARRAY(&c.scratch, LoopFrame, fn->blocks.len + 1);
-    ms_verify_collect_loop_headers(fn, c.is_loop_hdr);
-  }
-
-  MsStrBuild body = ms_strbuild_new();
-  ms_verify_lift_block(&c, 0, 1, &body);
-  if (c.failed) { ms_strbuild_free(&body); mir_layouts_free(&c.layouts); ms_arena_free(&c.scratch); return false; }
-
-  const MsSpan file = fn->loc.file < m->files.len ? m->files.ptr[fn->loc.file] : (MsSpan){0};
-  ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u verify \"", (int)file.len, file.ptr, vb->pos.line);
-  ms_lean_comment_span(out, vb->name);
-  ms_strbuild_append_text(out, "\"\n");
-  ms_strbuild_printf(out, "@[simp] def ms_verify_%u", vb_idx);
-  for (uint32_t g = 0; g < c.ngivens; g++) {
-    ms_strbuild_printf(out, " (g_%u : ", g);
-    ms_verify_emit_lean_type(m, c.givens[g].ty, out);
-    ms_strbuild_append_byte(out, ')');
-  }
-  ms_strbuild_append_text(out, " : Except String Unit := do\n");
-  ms_strbuild_append(out, ms_strbuild_span(&body));
-  ms_strbuild_append_byte(out, '\n');
-
-  ms_strbuild_printf(out, "theorem verify_%u_", vb_idx);
-  ms_lean_ident(out, vb->name);
-  for (uint32_t g = 0; g < c.ngivens; g++) {
-    ms_strbuild_printf(out, " (g_%u : ", g);
-    ms_verify_emit_lean_type(m, c.givens[g].ty, out);
-    ms_strbuild_append_byte(out, ')');
-  }
-  for (uint32_t g = 0; g < c.ngivens; g++) {
-    char gname[32];
-    snprintf(gname, sizeof gname, "g_%u", g);
-    ms_strbuild_printf(out, " (hg_%u : ", g);
-    ms_verify_emit_range_prop(m, c.givens[g].ty, gname, out);
-    ms_strbuild_append_byte(out, ')');
-  }
-  ms_strbuild_printf(out, " : ms_verify_%u", vb_idx);
-  for (uint32_t g = 0; g < c.ngivens; g++) ms_strbuild_printf(out, " g_%u", g);
-  ms_strbuild_append_text(out, " = .ok () := by\n");
-  bool any_iface = false;
-  for (uint32_t g = 0; g < c.ngivens; g++) {
-    if (mir_ty_data(m, mir_ty_unscoped(c.givens[g].ty))->kind == MK_IFACE) {
-      ms_strbuild_printf(out, "  %scases g_%u\n", any_iface ? "all_goals " : "", g);
-      any_iface = true;
-    }
-  }
-  ms_strbuild_printf(out, "  %ssimp only [ms_verify_%u", any_iface ? "all_goals " : "", vb_idx);
-  for (uint32_t f = 0; f < m->funcs.len; f++) {
-    if (lifted_fn[f]) ms_strbuild_printf(out, ", ms_fn_%u", f);
-  }
-  for (uint32_t iid = 0; iid < m->ifaces.len; iid++) {
-    if (ms_verify_is_liftable_iface(m, iid)) ms_strbuild_printf(out, ", MsIface_%u.inRange", iid);
-    for (uint32_t slot = 0; slot < max_iface_methods; slot++) {
-      if (iface_m_lifted[iid * max_iface_methods + slot]) ms_strbuild_printf(out, ", ms_iface_%u_m_%u", iid, slot);
-    }
-  }
-  ms_strbuild_printf(out, "]%s\n  %sms_prove\n\n", any_iface ? " at *" : "", any_iface ? "all_goals " : "");
-
-  ms_strbuild_free(&body);
-  mir_layouts_free(&c.layouts);
-  ms_arena_free(&c.scratch);
-  return true;
 }

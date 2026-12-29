@@ -329,7 +329,7 @@ static void emit_target(const MirTarget *t, MsStrBuild *out) {
   ms_strbuild_append_text(out, "] }");
 }
 
-static void emit_term(const MirTerm *t, MsStrBuild *out) {
+static void emit_term(const MirModule *m, const MirFunc *fn, const MirTerm *t, MsStrBuild *out) {
   switch ((MirTermKind)t->kind) {
   case MT_BR:
     ms_strbuild_append_text(out, ".br ");
@@ -341,12 +341,15 @@ static void emit_term(const MirTerm *t, MsStrBuild *out) {
     ms_strbuild_append_byte(out, ' ');
     emit_target(&t->b, out);
     break;
-  case MT_SWITCH:
+  case MT_SWITCH: {
+    const bool is_u64 = t->value < fn->values.len &&
+                        mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, t->value)))->kind == MK_UINT64;
     ms_strbuild_printf(out, ".switch %u [", t->value);
     for (uint32_t i = 0; i < t->ncases; i++) {
       if (i > 0) ms_strbuild_append_text(out, ", ");
       ms_strbuild_append_byte(out, '(');
-      emit_int_lit(out, t->cases[i].value);
+      if (is_u64) ms_strbuild_printf(out, "%llu", (unsigned long long)(uint64_t)t->cases[i].value);
+      else emit_int_lit(out, t->cases[i].value);
       ms_strbuild_append_text(out, ", ");
       emit_target(&t->cases[i].target, out);
       ms_strbuild_append_byte(out, ')');
@@ -354,6 +357,7 @@ static void emit_term(const MirTerm *t, MsStrBuild *out) {
     ms_strbuild_append_text(out, "] ");
     emit_target(&t->b, out);
     break;
+  }
   case MT_RET:
     if (t->value == MIR_NONE) ms_strbuild_append_text(out, ".ret none");
     else ms_strbuild_printf(out, ".ret (some %u)", t->value);
@@ -491,6 +495,15 @@ static bool dom_proves_lt(const MirFunc *fn, const MirDomTree *dom, const MirPre
   return false;
 }
 
+static bool unsigned_fits_ty(const MirModule *m, MirTy src_ty, MirTy dst_ty) {
+  const MirTyKind sk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(src_ty))->kind;
+  const MirTyKind dk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(dst_ty))->kind;
+  if (sk == MK_UINT8) return dk == MK_UINT8 || dk == MK_UINT16 || dk == MK_UINT32 || dk == MK_UINT64 || dk == MK_INT16 || dk == MK_INT32 || dk == MK_INT;
+  if (sk == MK_UINT16) return dk == MK_UINT16 || dk == MK_UINT32 || dk == MK_UINT64 || dk == MK_INT32 || dk == MK_INT;
+  if (sk == MK_UINT32) return dk == MK_UINT32 || dk == MK_UINT64 || dk == MK_INT;
+  return sk == MK_UINT64 && dk == MK_UINT64;
+}
+
 static bool is_guarded_chk(const MirModule *m, const MirFunc *fn, const MirDomTree *dom, const MirPreds *preds,
                            const MirInst *const *defs, uint32_t nvals, MirBlock bi, const MirInst *in) {
   const MirIChk ck = (MirIChk)in->imm.a;
@@ -507,14 +520,14 @@ static bool is_guarded_chk(const MirModule *m, const MirFunc *fn, const MirDomTr
     const MirValue idx = in->args[0], len = in->args[1];
     const MirValue idx_u = strip_int_conv(defs, nvals, idx);
     const MirValue len_u = strip_int_conv(defs, nvals, len);
+    const MirTy idx_ty = mir_value_ty(fn, idx), len_ty = mir_value_ty(fn, len);
     int64_t ic = 0;
-    const bool idx_u_unsigned = is_unsigned_ty(m, mir_value_ty(fn, idx_u));
-    const bool idx_nonneg = is_unsigned_ty(m, mir_value_ty(fn, idx)) ||
-                            (val_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0);
-    if (idx_nonneg && dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx, len, is_unsigned_ty(m, mir_value_ty(fn, idx)))) {
+    const bool idx_nonneg = is_unsigned_ty(m, idx_ty) || (val_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0);
+    if (idx_nonneg && dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx, len, is_unsigned_ty(m, idx_ty))) {
       return true;
     }
-    if (idx_u_unsigned && is_unsigned_ty(m, mir_value_ty(fn, len_u)) &&
+    if (unsigned_fits_ty(m, mir_value_ty(fn, idx_u), idx_ty) &&
+        unsigned_fits_ty(m, mir_value_ty(fn, len_u), len_ty) &&
         dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx_u, len_u, true)) {
       return true;
     }
@@ -624,15 +637,6 @@ static bool slot_mutated_in_func(const MirFunc *fn, const MirInst *const *defs, 
   return false;
 }
 
-static bool unsigned_fits_ty(const MirModule *m, MirTy src_ty, MirTy dst_ty) {
-  const MirTyKind sk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(src_ty))->kind;
-  const MirTyKind dk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(dst_ty))->kind;
-  if (sk == MK_UINT8) return dk == MK_UINT8 || dk == MK_UINT16 || dk == MK_UINT32 || dk == MK_UINT64 || dk == MK_INT16 || dk == MK_INT32 || dk == MK_INT;
-  if (sk == MK_UINT16) return dk == MK_UINT16 || dk == MK_UINT32 || dk == MK_UINT64 || dk == MK_INT32 || dk == MK_INT;
-  if (sk == MK_UINT32) return dk == MK_UINT32 || dk == MK_UINT64 || dk == MK_INT;
-  return sk == MK_UINT64 && dk == MK_UINT64;
-}
-
 static bool same_coll_source(const MirFunc *fn, const MirInst *const *defs, uint32_t nvals, MirValue a, MirValue b) {
   a = strip_int_conv(defs, nvals, a);
   b = strip_int_conv(defs, nvals, b);
@@ -662,12 +666,9 @@ static bool is_guarded_coll_index(const MirModule *m, const MirFunc *fn, const M
   const MirTy idx_u_ty = mir_value_ty(fn, idx_u);
   const bool idx_unsigned = is_unsigned_ty(m, idx_ty);
   const bool idx_u_fits = unsigned_fits_ty(m, idx_u_ty, idx_ty);
-  const bool idx_u_u64_to_int =
-      mir_ty_data(m, mir_ty_unscoped(idx_u_ty))->kind == MK_UINT64 &&
-      mir_ty_data(m, mir_ty_unscoped(idx_ty))->kind == MK_INT;
   int64_t ic = 0;
   const bool idx_nonneg = idx_unsigned || idx_u_fits || (val_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0);
-  if (!idx_nonneg && !idx_u_u64_to_int) return false;
+  if (!idx_nonneg) return false;
   for (uint32_t lv = 0; lv < nvals; lv++) {
     const MirInst *ld = defs[lv];
     if (ld == NULL || !mir_call_fn(ld) || ld->imm.a >= m->funcs.len || ld->nargs < 1) continue;
@@ -676,13 +677,8 @@ static bool is_guarded_coll_index(const MirModule *m, const MirFunc *fn, const M
                                                        : ms_names_span(&m->names, lfn->name);
     if (!ms_span_is_text(dname, "Bytes.length") && !ms_span_is_text(dname, "List.length")) continue;
     if (!same_coll_source(fn, defs, nvals, ld->args[0], coll)) continue;
-    if (idx_nonneg && dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx, lv, idx_unsigned)) {
-      return true;
-    }
-    if ((idx_u_fits || (idx_u_u64_to_int && is_unsigned_ty(m, mir_value_ty(fn, lv)))) &&
-        dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx_u, lv, true)) {
-      return true;
-    }
+    if (dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx, lv, idx_unsigned)) return true;
+    if (idx_u_fits && dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx_u, lv, true)) return true;
   }
   return false;
 }
@@ -928,7 +924,7 @@ void ms_verify_emit_lean_ir(const MirModule *m, const MsVerifyLowered *lowered,
         ms_strbuild_printf(out, "], line := %u }%s\n", in->loc.line, ii + 1 < blk->insts.len ? "," : "");
       }
       ms_strbuild_append_text(out, "      ],\n      term := ");
-      emit_term(&blk->term, out);
+      emit_term(m, fn, &blk->term, out);
       ms_strbuild_printf(out, " }%s\n", bi + 1 < fn->blocks.len ? "," : "");
     }
     ms_strbuild_append_text(out, "  ]\n}\n\n");

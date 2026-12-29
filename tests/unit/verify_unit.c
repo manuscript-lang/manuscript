@@ -1605,6 +1605,146 @@ static void test_audit_coll_soundness_and_lifting(void) {
   }
 }
 
+static void test_audit_wave2_soundness_and_invariants(void) {
+  /* 1. MsAlt.inRange, List/Set/Map Valid + element ranges, list elem field/iface lifting, nested mut field calls. */
+  static const char SRC_INVARIANTS[] =
+      "import given, require, prove from \"@std/test/verify.ms\"\n"
+      "interface Val { fn get() Int }\n"
+      "type Box { n Int }\n"
+      "fn Box.get() Int { return self.n }\n"
+      "fn read_val(v Val) Int { return v.get() }\n"
+      "type Inner { x Int }\n"
+      "fn var Inner.inc() Void {\n"
+      "  require(self.x < 100)\n"
+      "  self.x = self.x + 1\n"
+      "}\n"
+      "type Outer { inner Inner }\n"
+      "type Pos { n Int }\n"
+      "fn Pos.invariant() Bool { return self.n > 0 }\n"
+      "fn make_pos(n Int) Pos? {\n"
+      "  if n <= 0 { return null }\n"
+      "  return Pos(n: n)\n"
+      "}\n"
+      "fn var Pos.add_pos(other Pos) Void {\n"
+      "  if self.n <= 1000 and other.n <= 1000 { self.n = self.n + other.n }\n"
+      "}\n"
+      "verify \"wave2 invariants\" {\n"
+      "  opt := given[UInt8?]()\n"
+      "  if opt != null { prove(opt.to_int() <= 255) }\n"
+      "  var s = given[Set[Int]]()\n"
+      "  var m = given[Map[Int, UInt8]]()\n"
+      "  k := given[Int]()\n"
+      "  if s.contains(k) { s.remove(k) }\n"
+      "  if m.contains(k) { m.remove(k) }\n"
+      "  var xs = given[List[Box]]()\n"
+      "  require(xs.length() > 0)\n"
+      "  xs[0].n = 7\n"
+      "  prove(read_val(xs[0]) == 7)\n"
+      "  var o = Outer(inner: Inner(x: 5))\n"
+      "  o.inner.inc()\n"
+      "  prove(o.inner.x == 6)\n"
+      "  p := given[Pos]()\n"
+      "  prove(p.n > 0)\n"
+      "}\n"
+      "fn main() Void { return }\n";
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(SRC_INVARIANTS, &arena, &names, &graph, &prog);
+    MsVerifyResult rules = {0};
+    CHECK(ms_verify_check_rules(&prog, &arena, &rules));
+    CHECK(rules.finding_count == 0);
+    MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+    CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+    const MsSpan out = ms_strbuild_span(&lean);
+    CHECK(span_contains(out, ".inRange : MsAlt_"));
+    CHECK(span_contains(out, ".tag_bounds"));
+    CHECK(span_contains(out, ".inRange_get_"));
+    CHECK(span_contains(out, "MsSet.Valid"));
+    CHECK(span_contains(out, "MsMap.Valid"));
+    CHECK(span_contains(out, "theorem precondSafe_inc_"));
+    CHECK(span_contains(out, "theorem invariant_Pos_add_pos_"));
+    CHECK(span_contains(out, "(hInv_1 : ms_fn_"));
+    CHECK(span_contains(out, "theorem verify_0_wave2_invariants"));
+    CHECK(!span_contains(out, "(g_6 :"));
+    CHECK(!span_contains(out, "-- @ms-verify-unverified"));
+    ms_strbuild_free(&lean);
+    ms_strbuild_free(&why);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
+  /* 2. given/require inside verify loops must fail lifting (not reuse g_0 or emit invalid return ()). */
+  static const char SRC_LOOP_GIVEN[] =
+      "import given, require, prove from \"@std/test/verify.ms\"\n"
+      "verify \"loop given\" {\n"
+      "  var s = 0\n"
+      "  for i in 0..3 {\n"
+      "    x := given[Int]()\n"
+      "    s = s + x\n"
+      "  }\n"
+      "  prove(s >= 0)\n"
+      "}\n"
+      "verify \"loop require\" {\n"
+      "  var s = 0\n"
+      "  for i in 0..3 {\n"
+      "    require(i >= 0)\n"
+      "    s = s + 1\n"
+      "  }\n"
+      "  prove(s == 3)\n"
+      "}\n"
+      "fn main() Void { return }\n";
+  {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(SRC_LOOP_GIVEN, &arena, &names, &graph, &prog);
+    MsStrBuild lean = ms_strbuild_new(), why = ms_strbuild_new();
+    CHECK(ms_verify_emit_lean(&prog, 0, (MsSpan){0}, &lean, &why));
+    const MsSpan out = ms_strbuild_span(&lean);
+    CHECK(span_contains(out, "-- @ms-verify-unverified verify_unit_case.ms:2 verify \"loop given\""));
+    CHECK(span_contains(out, "-- @ms-verify-unverified verify_unit_case.ms:10 verify \"loop require\""));
+    CHECK(!span_contains(out, "theorem verify_0_loop_given"));
+    CHECK(!span_contains(out, "theorem verify_1_loop_require"));
+    ms_strbuild_free(&lean);
+    ms_strbuild_free(&why);
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+
+  /* 3. MSV003 rejects var transition parameter and generic invariant method. */
+  static const char SRC_BAD_VAR_TRANS[] =
+      "type C { n Int }\n"
+      "fn C.transition(var next &C) Bool { return next.n >= self.n }\n"
+      "fn main() Void { return }\n";
+  static const char SRC_BAD_GEN_INV[] =
+      "type B[T] { v T }\n"
+      "fn B[T].invariant() Bool { return true }\n"
+      "fn main() Void { return }\n";
+  const char *bad_laws[] = {SRC_BAD_VAR_TRANS, SRC_BAD_GEN_INV};
+  for (size_t i = 0; i < MS_COUNT_OF(bad_laws); i++) {
+    MsArena arena = ms_arena_new();
+    MsNames names = {0};
+    ms_names_init(&names);
+    MsGraph graph = {0};
+    MsCheckProgram prog = {0};
+    load_and_check(bad_laws[i], &arena, &names, &graph, &prog);
+    MsVerifyResult rules = {0};
+    CHECK(!ms_verify_check_rules(&prog, &arena, &rules));
+    CHECK(has_code(&rules, "MSV003"));
+    ms_check_program_free(&prog);
+    ms_names_free(&names);
+    ms_arena_free(&arena);
+  }
+}
+
 int main(void) {
   test_valid_laws_loops_and_lean_emission();
   test_structural_rule_diagnostics();
@@ -1620,6 +1760,7 @@ int main(void) {
   test_round27_verify_encapsulation_and_defaults();
   test_round28_verify_soundness();
   test_audit_coll_soundness_and_lifting();
+  test_audit_wave2_soundness_and_invariants();
   if (failures != 0) {
     (void)fprintf(stderr, "verify_unit: %d failures\n", failures);
     return 1;

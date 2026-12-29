@@ -58,7 +58,8 @@ static bool is_exact_transition(const MsCheckProgram *p, const MsMethodEntry *m)
   if (!ms_span_is_text(ms_names_span(p->names, fn->name), "transition")) return false;
   if (ms_ty_param_count(&p->types, m->ty) != 1) return false;
   if (!ms_ty_is(&p->types, ms_ty_result(&p->types, m->ty), MS_BUILTIN_Bool)) return false;
-  return ms_ty_params(&p->types, m->ty)[0].ty == m->receiver;
+  const MsTyParam *p0 = &ms_ty_params(&p->types, m->ty)[0];
+  return p0->ty == m->receiver && (p0->flags & (MS_PARAM_VAR | MS_PARAM_HOLD)) == 0;
 }
 
 static void push_unique(uint32_t *arr, uint32_t *count, uint32_t fid) {
