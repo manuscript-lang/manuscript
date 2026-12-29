@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.1",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "sqlite-agentic.ms::automatic JSON encoding and decoding of nested Data columns",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "sqlite-agentic.ms::vector helpers, built-in vec_* SQL functions, and hybrid FTS5 + vector search",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "sqlite-agentic.ms::declarative SqlPolicy sandbox enforces read-only, table and function allowlists, and clears statement cache",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "sqlite-agentic.ms::write_transaction and WAL Pool concurrent readers, writer rollback, cancellation, and read policy",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 4,
+        "selected": 4,
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "4 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}
