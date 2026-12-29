@@ -529,4 +529,29 @@ theorem runtime_verify_given_and_mutex_new :
     isProvenOk r1 && isAssumedOk r2 = true := by
   decide
 
+-- 28. `MsSet.Valid` / `MsMap.Valid` exact removal cardinality
+theorem set_and_map_valid_remove_len (s : MsSet Int) (m : MsMap Int Int) (k : Int)
+    (hs : MsSet.Valid s) (hm : MsMap.Valid m)
+    (hcs : MsSet.contains s k = true) (hcm : MsMap.contains m k = true) :
+    MsSet.length (MsSet.remove s k) = MsSet.length s - 1 ∧
+    MsMap.length (MsMap.remove m k) = MsMap.length m - 1 := by
+  refine ⟨?_, ?_⟩ <;> ms_prove
+
+-- 29. Element range propagation via `list_getD_mem_of_lt` and `MsMap.get?_eq_some_mem`
+theorem list_and_map_elem_range (xs : List Int) (m : MsMap Int Int) (k : Int)
+    (hxs : ∀ x ∈ xs, MirTyKind.inRange .uint8 x) (hpos : 0 < (xs.length : Int))
+    (hm : ∀ e ∈ m.entries, MirTyKind.inRange .uint8 e.2) :
+    MirTyKind.inRange .uint8 (xs.getD 0 0) ∧
+    (match MsMap.get? m k with | none => True | some v => MirTyKind.inRange .uint8 v) := by
+  refine ⟨?_, ?_⟩ <;> ms_prove
+
+-- 30. Unsigned / non-negative `chkDiv` and `chkRem` bounds
+theorem u8_div_and_rem_in_range (a b : Int)
+    (ha : MirTyKind.inRange .uint8 a) (hb : MirTyKind.inRange .uint8 b) (hbPos : b > 0) :
+    (do
+      let q ← chkDiv .uint8 a b
+      let r ← chkRem .uint8 a b
+      if !decide (0 ≤ q ∧ q ≤ 255 ∧ 0 ≤ r ∧ r < b) then .error "fail" else return ()) = .ok () := by
+  ms_prove
+
 end VerificationSuite

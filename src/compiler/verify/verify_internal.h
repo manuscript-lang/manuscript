@@ -94,6 +94,9 @@ bool ms_verify_ty_has_fn(const MirModule *m, MirTy ty);
 void ms_verify_emit_lean_type(const MirModule *m, MirTy ty, MsStrBuild *out);
 void ms_verify_emit_range_prop(const MirModule *m, MirTy ty, const char *expr, MsStrBuild *out);
 void ms_verify_emit_default_val(const MirModule *m, MirTy ty, MsStrBuild *out);
+void ms_verify_emit_lean_types(const MirModule *m, MsArena *scratch, MsStrBuild *out);
+bool ms_verify_emit_inv_hyps(const MsVerifyLeanMeta *meta, const bool *lifted_fn, uint32_t self_fid,
+                             MirTy ty, const char *expr, const char *hyp_prefix, uint32_t idx, MsStrBuild *out);
 uint32_t ms_verify_func_line(const MirFunc *fn);
 
 typedef struct LitBuf {
@@ -143,6 +146,7 @@ typedef struct SymVal {
 typedef struct GivenSym {
   uint32_t id;
   MirTy ty;
+  MirValue val;
 } GivenSym;
 
 typedef struct LoopFrame {

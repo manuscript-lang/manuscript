@@ -158,7 +158,8 @@ static MirValue strip_loop_clone(const MirInst *const *defs, uint32_t nvals, Mir
 
 static MirValue strip_ptr_fields(const MirInst *const *defs, uint32_t nvals, MirValue base) {
   for (uint32_t s = 0; s < nvals && base < nvals && defs[base] != NULL &&
-                       (defs[base]->op == MOP_PtrField || defs[base]->op == MOP_PtrAdd || defs[base]->op == MOP_Conv) &&
+                       (defs[base]->op == MOP_PtrField || defs[base]->op == MOP_PtrAdd ||
+                        defs[base]->op == MOP_Conv || defs[base]->op == MOP_PtrOf) &&
                        defs[base]->nargs >= 1 && defs[base]->args[0] != base;
        s++) {
     base = defs[base]->args[0];
@@ -166,18 +167,20 @@ static MirValue strip_ptr_fields(const MirInst *const *defs, uint32_t nvals, Mir
   return base;
 }
 
-static bool loop_const_i64(const MirInst *const *defs, uint32_t nvals, MirValue v, int64_t *out) {
+static bool loop_const_i64(const MirModule *m, const MirFunc *fn, const MirInst *const *defs, uint32_t nvals,
+                           MirValue v, int64_t *out) {
   v = strip_loop_clone(defs, nvals, v);
   if (v >= nvals || defs[v] == NULL) return false;
   const MirInst *d = defs[v];
   if (d->op == MOP_Const && d->imm.tag == MI_INT && d->imm.a == 0) {
+    if (mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, v)))->kind == MK_UINT64 && d->imm.i < 0) return false;
     *out = d->imm.i;
     return true;
   }
   return false;
 }
 
-static bool value_advances_counter(const MirFunc *fn, const MirInst *const *defs, uint32_t nvals,
+static bool value_advances_counter(const MirModule *m, const MirFunc *fn, const MirInst *const *defs, uint32_t nvals,
                                    const uint8_t *in_loop, uint32_t hdr_id, MirValue ctr,
                                    MirValue next_v, bool asc, uint8_t *vis) {
   next_v = strip_loop_clone(defs, nvals, next_v);
@@ -201,7 +204,7 @@ static bool value_advances_counter(const MirFunc *fn, const MirInst *const *defs
             if (tg->block != bi) continue;
             if (pi >= tg->nargs) { all_ok = false; break; }
             any = true;
-            if (!value_advances_counter(fn, defs, nvals, in_loop, hdr_id, ctr, tg->args[pi], asc, vis)) {
+            if (!value_advances_counter(m, fn, defs, nvals, in_loop, hdr_id, ctr, tg->args[pi], asc, vis)) {
               all_ok = false;
             }
           }
@@ -214,8 +217,8 @@ static bool value_advances_counter(const MirFunc *fn, const MirInst *const *defs
     return false;
   }
   if (d->op == MOP_Select && d->nargs >= 3) {
-    ok = value_advances_counter(fn, defs, nvals, in_loop, hdr_id, ctr, d->args[1], asc, vis) &&
-         value_advances_counter(fn, defs, nvals, in_loop, hdr_id, ctr, d->args[2], asc, vis);
+    ok = value_advances_counter(m, fn, defs, nvals, in_loop, hdr_id, ctr, d->args[1], asc, vis) &&
+         value_advances_counter(m, fn, defs, nvals, in_loop, hdr_id, ctr, d->args[2], asc, vis);
     vis[next_v] = 0;
     return ok;
   }
@@ -226,9 +229,9 @@ static bool value_advances_counter(const MirFunc *fn, const MirInst *const *defs
     const MirValue a1 = strip_loop_clone(defs, nvals, d->args[1]);
     int64_t step = 0;
     if (is_add) {
-      if (a0 == ctr && loop_const_i64(defs, nvals, a1, &step)) ok = asc ? step > 0 : step < 0;
-      else if (a1 == ctr && loop_const_i64(defs, nvals, a0, &step)) ok = asc ? step > 0 : step < 0;
-    } else if (a0 == ctr && loop_const_i64(defs, nvals, a1, &step)) {
+      if (a0 == ctr && loop_const_i64(m, fn, defs, nvals, a1, &step)) ok = asc ? step > 0 : step < 0;
+      else if (a1 == ctr && loop_const_i64(m, fn, defs, nvals, a0, &step)) ok = asc ? step > 0 : step < 0;
+    } else if (a0 == ctr && loop_const_i64(m, fn, defs, nvals, a1, &step)) {
       ok = asc ? step < 0 : step > 0;
     }
   }
@@ -377,7 +380,7 @@ bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, con
       const MirTarget *tg = mir_term_target_const(t, ti);
       if (tg->block != hdr_id) continue;
       if (ctr_idx >= tg->nargs ||
-          !value_advances_counter(fn, defs, nvals, in_loop, hdr_id, ctr_val, tg->args[ctr_idx], asc, vis)) {
+          !value_advances_counter(m, fn, defs, nvals, in_loop, hdr_id, ctr_val, tg->args[ctr_idx], asc, vis)) {
         ok = false;
       }
     }

@@ -223,7 +223,30 @@ bool ms_verify_lift_iface_new(LiftCx *c, const MirInst *in, MsStrBuild *expr, bo
       MsStrBuild sb = ms_strbuild_new();
       ms_strbuild_printf(&sb, "c_%u", sv.cap_idx);
       val_sp = ms_verify_lift_copy_sb(c, &sb);
-    } else if (mir_iface_is_view(in)) {
+    } else if (sv.valid && sv.list_tag == 3) {
+      MsStrBuild list_sb = ms_strbuild_new();
+      if (sv.has_src_slot) {
+        if (sv.src_path_len > 0) {
+          ms_verify_lift_emit_field_read(c->slot_exprs[sv.src_slot_id], sv.src_field_path, sv.src_path_len, &list_sb);
+        } else {
+          ms_strbuild_append(&list_sb, c->slot_exprs[sv.src_slot_id]);
+        }
+      } else {
+        ms_strbuild_append(&list_sb, sv.expr);
+      }
+      const MsSpan lsp = ms_strbuild_span(&list_sb);
+      MsStrBuild elem_sb = ms_strbuild_new();
+      ms_strbuild_printf(&elem_sb, "((%.*s).getD ((%.*s).toNat) ", (int)lsp.len, lsp.ptr,
+                         (int)sv.idx_expr.len, sv.idx_expr.ptr);
+      ms_verify_emit_default_val(c->m, sv.elem_ty, &elem_sb);
+      ms_strbuild_append_byte(&elem_sb, ')');
+      MsStrBuild sb = ms_strbuild_new();
+      if (sv.path_len > 0) ms_verify_lift_emit_field_read(ms_strbuild_span(&elem_sb), sv.field_path, sv.path_len, &sb);
+      else ms_strbuild_append(&sb, ms_strbuild_span(&elem_sb));
+      ms_strbuild_free(&elem_sb);
+      ms_strbuild_free(&list_sb);
+      val_sp = ms_verify_lift_copy_sb(c, &sb);
+    } else if (mir_iface_is_view(in) || mir_value_ty(c->fn, in->args[0]) == MIR_PTR) {
       return false;
     } else {
       val_sp = ms_verify_lift_val_expr(c, in->args[0]);

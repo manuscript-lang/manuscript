@@ -154,9 +154,10 @@ static void collect_type_laws(RulesCtx *ctx) {
     const bool is_trans = ms_span_is_text(name, "transition");
     if (!is_inv && !is_trans) continue;
     const bool bad_recv = m->source->mutating || m->source->consuming || m->source->holding;
+    const bool is_gen = m->variables.len > 0;
     const bool ret_bool = ms_ty_is(&p->types, ms_ty_result(&p->types, m->ty), MS_BUILTIN_Bool);
     if (is_inv) {
-      if (bad_recv || !ret_bool || ms_ty_param_count(&p->types, m->ty) != 0) {
+      if (bad_recv || is_gen || !ret_bool || ms_ty_param_count(&p->types, m->ty) != 0) {
         add_finding(ctx, "MSV003", m->module, m->source->pos,
                     ms_span_of_text("`invariant` must have signature `fn T.invariant() Bool` with a plain borrowed receiver"));
         continue;
@@ -164,8 +165,9 @@ static void collect_type_laws(RulesCtx *ctx) {
       ensure_law(ctx, recv->def, m->receiver)->has_invariant = true;
     } else {
       const bool one_same = ms_ty_param_count(&p->types, m->ty) == 1 &&
-                            ms_ty_params(&p->types, m->ty)[0].ty == m->receiver;
-      if (bad_recv || !ret_bool || !one_same) {
+                            ms_ty_params(&p->types, m->ty)[0].ty == m->receiver &&
+                            (ms_ty_params(&p->types, m->ty)[0].flags & (MS_PARAM_VAR | MS_PARAM_HOLD)) == 0;
+      if (bad_recv || is_gen || !ret_bool || !one_same) {
         add_finding(ctx, "MSV003", m->module, m->source->pos,
                     ms_span_of_text("`transition` must have signature `fn T.transition(next T) Bool` with a plain borrowed receiver"));
         continue;
@@ -364,6 +366,15 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
                       ms_span_of_text("impure external/FFI call is not allowed inside `verify`, `invariant()`, or `transition(next)`"));
         }
         break;
+      }
+    }
+  } else if ((w->in_law || w->in_verify) && call->callee.kind == MS_REF_METHOD) {
+    const MsMethodEntry *me = ms_check_method_at(w->ctx->program, call->callee.decl.module, call->callee.decl.node);
+    if (me != NULL && me->source != NULL && me->source->func.external) {
+      const MsSpan ename = ms_names_span(w->ctx->program->names, me->source->func.name);
+      if (ms_verify_extern_trust(ename) == MS_VT_UNVERIFIED) {
+        add_finding(w->ctx, "MSV004", w->module_index, expr->pos,
+                    ms_span_of_text("impure external/FFI call is not allowed inside `verify`, `invariant()`, or `transition(next)`"));
       }
     }
   }

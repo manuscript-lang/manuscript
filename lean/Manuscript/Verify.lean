@@ -541,6 +541,43 @@ theorem truncDiv_eq_ediv_of_nonneg {a b : Int} (ha : 0 ≤ a) :
   unfold truncDiv
   exact Int.tdiv_eq_ediv_of_nonneg ha
 
+theorem truncDiv_nonneg {a b : Int} (ha : 0 ≤ a) (hb : 0 < b) :
+    0 ≤ truncDiv a b := by
+  rw [truncDiv_eq_ediv_of_nonneg ha]
+  exact Int.ediv_nonneg ha (by omega)
+
+theorem truncDiv_le_self {a b : Int} (ha : 0 ≤ a) (hb : 0 < b) :
+    truncDiv a b ≤ a := by
+  rw [truncDiv_eq_ediv_of_nonneg ha]
+  have h1 : a / b * b ≤ a := Int.ediv_mul_le a (by omega)
+  have h2 : a / b * 1 ≤ a / b * b :=
+    Int.mul_le_mul_of_nonneg_left (by omega) (Int.ediv_nonneg ha (by omega))
+  omega
+
+theorem truncRem_eq_emod_of_nonneg {a b : Int} (ha : 0 ≤ a) :
+    truncRem a b = a % b := by
+  unfold truncRem
+  exact Int.tmod_eq_emod_of_nonneg ha
+
+theorem truncRem_nonneg {a b : Int} (ha : 0 ≤ a) (hb : 0 < b) :
+    0 ≤ truncRem a b := by
+  rw [truncRem_eq_emod_of_nonneg ha]
+  exact Int.emod_nonneg a (by omega)
+
+theorem truncRem_lt {a b : Int} (ha : 0 ≤ a) (hb : 0 < b) :
+    truncRem a b < b := by
+  rw [truncRem_eq_emod_of_nonneg ha]
+  exact Int.emod_lt_of_pos a hb
+
+grind_pattern truncDiv_eq_ediv_of_nonneg => truncDiv a b
+grind_pattern truncDiv_nonneg => truncDiv a b
+grind_pattern truncDiv_le_self => truncDiv a b
+grind_pattern truncRem_eq_emod_of_nonneg => truncRem a b
+grind_pattern truncRem_nonneg => truncRem a b
+grind_pattern truncRem_lt => truncRem a b
+
+attribute [grind =] MirTyKind.inRange MirTyKind.intMin MirTyKind.intMax
+
 /-- Any two integers in `[-3_000_000_000, 3_000_000_000]` multiply within signed 64-bit `Int` range. -/
 theorem int_mul_inRange_of_abs_le (a b : Int)
     (ha0 : -3000000000 ≤ a) (ha1 : a ≤ 3000000000)
@@ -1704,7 +1741,7 @@ macro "ms_tree_loop" : tactic =>
                             List.length_append, List.length_replicate, List.length_map, List.length_range] at *))
         | (grind (branches := 1))
         | (focus (try simp only [MirTyKind.inRange, chkAdd, chkSub, chkMul, chkDiv, chkRem, chkNarrow, chkBounds,
-                          inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
+                          inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax, MirTyKind.isSignedInt,
                           evalChk, evalBin, evalBinScalar, evalCmp, evalCmpScalar, evalUnary, evalSelect,
                           Val.asIntVal?, Val.asBool?, Env.get, Env.set, Env.setMany, Env.empty,
                           RuntimeTrust.combine, Except.isOk, Except.toBool, bind,
@@ -1746,7 +1783,7 @@ macro "ms_prove" : tactic =>
                       msCall_ok, msCall_error_require, msCall_error_callee,
                       msCall_error_bind, msCall_isOk, msCall_error_ne_ok, msCall_ite, msCall_bind,
                       Except.error.injEq, Except.ok.injEq, Prod.mk.injEq, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
-                      MirTyKind.inRange, inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
+                      MirTyKind.inRange, inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax, MirTyKind.isSignedInt,
                       decide_eq_true_eq, decide_eq_false_iff_not, Int.toNat_natCast,
                       Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
                       Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false,
@@ -1766,7 +1803,7 @@ macro "ms_prove" : tactic =>
                       MsMap.isEmpty_empty, MsMap.isEmpty_iff_length_zero] at *
        first | (grind (branches := 2)) | (all_goals (ms_tree_loop; done)))
     | (try simp only [MirTyKind.inRange, chkAdd, chkSub, chkMul, chkDiv, chkRem, chkNarrow, chkBounds,
-                      inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax,
+                      inRangeBool_eq_true, MirTyKind.intMin, MirTyKind.intMax, MirTyKind.isSignedInt,
                       evalChk, evalBin, evalBinScalar, evalCmp, evalCmpScalar, evalUnary, evalSelect,
                       Val.asIntVal?, Val.asBool?, Env.get, Env.set, Env.setMany, Env.empty,
                       RuntimeTrust.combine, Except.isOk, Except.toBool, bind,
