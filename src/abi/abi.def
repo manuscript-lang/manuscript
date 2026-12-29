@@ -105,6 +105,12 @@ struct MsCertInfo
   not_after i64
 end
 
+struct MsSqliteCheckpoint
+  log_frames i64_uint
+  checkpointed_frames i64_uint
+  busy i64
+end
+
 enum MsZlibFormat MS_ZLIB_ ZLIB_
   GZIP 0
   ZLIB 1
@@ -149,6 +155,43 @@ enum MsAesMode MS_AES_ AES_
   CBC 2
 end
 
+enum MsSqliteOpen MS_SQLITE_OPEN_ SQLITE_OPEN_
+  READONLY 0
+  READWRITE 1
+  READWRITE_CREATE 2
+end
+
+enum MsSqliteType MS_SQLITE_TYPE_ SQLITE_TYPE_
+  NULL 0
+  INTEGER 1
+  FLOAT 2
+  TEXT 3
+  BLOB 4
+end
+
+enum MsSqliteCheckpointMode MS_SQLITE_CKPT_ SQLITE_CKPT_
+  PASSIVE 0
+  FULL 1
+  RESTART 2
+  TRUNCATE 3
+end
+
+enum MsSqliteLimit MS_SQLITE_LIMIT_ SQLITE_LIMIT_
+  LENGTH 0
+  SQL_LENGTH 1
+  COLUMN 2
+  EXPR_DEPTH 3
+  COMPOUND_SELECT 4
+  VDBE_OP 5
+  FUNCTION_ARG 6
+  ATTACHED 7
+  LIKE_PATTERN_LENGTH 8
+  VARIABLE_NUMBER 9
+  TRIGGER_DEPTH 10
+  WORKER_THREADS 11
+  CTES 12
+end
+
 opaque ZlibEncoder
 opaque ZlibDecoder
 opaque Bignum
@@ -171,3 +214,5 @@ opaque HttpWorkerSpec
 opaque HttpWorker
 opaque ServeConn
 opaque MsMutex
+opaque SqliteDb
+opaque SqliteStmt

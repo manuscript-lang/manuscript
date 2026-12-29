@@ -69,6 +69,11 @@ export type MsCertInfo {
 	not_before, not_after Int
 }
 
+export type MsSqliteCheckpoint {
+	log_frames, checkpointed_frames UInt
+	busy Int
+}
+
 export ZLIB_GZIP := 0
 export ZLIB_ZLIB := 1
 export ZLIB_DEFLATE := 2
@@ -95,6 +100,31 @@ export CURVE_X25519 := 3
 export AES_GCM := 0
 export AES_CTR := 1
 export AES_CBC := 2
+export SQLITE_OPEN_READONLY := 0
+export SQLITE_OPEN_READWRITE := 1
+export SQLITE_OPEN_READWRITE_CREATE := 2
+export SQLITE_TYPE_NULL := 0
+export SQLITE_TYPE_INTEGER := 1
+export SQLITE_TYPE_FLOAT := 2
+export SQLITE_TYPE_TEXT := 3
+export SQLITE_TYPE_BLOB := 4
+export SQLITE_CKPT_PASSIVE := 0
+export SQLITE_CKPT_FULL := 1
+export SQLITE_CKPT_RESTART := 2
+export SQLITE_CKPT_TRUNCATE := 3
+export SQLITE_LIMIT_LENGTH := 0
+export SQLITE_LIMIT_SQL_LENGTH := 1
+export SQLITE_LIMIT_COLUMN := 2
+export SQLITE_LIMIT_EXPR_DEPTH := 3
+export SQLITE_LIMIT_COMPOUND_SELECT := 4
+export SQLITE_LIMIT_VDBE_OP := 5
+export SQLITE_LIMIT_FUNCTION_ARG := 6
+export SQLITE_LIMIT_ATTACHED := 7
+export SQLITE_LIMIT_LIKE_PATTERN_LENGTH := 8
+export SQLITE_LIMIT_VARIABLE_NUMBER := 9
+export SQLITE_LIMIT_TRIGGER_DEPTH := 10
+export SQLITE_LIMIT_WORKER_THREADS := 11
+export SQLITE_LIMIT_CTES := 12
 
 export extern type ZlibEncoder
 
@@ -139,3 +169,7 @@ export extern type HttpWorker
 export extern type ServeConn
 
 export extern type MsMutex
+
+export extern type SqliteDb
+
+export extern type SqliteStmt
