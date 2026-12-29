@@ -69,6 +69,7 @@ ms_library(ms_std_bignum runtime/std SOURCES bignum.c LINK ms_base ms_values ms_
 ms_library(ms_std_process runtime/std SOURCES system.c host.c os.c process_memory.c proc.c LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 ms_library(ms_std_fs runtime/std SOURCES fs.c fs_stream.c fs_watch.c terminal.c LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 ms_library(ms_std_zlib runtime/std SOURCES zlib.c LINK ms_base ms_values ms_std_text zlib)
+ms_library(ms_std_sqlite runtime/std SOURCES sqlite.c sqlite_stmt.c sqlite_shape.c LINK ms_base ms_values ms_sys ms_io ms_core ms_std_text ms_std_process uv sqlite3)
 ms_library(ms_std_crypto runtime/std SOURCES crypto.c crypto_pk.c LINK ms_base ms_values ms_std_text openssl_crypto)
 ms_library(ms_std_net runtime/std
   SOURCES net_rt.c net_conn.c net_listen.c tls.c http_curl.c h2_session.c http_serve_rt.c
@@ -98,6 +99,8 @@ ms_executable(shape_unit runtime/std SOURCES shape_unit.c LINK ${shape_libs} m)
 add_test(NAME std_shape COMMAND shape_unit)
 ms_executable(http_psl_unit runtime/std SOURCES http_psl_unit.c LINK curl psl_static zlib nghttp2 openssl_ssl openssl_crypto)
 add_test(NAME std_psl COMMAND http_psl_unit)
+ms_executable(sqlite_unit runtime/std SOURCES sqlite_unit.c LINK ms_std_sqlite ms_std_process ms_std_text ms_values ms_core ms_io ms_sys uv sqlite3 m)
+add_test(NAME std_sqlite COMMAND sqlite_unit)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR WIN32)
   ms_executable(malloc_unit runtime/sys SOURCES malloc_unit.c LINK ms_malloc ms_sys ms_base)
   add_test(NAME runtime_malloc COMMAND malloc_unit)
@@ -106,7 +109,7 @@ endif()
 # Everything a Manuscript program links, in one interface target.
 add_library(ms_runtime INTERFACE)
 target_link_libraries(ms_runtime INTERFACE ${ms_malloc_lib} ms_abi ms_sys ms_io ms_core ms_entry ms_values ms_std_text
-  ms_std_time m openssl_crypto ms_std_bignum ms_std_net ms_std_zlib ms_std_crypto ms_std_process ms_std_fs pcre2 zlib)
+  ms_std_time m openssl_crypto ms_std_bignum ms_std_net ms_std_zlib ms_std_sqlite ms_std_crypto ms_std_process ms_std_fs pcre2 zlib sqlite3)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND MS_LIBC STREQUAL "glibc")
   set(glibc_compat sys/glibc_stat.c sys/glibc_start.c)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
