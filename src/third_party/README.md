@@ -11,7 +11,6 @@ Vendored C libraries, pinned in `c-libs.lock` (version, tarball URL and checksum
 | nghttp2 | 1.71.0 | HTTP/2 framing for the net layer. Built with its own `CMakeLists.txt` (`ENABLE_LIB_ONLY`, static); target `nghttp2`. The tree carries the `.in` files and stub `CMakeLists.txt` its top-level configure reads. |
 | curl | 8.23.0 | Client library for the net layer. Built with its own `CMakeLists.txt` as an ExternalProject after OpenSSL (its configure step links against it); static libcurl only: HTTP and HTTP/2, zlib, threaded resolver, TLS through OpenSSL. CMake target `curl` (`cmake/targets/curl.cmake`). |
 | OpenSSL | 3.5.4 | TLS and crypto for the net layer. The whole source minus `test` and `demos`; the build uses its own Configure (perl). CMake targets `openssl_ssl` and `openssl_crypto` (`cmake/targets/openssl.cmake`, built out of tree). |
-| SQLite | 3.55.0 | Embedded SQL database engine for `@std/db/sqlite.ms`. Public-domain amalgamation (`sqlite3.c`, `sqlite3.h`); static library target `sqlite3` (`sqlite3_static`). |
 
 Check offline: `cmake -DSOURCE_DIR=. -P cmake/FetchCLibs.cmake` (also the `third_party_lock` ctest).
 Update a pin: edit the version, tarball URL and tarball sha256 in the lock (or the tag and commit for a tag clone), run with `-DMODE=fetch`, then put the printed digest in the lock. Libraries come from the upstream release tarball when there is one; llhttp, which publishes none, comes from a tag clone.

@@ -117,8 +117,6 @@ const MsLintRule MS_LINT_RULES[] = {
      "grow a `var text = \"\"` in place with `+=` instead of collecting pieces into a `List[String]` for `join(\"\")`"},
     {"MSL173", "Unnecessary number conversion", MS_LINT_WARNING,
      "compare or operate on the original numeric type directly, or drop the redundant conversion"},
-    {"MSL174", "Dynamic SQL string passed to SQLite", MS_LINT_WARNING,
-     "pass static SQL and bind dynamic values via `params` (e.g. `db.query(\"SELECT ... WHERE id = ?\", [id])`) to prevent SQL injection and reuse the statement cache"},
     {"MSL154", "Project too large", MS_LINT_WARNING,
      "split the project into packages, or raise `project_lines` under `[lint.limits]` in ms.toml"},
     {"MSL155", "Unknown lint rule or malformed allow comment", MS_LINT_ERROR,

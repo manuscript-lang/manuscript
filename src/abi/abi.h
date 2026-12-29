@@ -196,16 +196,6 @@ _Static_assert(offsetof(MsCertInfo, dns_names) == 48, "MsCertInfo layout");
 _Static_assert(offsetof(MsCertInfo, not_before) == 72, "MsCertInfo layout");
 _Static_assert(offsetof(MsCertInfo, not_after) == 80, "MsCertInfo layout");
 
-typedef struct MsSqliteCheckpoint {
-  int64_t log_frames;
-  int64_t checkpointed_frames;
-  int64_t busy;
-} MsSqliteCheckpoint;
-_Static_assert(sizeof(MsSqliteCheckpoint) == 24, "MsSqliteCheckpoint size");
-_Static_assert(offsetof(MsSqliteCheckpoint, log_frames) == 0, "MsSqliteCheckpoint layout");
-_Static_assert(offsetof(MsSqliteCheckpoint, checkpointed_frames) == 8, "MsSqliteCheckpoint layout");
-_Static_assert(offsetof(MsSqliteCheckpoint, busy) == 16, "MsSqliteCheckpoint layout");
-
 typedef enum MsZlibFormat {
   MS_ZLIB_GZIP = 0,
   MS_ZLIB_ZLIB = 1,
@@ -233,43 +223,6 @@ typedef enum MsPkScheme { MS_PK_ECDSA = 0, MS_PK_RSA_PKCS1 = 1, MS_PK_RSA_PSS = 
 typedef enum MsCurve { MS_CURVE_P256 = 0, MS_CURVE_P384 = 1, MS_CURVE_P521 = 2, MS_CURVE_X25519 = 3 } MsCurve;
 
 typedef enum MsAesMode { MS_AES_GCM = 0, MS_AES_CTR = 1, MS_AES_CBC = 2 } MsAesMode;
-
-typedef enum MsSqliteOpen {
-  MS_SQLITE_OPEN_READONLY = 0,
-  MS_SQLITE_OPEN_READWRITE = 1,
-  MS_SQLITE_OPEN_READWRITE_CREATE = 2
-} MsSqliteOpen;
-
-typedef enum MsSqliteType {
-  MS_SQLITE_TYPE_NULL = 0,
-  MS_SQLITE_TYPE_INTEGER = 1,
-  MS_SQLITE_TYPE_FLOAT = 2,
-  MS_SQLITE_TYPE_TEXT = 3,
-  MS_SQLITE_TYPE_BLOB = 4
-} MsSqliteType;
-
-typedef enum MsSqliteCheckpointMode {
-  MS_SQLITE_CKPT_PASSIVE = 0,
-  MS_SQLITE_CKPT_FULL = 1,
-  MS_SQLITE_CKPT_RESTART = 2,
-  MS_SQLITE_CKPT_TRUNCATE = 3
-} MsSqliteCheckpointMode;
-
-typedef enum MsSqliteLimit {
-  MS_SQLITE_LIMIT_LENGTH = 0,
-  MS_SQLITE_LIMIT_SQL_LENGTH = 1,
-  MS_SQLITE_LIMIT_COLUMN = 2,
-  MS_SQLITE_LIMIT_EXPR_DEPTH = 3,
-  MS_SQLITE_LIMIT_COMPOUND_SELECT = 4,
-  MS_SQLITE_LIMIT_VDBE_OP = 5,
-  MS_SQLITE_LIMIT_FUNCTION_ARG = 6,
-  MS_SQLITE_LIMIT_ATTACHED = 7,
-  MS_SQLITE_LIMIT_LIKE_PATTERN_LENGTH = 8,
-  MS_SQLITE_LIMIT_VARIABLE_NUMBER = 9,
-  MS_SQLITE_LIMIT_TRIGGER_DEPTH = 10,
-  MS_SQLITE_LIMIT_WORKER_THREADS = 11,
-  MS_SQLITE_LIMIT_CTES = 12
-} MsSqliteLimit;
 
 typedef struct H2Session H2Session;
 
