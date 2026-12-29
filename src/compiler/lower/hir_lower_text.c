@@ -876,3 +876,123 @@ void hl_mark_multi_move_slots(Lower *cx, const MsFacts *facts, const LowerSubst 
   }
 }
 
+static bool call_has_hold_conv(const MsFacts *facts, const HirTerm *t, const MsCall *c) {
+  for (uint32_t i = 0; i < c->arg_count; i++) {
+    if ((c->args[i].flags & MS_PARAM_HOLD) == 0) continue;
+    if (c->args[i].source != MS_ARG_WRITTEN) return true;
+    if (!hl_conv_is_non_allocating(facts, hl_call_arg_op(t, c, i).ast)) return true;
+  }
+  return false;
+}
+
+static bool call_has_hold_temp(const HirFunc *hfn, const HirTerm *t, const MsCall *c) {
+  if (t->nargs > 0 && t->args[0].place < hfn->places.len &&
+      (hfn->locals.ptr[hfn->places.ptr[t->args[0].place].root].flags & HIR_LF_TEMP) != 0) {
+    return true;
+  }
+  for (uint32_t i = 0; i < c->arg_count; i++) {
+    if ((c->args[i].flags & MS_PARAM_HOLD) == 0 || c->args[i].source != MS_ARG_WRITTEN) continue;
+    const HirPlaceId pid = hl_call_arg_op(t, c, i).place;
+    if (pid < hfn->places.len && (hfn->locals.ptr[hfn->places.ptr[pid].root].flags & HIR_LF_TEMP) != 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool call_returns_view_result(const Lower *cx, const MsFacts *facts, const HirFunc *hfn, const HirTerm *t,
+                                     const MsCall *c, const MirTy *local_tys, HirLocal dst) {
+  if (c == NULL || (t->nargs > 0 && t->args[0].mode == HIR_MOVE) || call_has_hold_conv(facts, t, c)) return false;
+  if ((hfn->locals.ptr[dst].flags & HIR_LF_TEMP) == 0 && call_has_hold_temp(hfn, t, c)) return false;
+  const MsFunc *cfn = hir_find_func(cx->program, &c->callee);
+  if (cfn == NULL || !hir_written_ok_is_ref(cx->program, cfn->result)) return false;
+  if (c->callee.kind == MS_REF_OPERATION) {
+    if (t->nargs == 0 || t->args[0].place >= hfn->places.len) return false;
+    const MirTy rty = local_tys[hfn->places.ptr[t->args[0].place].root];
+    return rty != MIR_NONE && mir_ty_data(cx->module, rty)->kind == MK_IFACE;
+  }
+  if (c->callee.kind == MS_REF_FUNCTION || c->callee.kind == MS_REF_METHOD) {
+    return cfn->body.len != 0 && hir_result_is_borrowed(cx->program, c->callee.decl.module, c->callee.decl.node);
+  }
+  return false;
+}
+
+void hl_resolve_view_results(Lower *cx, MsArena *scratch, const MirFunc *stub, const MsFacts *facts,
+                             const LowerSubst *subst, const HirFunc *hfn, MirTy *local_tys) {
+  const size_t nblocks = hfn->blocks.len, nlocals = hfn->locals.len;
+  uint32_t view_ret_alt = 0;
+  const bool ret_view_res =
+      lower_result_def(cx->module, stub->ret, &view_ret_alt) && mir_owns(cx->module->alts.ptr[view_ret_alt].borrowed, 0);
+  if (ret_view_res) {
+    const MirAltDef *va = &cx->module->alts.ptr[view_ret_alt];
+    for (size_t bi = 0; bi < nblocks; bi++) {
+      const HirTerm ct = hfn->blocks.ptr[bi].term;
+      if (ct.kind != HT_CALL || ct.dst >= hfn->places.len || hfn->places.ptr[ct.dst].proj_len != 0 || ct.target >= nblocks) continue;
+      const HirLocal d = hfn->places.ptr[ct.dst].root;
+      if ((hfn->locals.ptr[d].flags & HIR_LF_TEMP) == 0 || local_tys[d] == stub->ret) continue;
+      const MsCall *cc = ms_facts_call(facts, ct.ast);
+      if (cc == NULL || cc->callee.kind != MS_REF_CASE) continue;
+      uint32_t dalt = 0;
+      if (!lower_result_def(cx->module, local_tys[d], &dalt)) continue;
+      const MirAltDef *da = &cx->module->alts.ptr[dalt];
+      if (da->cases[0].nfields != va->cases[0].nfields ||
+          (da->cases[0].nfields == 1 && da->cases[0].fields[0].ty != va->cases[0].fields[0].ty) ||
+          da->cases[1].nfields != va->cases[1].nfields ||
+          (da->cases[1].nfields == 1 && da->cases[1].fields[0].ty != va->cases[1].fields[0].ty)) continue;
+      const HirTerm rt = hfn->blocks.ptr[ct.target].term;
+      if (rt.kind == HT_RETURN && rt.value.place == ct.dst) local_tys[d] = stub->ret;
+    }
+  }
+  uint8_t *has_view = MS_ARENA_NEW_ARRAY(scratch, uint8_t, nlocals + 1);
+  uint8_t *has_plain = MS_ARENA_NEW_ARRAY(scratch, uint8_t, nlocals + 1);
+  for (size_t i = 0; i < nlocals; i++) {
+    uint32_t alt = 0;
+    const bool is_res = lower_result_def(cx->module, local_tys[i], &alt) && cx->module->alts.ptr[alt].cases[0].nfields == 1;
+    if (i < hfn->nparams || (hfn->locals.ptr[i].flags & HIR_LF_VAR) != 0 || !is_res || hfn->locals.ptr[i].ty == MS_TY_NONE) {
+      has_plain[i] = 1;
+    } else if (mir_owns(cx->module->alts.ptr[alt].borrowed, 0)) {
+      has_view[i] = 1;
+    }
+  }
+  for (size_t bi = 0; bi < nblocks; bi++) {
+    const HirBlockData *bb = &hfn->blocks.ptr[bi];
+    for (size_t si = 0; si < bb->stmts.len; si++) {
+      const HirStmt s = bb->stmts.ptr[si];
+      if (s.kind != HS_ASSIGN || s.dst >= hfn->places.len) continue;
+      const HirPlace dp = hfn->places.ptr[s.dst];
+      if (dp.proj_len != 0 || s.rvalue.kind != HRV_USE || s.rvalue.a.place >= hfn->places.len ||
+          hfn->places.ptr[s.rvalue.a.place].proj_len != 0) {
+        has_plain[dp.root] = 1;
+      }
+    }
+    const HirTerm t = bb->term;
+    if (t.kind != HT_CALL || t.dst >= hfn->places.len) continue;
+    const HirPlace dp = hfn->places.ptr[t.dst];
+    if (dp.proj_len != 0 || has_plain[dp.root]) { has_plain[dp.root] = 1; continue; }
+    const MsCall *c = ms_facts_call(facts, t.ast);
+    const bool is_ret_case = ret_view_res && local_tys[dp.root] == stub->ret && c != NULL && c->callee.kind == MS_REF_CASE;
+    if (call_returns_view_result(cx, facts, hfn, &t, c, local_tys, dp.root) || is_ret_case) {
+      has_view[dp.root] = (!is_ret_case && call_has_hold_temp(hfn, &t, c)) ? 2 : 1;
+    } else has_plain[dp.root] = 1;
+  }
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (size_t bi = 0; bi < nblocks; bi++) {
+      const HirBlockData *bb = &hfn->blocks.ptr[bi];
+      for (size_t si = 0; si < bb->stmts.len; si++) {
+        const HirStmt s = bb->stmts.ptr[si];
+        if (s.kind != HS_ASSIGN || s.rvalue.kind != HRV_USE || s.dst >= hfn->places.len ||
+            s.rvalue.a.place >= hfn->places.len) continue;
+        const HirPlace dp = hfn->places.ptr[s.dst], sp = hfn->places.ptr[s.rvalue.a.place];
+        if (dp.proj_len != 0 || sp.proj_len != 0) continue;
+        if (has_view[sp.root] == 1 && !has_view[dp.root]) { has_view[dp.root] = 1; changed = true; }
+        if ((has_plain[sp.root] || has_view[sp.root] == 2) && !has_plain[dp.root]) { has_plain[dp.root] = 1; changed = true; }
+      }
+    }
+  }
+  for (size_t i = hfn->nparams; i < nlocals; i++) {
+    if (has_view[i] && !has_plain[i] && (!ret_view_res || local_tys[i] != stub->ret)) {
+      local_tys[i] = lower_result_view(cx, subst, hfn->locals.ptr[i].ty);
+    }
+  }
+}

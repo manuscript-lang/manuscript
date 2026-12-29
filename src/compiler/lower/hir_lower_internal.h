@@ -133,9 +133,19 @@ static inline HirOperand hl_call_arg_op(const HirTerm *t, const MsCall *call, ui
   return t->args[param_idx < t->nargs ? param_idx : 0];
 }
 
+MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool ret_owned);
+
 static inline void hl_store_call_result(HirLowerCtx *hl, const HirTerm *t, MirValue res, MirTy dst_ty, bool want_owned) {
   if (dst_ty == MIR_VOID || res == MIR_NONE) return;
-  hl_store_place(hl, t->dst, mir_b_ty(hl->b, res) != dst_ty ? hl_apply_conv(hl, t->ast, res, want_owned) : res);
+  const MirTy res_ty = mir_b_ty(hl->b, res);
+  if (res_ty != dst_ty) {
+    if (lower_result_def(hl->cx->module, res_ty, NULL) && lower_result_def(hl->cx->module, dst_ty, NULL)) {
+      res = hl_convert_result_alt(hl, res, dst_ty, want_owned);
+    } else {
+      res = hl_apply_conv(hl, t->ast, res, want_owned);
+    }
+  }
+  hl_store_place(hl, t->dst, res);
 }
 
 static inline MirValue hl_read_local(const HirLowerCtx *hl, HirLocal loc) {
@@ -191,6 +201,9 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t);
 
 void hl_emit_guarded_cleanup(HirLowerCtx *hl, uint32_t idx, bool is_close, bool shield);
 MirValue hl_emit_empty_map(HirLowerCtx *hl, MirTy ty);
+void hl_resolve_view_results(Lower *cx, MsArena *scratch, const MirFunc *stub, const MsFacts *facts,
+                             const LowerSubst *subst, const HirFunc *hfn, MirTy *local_tys);
+bool hl_place_case_borrowed(const HirLowerCtx *hl, HirPlace p);
 void hl_resolve_iter_locals(Lower *cx, MsArena *scratch, const LowerInstance *inst, const MirFunc *stub,
                             const MsFacts *facts, const LowerSubst *subst, const HirFunc *hfn, MirTy recv_mty,
                             MirTy *local_tys, uint8_t *needs_slot, uint8_t *borrowed_local);
@@ -202,7 +215,6 @@ HirPlaceId hl_place_ret_src(const MsFacts *facts, const HirFunc *hfn, const HirB
                             bool *is_null_out);
 MirValue hl_emit_iter_init(HirLowerCtx *hl, const HirRvalue *rv);
 MirValue hl_emit_iter_next(HirLowerCtx *hl, const HirRvalue *rv);
-MirValue hl_convert_result_alt(HirLowerCtx *hl, MirValue rv, MirTy ret_ty, bool ret_owned);
 MirValue hl_load_index(HirLowerCtx *hl, HirLocal idx_loc);
 MirValue hl_buf_slot(HirLowerCtx *hl, MirValue seq, MirTy seq_ty, MirValue idx, MirTy *elem_out);
 MirValue hl_map_slot(HirLowerCtx *hl, MirValue map, MirTy map_ty, HirLocal key_loc, MirTy *val_out);
