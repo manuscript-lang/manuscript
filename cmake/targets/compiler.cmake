@@ -42,7 +42,7 @@ ms_library(ms_lower compiler/lower
   SOURCES
     lower_types.c lower_vtable.c lower_func.c lower_close.c lower_util.c lower_verify.c
     hir_lower.c hir_lower_ops.c hir_lower_call.c hir_lower_native.c hir_lower_text.c
-    hir_lower_util.c hir_lower_c.c hir_lower_iter.c hir_lower_bound.c hir_lower_meta.c hir_lower_meta_ops.c
+    hir_lower_util.c hir_lower_c.c hir_lower_iter.c hir_lower_bound.c hir_lower_meta.c
   LINK ms_base ms_syntax ms_check ms_hir ms_mir)
 ms_library(ms_verify compiler/verify
   SOURCES verify_rules.c verify_lean.c verify_lean_externs.c verify_lean_types.c verify_lean_lift.c verify_lean_coll.c verify_lean_closure.c verify_lean_loop.c verify_lean_proofs.c verify_run.c

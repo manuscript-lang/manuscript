@@ -14,38 +14,202 @@ export extern type TypeArg
 export extern type IntInfo[T]
 
 // Bit width of this integer type (`8`, `16`, `32`, or `64`).
-fn IntInfo[T].bits() UInt { ... }
+fn IntInfo[T].bits() UInt {
+	info := type_of[T]()
+	if info.is[Int8]() or info.is[UInt8]() {
+		return 8
+	}
+	if info.is[Int16]() or info.is[UInt16]() {
+		return 16
+	}
+	if info.is[Int32]() or info.is[UInt32]() {
+		return 32
+	}
+
+	return 64
+}
 
 // Reports whether this integer type is signed (`true` for `Int8`..`Int`, `false` for
 // `UInt8`..`UInt64`).
-fn IntInfo[T].signed() Bool { ... }
+fn IntInfo[T].signed() Bool {
+	info := type_of[T]()
+	return info.is[Int8]() or info.is[Int16]() or info.is[Int32]() or info.is[Int]()
+}
 
 // Widens a signed integer value `v` to `Int`.
-fn IntInfo[T].to_int(v T) Int { ... }
+fn IntInfo[T].to_int(v T) Int {
+	info := type_of[T]()
+	if info.is[Int8]() {
+		return v.to_int()
+	}
+	if info.is[Int16]() {
+		return v.to_int()
+	}
+	if info.is[Int32]() {
+		return v.to_int()
+	}
+	if info.is[Int]() {
+		return v
+	}
+	if info.is[UInt8]() {
+		return v.to_int()
+	}
+	if info.is[UInt16]() {
+		return v.to_int()
+	}
+	if info.is[UInt32]() {
+		return v.to_int()
+	}
+	if info.is[UInt64]() {
+		return v.to_int_wrapping()
+	}
+
+	return 0
+}
 
 // Widens an unsigned integer value `v` to `UInt64`.
-fn IntInfo[T].to_uint(v T) UInt64 { ... }
+fn IntInfo[T].to_uint(v T) UInt64 {
+	info := type_of[T]()
+	if info.is[UInt8]() {
+		return v.to_uint64()
+	}
+	if info.is[UInt16]() {
+		return v.to_uint64()
+	}
+	if info.is[UInt32]() {
+		return v.to_uint64()
+	}
+	if info.is[UInt64]() {
+		return v
+	}
+	if info.is[Int8]() {
+		return v.to_int().to_uint64_wrapping()
+	}
+	if info.is[Int16]() {
+		return v.to_int().to_uint64_wrapping()
+	}
+	if info.is[Int32]() {
+		return v.to_int().to_uint64_wrapping()
+	}
+	if info.is[Int]() {
+		return v.to_uint64_wrapping()
+	}
+
+	return 0
+}
 
 // Narrows a signed `Int` to `T`, returning `null` if `v` is out of range for `T`.
-fn IntInfo[T].from_int(v Int) T? { ... }
+fn IntInfo[T].from_int(v Int) T? {
+	info := type_of[T]()
+	if info.is[Int8]() {
+		return v.to_int8()
+	}
+	if info.is[Int16]() {
+		return v.to_int16()
+	}
+	if info.is[Int32]() {
+		return v.to_int32()
+	}
+	if info.is[Int]() {
+		return v
+	}
+	if info.is[UInt8]() {
+		return v.to_uint8()
+	}
+	if info.is[UInt16]() {
+		return v.to_uint16()
+	}
+	if info.is[UInt32]() {
+		return v.to_uint32()
+	}
+	if info.is[UInt64]() {
+		return v.to_uint64()
+	}
+
+	return null
+}
 
 // Narrows an unsigned `UInt64` to `T`, returning `null` if `v` is out of range for `T`.
-fn IntInfo[T].from_uint(v UInt64) T? { ... }
+fn IntInfo[T].from_uint(v UInt64) T? {
+	info := type_of[T]()
+	if info.is[UInt8]() {
+		return v.to_uint8()
+	}
+	if info.is[UInt16]() {
+		return v.to_uint16()
+	}
+	if info.is[UInt32]() {
+		return v.to_uint32()
+	}
+	if info.is[UInt64]() {
+		return v
+	}
+
+	signed := v.to_int()
+	if signed == null {
+		return null
+	}
+
+	return self.from_int(signed)
+}
 
 // Compile-time description of a floating-point type `T` (`Float32` or `Float`).
 export extern type FloatInfo[T]
 
 // Bit width of this floating-point type (`32` or `64`).
-fn FloatInfo[T].bits() UInt { ... }
+fn FloatInfo[T].bits() UInt {
+	if type_of[T]().is[Float32]() {
+		return 32
+	}
+	return 64
+}
 
 // Widens a floating-point value `v` to `Float`.
-fn FloatInfo[T].to_float(v T) Float { ... }
+fn FloatInfo[T].to_float(v T) Float {
+	info := type_of[T]()
+	if info.is[Float32]() {
+		return v.to_float()
+	}
+	if info.is[Float]() {
+		return v
+	}
+
+	return 0.0
+}
 
 // Converts a `Float` value to `T` (rounding to `Float32` when `T` is `Float32`).
-fn FloatInfo[T].from_float(v Float) T { ... }
+fn FloatInfo[T].from_float(v Float) T {
+	info := type_of[T]()
+
+	if info.is[Float32]() {
+		narrowed := v.to_float32()
+		if narrowed != null {
+			return narrowed
+		}
+
+		inf := (if v < 0.0 { -1.0 } else { 1.0 }) / 0.0
+		return inf.to_float32() or 0.0
+	}
+
+	if info.is[Float]() {
+		return v
+	}
+
+	compile_error("FloatInfo.from_float requires a floating-point type")
+}
 
 // Converts a `Float32` value to `T` (widening to `Float` when `T` is `Float`).
-fn FloatInfo[T].from_float32(v Float32) T { ... }
+fn FloatInfo[T].from_float32(v Float32) T {
+	info := type_of[T]()
+	if info.is[Float32]() {
+		return v
+	}
+	if info.is[Float]() {
+		return v.to_float()
+	}
+
+	compile_error("FloatInfo.from_float32 requires a floating-point type")
+}
 
 // Compile-time descriptor for one field of record or case payload `R` whose type is
 // `F`. Inside `for f in rec.fields()` or `for f in c.fields()`, `f.Type` names the
@@ -88,11 +252,39 @@ fn var Partial[T].set[F](f Field[T, F], value F) Void { ... }
 
 // Reports whether any absent field has a default expression that `build()` would
 // evaluate.
-fn Partial[T].needs_defaults() Bool { ... }
+fn Partial[T].needs_defaults() Bool {
+	match type_of[T]() {
+		Record(rec) => {
+			for f in rec.fields() {
+				if f.has_default() and not self.has(f) {
+					return true
+				}
+			}
+			return false
+		}
+		_ => return false
+	}
+}
 
 // Checks that every required field (neither optional nor defaulted) has been assigned,
 // without evaluating any field default expressions.
-fn Partial[T].validate() Void! { ... }
+fn Partial[T].validate() Void! {
+	match type_of[T]() {
+		Record(rec) => {
+			for f in rec.fields() {
+				if not f.has_default() and not f.is_optional() and not self.has(f) {
+					return error(
+						Error(
+							f"missing field \"{f.name()}\"", kind: "EBADMSG"
+						)
+					)
+				}
+			}
+			return ok()
+		}
+		_ => return ok()
+	}
+}
 
 // Consumes this partial value, evaluates defaults for absent fields in declaration
 // order, fills absent optional fields with `null`, and constructs `T` (or returns
@@ -106,7 +298,9 @@ export extern type RecordInfo[T]
 fn RecordInfo[T].name() String { ... }
 
 // Number of declared fields in this record.
-fn RecordInfo[T].field_count() UInt { ... }
+fn RecordInfo[T].field_count() UInt {
+	return self.fields().length()
+}
 
 // Compile-time iterable of this record's declared fields.
 fn RecordInfo[T].fields() Fields[T] { ... }
@@ -169,7 +363,9 @@ export extern type Cases[T]
 fn Cases[T].length() UInt { ... }
 
 // Reports whether there are zero cases.
-fn Cases[T].is_empty() Bool { ... }
+fn Cases[T].is_empty() Bool {
+	return self.length() == 0
+}
 
 // Compile-time description of an enum type `T`.
 export extern type EnumInfo[T]
@@ -178,7 +374,9 @@ export extern type EnumInfo[T]
 fn EnumInfo[T].name() String { ... }
 
 // Number of declared cases in this enum.
-fn EnumInfo[T].case_count() UInt { ... }
+fn EnumInfo[T].case_count() UInt {
+	return self.cases().length()
+}
 
 // Compile-time iterable of this enum's declared cases.
 fn EnumInfo[T].cases() Cases[T] { ... }

@@ -415,9 +415,6 @@ bool hl_emit_meta_switch(HirLowerCtx *hl, const HirTerm *t);
 bool hl_load_meta_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty, MirValue *out_val);
 const HirMetaLoop *hl_find_meta_loop_head(const HirFunc *hfn, HirBlock bb);
 bool hl_unroll_meta_loop(HirLowerCtx *hl, const HirMetaLoop *loop);
-const HlMetaField *hl_find_meta_field(const HirLowerCtx *hl, HirPlaceId pid);
-const HlMetaCase *hl_find_meta_case(const HirLowerCtx *hl, HirPlaceId pid);
-const HlMetaCase *hl_active_case_for(const HirLowerCtx *hl, MsTy enum_ms);
 bool hl_try_emit_meta_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty,
                            bool *diverged, bool *handled);
 

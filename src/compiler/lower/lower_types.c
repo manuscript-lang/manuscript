@@ -384,61 +384,48 @@ static MirTy lower_native(Lower *cx, MsTy ty) {
   return object;
 }
 
-MirTy lower_meta_partial_type(Lower *cx, MsTy rec_ms) {
-  const MsTyTable *table = &cx->program->types;
-  if (rec_ms == MS_TY_NONE || ms_ty_kind(table, rec_ms) != MS_TY_TYPE || ms_ty_builtin(table, rec_ms) != MS_BUILTIN_NONE) {
-    return MIR_NONE;
-  }
-  const MirTy rec_mty = lower_type(cx, NULL, rec_ms);
-  if (rec_mty == MIR_NONE || mir_ty_data(cx->module, rec_mty)->kind != MK_TYPE) return MIR_NONE;
-  MsStrBuild name_sb = ms_strbuild_new();
-  ms_strbuild_append_text(&name_sb, "Partial[");
-  ms_ty_show_canonical(&name_sb, cx->program->names, table, rec_ms);
-  ms_strbuild_append_byte(&name_sb, ']');
-  const MsName pname = mir_name(cx->module, ms_strbuild_span(&name_sb));
-  ms_strbuild_free(&name_sb);
+static MirTy lower_meta_partial_fields(Lower *cx, MsSpan name, const MirField *src, uint32_t nf) {
+  const MsName pname = mir_name(cx->module, name);
   for (size_t i = 0; i < cx->module->type_defs.len; i++) {
     if (cx->module->type_defs.ptr[i].name == pname) return mir_ty_type(cx->module, (uint32_t)i);
   }
-  const uint32_t rid = mir_ty_data(cx->module, rec_mty)->id;
-  const uint32_t nf = cx->module->type_defs.ptr[rid].nfields;
   const uint32_t pid = mir_add_type(cx->module, pname);
   MirField *fields = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirField, (size_t)nf + 1);
-  for (uint32_t i = 0; i < nf; i++) {
-    const MirField rf = cx->module->type_defs.ptr[rid].fields[i];
-    fields[i] = (MirField){rf.name, mir_ty_opt(cx->module, rf.ty), 0, false};
-  }
+  for (uint32_t i = 0; i < nf; i++) fields[i] = (MirField){src[i].name, mir_ty_opt(cx->module, src[i].ty), 0, false};
   cx->module->type_defs.ptr[pid].fields = fields;
   cx->module->type_defs.ptr[pid].nfields = nf;
   return mir_ty_type(cx->module, pid);
 }
 
+MirTy lower_meta_partial_type(Lower *cx, MsTy rec_ms) {
+  const MsTyTable *t = &cx->program->types;
+  if (rec_ms == MS_TY_NONE || ms_ty_kind(t, rec_ms) != MS_TY_TYPE || ms_ty_builtin(t, rec_ms) != MS_BUILTIN_NONE) return MIR_NONE;
+  const MirTy mty = lower_type(cx, NULL, rec_ms);
+  if (mty == MIR_NONE || mir_ty_data(cx->module, mty)->kind != MK_TYPE) return MIR_NONE;
+  const MirTypeDef *td = &cx->module->type_defs.ptr[mir_ty_data(cx->module, mty)->id];
+  MsStrBuild sb = ms_strbuild_new();
+  ms_strbuild_append_text(&sb, "Partial[");
+  ms_ty_show_canonical(&sb, cx->program->names, t, rec_ms);
+  ms_strbuild_append_byte(&sb, ']');
+  const MirTy out = lower_meta_partial_fields(cx, ms_strbuild_span(&sb), td->fields, td->nfields);
+  ms_strbuild_free(&sb);
+  return out;
+}
+
 MirTy lower_meta_case_partial_type(Lower *cx, MsTy enum_ms, uint32_t case_idx) {
-  const MsTyTable *table = &cx->program->types;
-  if (enum_ms == MS_TY_NONE || ms_ty_kind(table, enum_ms) != MS_TY_ALTERNATIVE) return MIR_NONE;
-  const MirTy emty = lower_type(cx, NULL, enum_ms);
-  if (emty == MIR_NONE || mir_ty_data(cx->module, emty)->kind != MK_ALTERNATIVE) return MIR_NONE;
-  const uint32_t aid = mir_ty_data(cx->module, emty)->id;
-  if (case_idx >= cx->module->alts.ptr[aid].ncases) return MIR_NONE;
-  MsStrBuild name_sb = ms_strbuild_new();
-  ms_strbuild_append_text(&name_sb, "CasePartial[");
-  ms_ty_show_canonical(&name_sb, cx->program->names, table, enum_ms);
-  ms_strbuild_printf(&name_sb, "#%u]", case_idx);
-  const MsName pname = mir_name(cx->module, ms_strbuild_span(&name_sb));
-  ms_strbuild_free(&name_sb);
-  for (size_t i = 0; i < cx->module->type_defs.len; i++) {
-    if (cx->module->type_defs.ptr[i].name == pname) return mir_ty_type(cx->module, (uint32_t)i);
-  }
-  const uint32_t nf = cx->module->alts.ptr[aid].cases[case_idx].nfields;
-  const uint32_t pid = mir_add_type(cx->module, pname);
-  MirField *fields = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirField, (size_t)nf + 1);
-  for (uint32_t i = 0; i < nf; i++) {
-    const MirField cf = cx->module->alts.ptr[aid].cases[case_idx].fields[i];
-    fields[i] = (MirField){cf.name, mir_ty_opt(cx->module, cf.ty), 0, false};
-  }
-  cx->module->type_defs.ptr[pid].fields = fields;
-  cx->module->type_defs.ptr[pid].nfields = nf;
-  return mir_ty_type(cx->module, pid);
+  const MsTyTable *t = &cx->program->types;
+  if (enum_ms == MS_TY_NONE || ms_ty_kind(t, enum_ms) != MS_TY_ALTERNATIVE) return MIR_NONE;
+  const MirTy mty = lower_type(cx, NULL, enum_ms);
+  if (mty == MIR_NONE || mir_ty_data(cx->module, mty)->kind != MK_ALTERNATIVE) return MIR_NONE;
+  const MirAltDef *ad = &cx->module->alts.ptr[mir_ty_data(cx->module, mty)->id];
+  if (case_idx >= ad->ncases) return MIR_NONE;
+  MsStrBuild sb = ms_strbuild_new();
+  ms_strbuild_append_text(&sb, "CasePartial[");
+  ms_ty_show_canonical(&sb, cx->program->names, t, enum_ms);
+  ms_strbuild_printf(&sb, "#%u]", case_idx);
+  const MirTy out = lower_meta_partial_fields(cx, ms_strbuild_span(&sb), ad->cases[case_idx].fields, ad->cases[case_idx].nfields);
+  ms_strbuild_free(&sb);
+  return out;
 }
 
 static MirTy lower_by_kind(Lower *cx, MsTy ty) {
