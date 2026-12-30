@@ -30,12 +30,14 @@ static void link_job_push_all(LinkJob *job, const char *const *literals, size_t 
   for (size_t i = 0; i < count; i++) link_job_push_text(job, literals[i]);
 }
 
+#if !defined(__APPLE__)
 static void link_job_push_in(LinkJob *job, MsSpan directory, const char *name) {
   MsStrBuild path = ms_strbuild_new();
   ms_path_append_joined(&path, directory, ms_span_of_text(name));
   link_job_push(job, ms_strbuild_span(&path));
   ms_strbuild_free(&path);
 }
+#endif
 
 static MsString link_suffix(MsSpan base, const char *suffix) {
   MsStrBuild out = ms_strbuild_new();
