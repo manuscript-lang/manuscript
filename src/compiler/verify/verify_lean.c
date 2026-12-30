@@ -2,8 +2,6 @@
  * call-graph trust / loop / fault-site analyzer. */
 #include "compiler/verify/verify_internal.h"
 
-#include <string.h>
-
 void ms_lean_ident(MsStrBuild *out, MsSpan raw) {
   if (raw.len == 0) {
     ms_strbuild_append_text(out, "ms_anon");
@@ -48,13 +46,52 @@ void ms_lean_comment_span(MsStrBuild *out, MsSpan text) {
   }
 }
 
-static void emit_byte_list(MsStrBuild *out, MsSpan bytes) {
+void ms_lean_byte_list(MsStrBuild *out, MsSpan bytes) {
   ms_strbuild_append_byte(out, '[');
   for (size_t i = 0; i < bytes.len; i++) {
     if (i > 0) ms_strbuild_append_text(out, ", ");
     ms_strbuild_printf(out, "%u", (unsigned)bytes.ptr[i]);
   }
   ms_strbuild_append_byte(out, ']');
+}
+
+void ms_lean_int_lit(MsStrBuild *out, int64_t v, bool is_u64) {
+  if (is_u64) {
+    ms_strbuild_printf(out, "%llu", (unsigned long long)(uint64_t)v);
+  } else if (v < 0) {
+    ms_strbuild_append_byte(out, '(');
+    ms_strbuild_append_i64(out, v);
+    ms_strbuild_append_byte(out, ')');
+  } else {
+    ms_strbuild_append_i64(out, v);
+  }
+}
+
+void ms_lean_typed_int(MsStrBuild *out, int64_t v, bool is_u64) {
+  ms_strbuild_append_byte(out, '(');
+  if (is_u64) ms_strbuild_printf(out, "%llu", (unsigned long long)(uint64_t)v);
+  else ms_strbuild_append_i64(out, v);
+  ms_strbuild_append_text(out, " : Int)");
+}
+
+void ms_lean_emit_tpl(MsStrBuild *out, const char *tpl, const MsSpan *args) {
+  for (const char *p = tpl; *p != '\0'; p++) {
+    if (*p == '$' && p[1] >= '0' && p[1] <= '2') {
+      ms_strbuild_append(out, args[p[1] - '0']);
+      p++;
+    } else {
+      ms_strbuild_append_byte(out, (uint8_t)*p);
+    }
+  }
+}
+
+void ms_verify_copy_findings(MsArena *arena, const MsVerifyFinding *ptr, size_t len, MsVerifyResult *out) {
+  if (len == 0) return;
+  MsVerifyFinding *arr = MS_ARENA_NEW_ARRAY(arena, MsVerifyFinding, len);
+  __builtin_memcpy(arr, ptr, len * sizeof(MsVerifyFinding));
+  out->findings = arr;
+  out->finding_count = (uint32_t)len;
+  out->failed_count = (uint32_t)len;
 }
 
 const char *ms_lean_ty_kind(const MirModule *m, MirTy ty) {
@@ -151,14 +188,13 @@ static const char *lean_vec_name(uint32_t k) {
   return k < MV_COUNT ? names[k] : ".splat";
 }
 
-static void emit_int_lit(MsStrBuild *out, int64_t v) {
-  if (v < 0) {
-    ms_strbuild_append_text(out, "(");
-    ms_strbuild_append_i64(out, v);
-    ms_strbuild_append_byte(out, ')');
-  } else {
-    ms_strbuild_append_i64(out, v);
+static void emit_u32_list(MsStrBuild *out, const uint32_t *vals, uint32_t n) {
+  ms_strbuild_append_byte(out, '[');
+  for (uint32_t i = 0; i < n; i++) {
+    if (i > 0) ms_strbuild_append_text(out, ", ");
+    ms_strbuild_printf(out, "%u", vals[i]);
   }
+  ms_strbuild_append_byte(out, ']');
 }
 
 static void emit_lean_op(const MirModule *m, const MirFunc *f, const MirInst *in, MsStrBuild *out) {
@@ -168,16 +204,12 @@ static void emit_lean_op(const MirModule *m, const MirFunc *f, const MirInst *in
   case MOP_Const:
     if (in->imm.tag == MI_INT && in->imm.a == 0) {
       ms_strbuild_printf(out, ".const (.int %s ", rkind);
-      if (mir_ty_data(m, mir_ty_unscoped(rty))->kind == MK_UINT64) {
-        ms_strbuild_printf(out, "%llu", (unsigned long long)(uint64_t)in->imm.i);
-      } else {
-        emit_int_lit(out, in->imm.i);
-      }
+      ms_lean_int_lit(out, in->imm.i, mir_ty_data(m, mir_ty_unscoped(rty))->kind == MK_UINT64);
       ms_strbuild_append_byte(out, ')');
     } else if (mir_lit_bytes(in)) {
       ms_strbuild_append_text(out, ".const (.bytesBlob ");
       const MsSpan blob = (size_t)in->imm.i < m->blobs.len ? m->blobs.ptr[in->imm.i] : (MsSpan){0};
-      emit_byte_list(out, blob);
+      ms_lean_byte_list(out, blob);
       ms_strbuild_append_byte(out, ')');
     } else if (mir_lit_view(in)) {
       ms_verify_emit_const_view(m, (size_t)in->imm.i < m->list_consts.len ? &m->list_consts.ptr[in->imm.i] : NULL, out);
@@ -190,7 +222,7 @@ static void emit_lean_op(const MirModule *m, const MirFunc *f, const MirInst *in
       ms_strbuild_printf(out, ".const (.bool %s)", in->imm.a ? "true" : "false");
     } else if (in->imm.tag == MI_STR) {
       ms_strbuild_append_text(out, ".const (.str ");
-      emit_byte_list(out, ms_names_span(&m->strings, in->imm.a));
+      ms_lean_byte_list(out, ms_names_span(&m->strings, in->imm.a));
       ms_strbuild_append_byte(out, ')');
     } else if (mir_const_is_undef(in)) {
       ms_strbuild_printf(out, ".const (.undef %s)", mir_const_is_undef_owned(in) ? "true" : "false");
@@ -228,7 +260,7 @@ static void emit_lean_op(const MirModule *m, const MirFunc *f, const MirInst *in
     const MirTyData *rd = mir_ty_data(m, mir_ty_unscoped(rty));
     const uint32_t lanes = rd->kind == MK_VEC ? rd->id : 0;
     ms_strbuild_printf(out, ".vec %s ", lean_vec_name(in->imm.a));
-    emit_int_lit(out, in->imm.i);
+    ms_lean_int_lit(out, in->imm.i, false);
     ms_strbuild_printf(out, " %u", lanes);
     break;
   }
@@ -321,12 +353,9 @@ static void emit_lean_op(const MirModule *m, const MirFunc *f, const MirInst *in
 }
 
 static void emit_target(const MirTarget *t, MsStrBuild *out) {
-  ms_strbuild_printf(out, "{ block := %u, args := [", t->block);
-  for (uint32_t i = 0; i < t->nargs; i++) {
-    if (i > 0) ms_strbuild_append_text(out, ", ");
-    ms_strbuild_printf(out, "%u", t->args[i]);
-  }
-  ms_strbuild_append_text(out, "] }");
+  ms_strbuild_printf(out, "{ block := %u, args := ", t->block);
+  emit_u32_list(out, t->args, t->nargs);
+  ms_strbuild_append_text(out, " }");
 }
 
 static void emit_term(const MirModule *m, const MirFunc *fn, const MirTerm *t, MsStrBuild *out) {
@@ -348,8 +377,7 @@ static void emit_term(const MirModule *m, const MirFunc *fn, const MirTerm *t, M
     for (uint32_t i = 0; i < t->ncases; i++) {
       if (i > 0) ms_strbuild_append_text(out, ", ");
       ms_strbuild_append_byte(out, '(');
-      if (is_u64) ms_strbuild_printf(out, "%llu", (unsigned long long)(uint64_t)t->cases[i].value);
-      else emit_int_lit(out, t->cases[i].value);
+      ms_lean_int_lit(out, t->cases[i].value, is_u64);
       ms_strbuild_append_text(out, ", ");
       emit_target(&t->cases[i].target, out);
       ms_strbuild_append_byte(out, ')');
@@ -369,18 +397,6 @@ static void emit_term(const MirModule *m, const MirFunc *fn, const MirTerm *t, M
     ms_strbuild_append_text(out, ".unreachable");
     break;
   }
-}
-
-static bool val_const_i64(const MirModule *m, const MirFunc *fn, const MirInst *const *defs, uint32_t nvals,
-                          MirValue v, int64_t *out) {
-  if (v >= nvals || defs[v] == NULL) return false;
-  const MirInst *in = defs[v];
-  if (in->op == MOP_Const && in->imm.tag == MI_INT && in->imm.a == 0) {
-    if (mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, v)))->kind == MK_UINT64 && in->imm.i < 0) return false;
-    *out = in->imm.i;
-    return true;
-  }
-  return false;
 }
 
 static bool signed_ty_bounds(MirTyKind k, int64_t *lo, int64_t *hi) {
@@ -411,12 +427,9 @@ static bool safe_i64_op(MirIChk ck, int64_t a, int64_t b, int64_t *out) {
   }
   if (ck == MIC_IMUL || ck == MIC_UMUL) {
     if (a == 0 || b == 0) { *out = 0; return true; }
-    if (a == -1 && b == lo) return false;
-    if (b == -1 && a == lo) return false;
-    if (a > 0 && b > 0 && a > hi / b) return false;
-    if (a > 0 && b < 0 && b < lo / a) return false;
-    if (a < 0 && b > 0 && a < lo / b) return false;
-    if (a < 0 && b < 0 && a < hi / b) return false;
+    if ((a == -1 && b == lo) || (b == -1 && a == lo)) return false;
+    if ((a > 0 && b > 0 && a > hi / b) || (a > 0 && b < 0 && b < lo / a) ||
+        (a < 0 && b > 0 && a < lo / b) || (a < 0 && b < 0 && a < hi / b)) return false;
     *out = a * b;
     return true;
   }
@@ -430,38 +443,40 @@ static MirValue strip_int_conv(const MirInst *const *defs, uint32_t nvals, MirVa
   return v;
 }
 
-static bool is_unsigned_ty(const MirModule *m, MirTy ty) {
-  const MirTyKind k = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(ty))->kind;
-  return k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64;
+static const MirInst *dom_next_cmp(const MirFunc *fn, const MirDomTree *dom, const MirPreds *preds,
+                                   const MirInst *const *defs, uint32_t nvals, MirBlock *cur, bool *on_true_out) {
+  while (*cur != MIR_NONE && *cur < fn->blocks.len) {
+    const MirBlock d = dom->idom[*cur];
+    if (d == MIR_NONE || d == *cur || d >= fn->blocks.len) return NULL;
+    const MirBlock child = *cur;
+    *cur = d;
+    const MirTerm *t = &fn->blocks.ptr[d].term;
+    if (t->kind != MT_CONDBR || t->value >= nvals || defs[t->value] == NULL || defs[t->value]->op != MOP_Cmp) continue;
+    if (mir_preds_count(preds, child) != 1 || t->a.block == t->b.block) continue;
+    if (t->a.block == child || t->b.block == child) {
+      *on_true_out = t->a.block == child;
+      return defs[t->value];
+    }
+  }
+  return NULL;
 }
 
 static bool dom_proves_nonzero(const MirModule *m, const MirFunc *fn, const MirDomTree *dom, const MirPreds *preds,
                                const MirInst *const *defs, uint32_t nvals, MirBlock bi, MirValue v) {
   MirBlock cur = bi;
-  while (cur != MIR_NONE && cur < fn->blocks.len) {
-    const MirBlock d = dom->idom[cur];
-    if (d == MIR_NONE || d == cur || d >= fn->blocks.len) break;
-    const MirTerm *t = &fn->blocks.ptr[d].term;
-    if (t->kind == MT_CONDBR && t->value < nvals && defs[t->value] != NULL && defs[t->value]->op == MOP_Cmp) {
-      const bool on_true = t->a.block == cur && mir_preds_count(preds, cur) == 1 && t->b.block != cur;
-      const bool on_false = t->b.block == cur && mir_preds_count(preds, cur) == 1 && t->a.block != cur;
-      if (on_true || on_false) {
-        const MirInst *cmp = defs[t->value];
-        const MirCc cc = (MirCc)cmp->imm.a;
-        int64_t c0 = 0, c1 = 0;
-        const bool l0 = val_const_i64(m, fn, defs, nvals, cmp->args[0], &c0);
-        const bool r0 = val_const_i64(m, fn, defs, nvals, cmp->args[1], &c1);
-        if (cmp->args[0] == v && r0 && c1 == 0) {
-          if (on_true && (cc == MCC_NE || cc == MCC_GT || cc == MCC_UGT || cc == MCC_LT)) return true;
-          if (on_false && (cc == MCC_EQ || cc == MCC_LE || cc == MCC_ULE)) return true;
-        }
-        if (cmp->args[1] == v && l0 && c0 == 0) {
-          if (on_true && (cc == MCC_NE || cc == MCC_LT || cc == MCC_ULT || cc == MCC_GT)) return true;
-          if (on_false && (cc == MCC_EQ || cc == MCC_GE || cc == MCC_UGE)) return true;
-        }
-      }
+  bool on_true = false;
+  for (const MirInst *cmp = dom_next_cmp(fn, dom, preds, defs, nvals, &cur, &on_true); cmp != NULL;
+       cmp = dom_next_cmp(fn, dom, preds, defs, nvals, &cur, &on_true)) {
+    const MirCc cc = (MirCc)cmp->imm.a;
+    int64_t c0 = 0, c1 = 0;
+    if (cmp->args[0] == v && ms_verify_const_i64(m, fn, defs, nvals, cmp->args[1], &c1) && c1 == 0) {
+      if (on_true && (cc == MCC_NE || cc == MCC_GT || cc == MCC_UGT || cc == MCC_LT)) return true;
+      if (!on_true && (cc == MCC_EQ || cc == MCC_LE || cc == MCC_ULE)) return true;
     }
-    cur = d;
+    if (cmp->args[1] == v && ms_verify_const_i64(m, fn, defs, nvals, cmp->args[0], &c0) && c0 == 0) {
+      if (on_true && (cc == MCC_NE || cc == MCC_LT || cc == MCC_ULT || cc == MCC_GT)) return true;
+      if (!on_true && (cc == MCC_EQ || cc == MCC_GE || cc == MCC_UGE)) return true;
+    }
   }
   return false;
 }
@@ -470,27 +485,18 @@ static bool dom_proves_lt(const MirFunc *fn, const MirDomTree *dom, const MirPre
                           const MirInst *const *defs, uint32_t nvals, MirBlock bi, MirValue lhs, MirValue rhs,
                           bool unsigned_only) {
   MirBlock cur = bi;
-  while (cur != MIR_NONE && cur < fn->blocks.len) {
-    const MirBlock d = dom->idom[cur];
-    if (d == MIR_NONE || d == cur || d >= fn->blocks.len) break;
-    const MirTerm *t = &fn->blocks.ptr[d].term;
-    if (t->kind == MT_CONDBR && t->value < nvals && defs[t->value] != NULL && defs[t->value]->op == MOP_Cmp) {
-      const bool on_true = t->a.block == cur && mir_preds_count(preds, cur) == 1 && t->b.block != cur;
-      const bool on_false = t->b.block == cur && mir_preds_count(preds, cur) == 1 && t->a.block != cur;
-      if (on_true || on_false) {
-        const MirInst *cmp = defs[t->value];
-        const MirCc cc = (MirCc)cmp->imm.a;
-        if (cmp->args[0] == lhs && cmp->args[1] == rhs) {
-          if (on_true && (cc == MCC_ULT || (!unsigned_only && cc == MCC_LT))) return true;
-          if (on_false && (cc == MCC_UGE || (!unsigned_only && cc == MCC_GE))) return true;
-        }
-        if (cmp->args[0] == rhs && cmp->args[1] == lhs) {
-          if (on_true && (cc == MCC_UGT || (!unsigned_only && cc == MCC_GT))) return true;
-          if (on_false && (cc == MCC_ULE || (!unsigned_only && cc == MCC_LE))) return true;
-        }
-      }
+  bool on_true = false;
+  for (const MirInst *cmp = dom_next_cmp(fn, dom, preds, defs, nvals, &cur, &on_true); cmp != NULL;
+       cmp = dom_next_cmp(fn, dom, preds, defs, nvals, &cur, &on_true)) {
+    const MirCc cc = (MirCc)cmp->imm.a;
+    if (cmp->args[0] == lhs && cmp->args[1] == rhs) {
+      if (on_true && (cc == MCC_ULT || (!unsigned_only && cc == MCC_LT))) return true;
+      if (!on_true && (cc == MCC_UGE || (!unsigned_only && cc == MCC_GE))) return true;
     }
-    cur = d;
+    if (cmp->args[0] == rhs && cmp->args[1] == lhs) {
+      if (on_true && (cc == MCC_UGT || (!unsigned_only && cc == MCC_GT))) return true;
+      if (!on_true && (cc == MCC_ULE || (!unsigned_only && cc == MCC_LE))) return true;
+    }
   }
   return false;
 }
@@ -509,12 +515,12 @@ static bool is_guarded_chk(const MirModule *m, const MirFunc *fn, const MirDomTr
   const MirIChk ck = (MirIChk)in->imm.a;
   if (ck == MIC_UDIV || ck == MIC_UREM) {
     int64_t d = 0;
-    if (val_const_i64(m, fn, defs, nvals, in->args[1], &d) && d != 0) return true;
+    if (ms_verify_const_i64(m, fn, defs, nvals, in->args[1], &d) && d != 0) return true;
     return dom_proves_nonzero(m, fn, dom, preds, defs, nvals, bi, in->args[1]);
   }
   if (ck == MIC_SDIV || ck == MIC_SREM) {
     int64_t d = 0;
-    return val_const_i64(m, fn, defs, nvals, in->args[1], &d) && d != 0 && d != -1;
+    return ms_verify_const_i64(m, fn, defs, nvals, in->args[1], &d) && d != 0 && d != -1;
   }
   if (ck == MIC_BOUNDS) {
     const MirValue idx = in->args[0], len = in->args[1];
@@ -522,33 +528,30 @@ static bool is_guarded_chk(const MirModule *m, const MirFunc *fn, const MirDomTr
     const MirValue len_u = strip_int_conv(defs, nvals, len);
     const MirTy idx_ty = mir_value_ty(fn, idx), len_ty = mir_value_ty(fn, len);
     int64_t ic = 0;
-    const bool idx_nonneg = is_unsigned_ty(m, idx_ty) || (val_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0);
-    if (idx_nonneg && dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx, len, is_unsigned_ty(m, idx_ty))) {
+    const bool idx_nonneg = ms_verify_is_uint_ty(m, idx_ty) ||
+                            (ms_verify_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0);
+    if (idx_nonneg && dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx, len, ms_verify_is_uint_ty(m, idx_ty))) {
       return true;
     }
-    if (unsigned_fits_ty(m, mir_value_ty(fn, idx_u), idx_ty) &&
-        unsigned_fits_ty(m, mir_value_ty(fn, len_u), len_ty) &&
-        dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx_u, len_u, true)) {
-      return true;
-    }
-    return false;
+    return unsigned_fits_ty(m, mir_value_ty(fn, idx_u), idx_ty) &&
+           unsigned_fits_ty(m, mir_value_ty(fn, len_u), len_ty) &&
+           dom_proves_lt(fn, dom, preds, defs, nvals, bi, idx_u, len_u, true);
   }
   if (in->res != MIR_NONE) {
     const MirTyKind rk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, in->res)))->kind;
-    int64_t lo = 0, hi = 0;
-    int64_t a = 0, b = 0, res = 0;
+    int64_t lo = 0, hi = 0, a = 0, b = 0, res = 0;
     if (rk == MK_UINT64) {
-      if (ck == MIC_NARROW && val_const_i64(m, fn, defs, nvals, in->args[0], &a)) return a >= 0;
-      if (in->nargs >= 2 && val_const_i64(m, fn, defs, nvals, in->args[0], &a) &&
-          val_const_i64(m, fn, defs, nvals, in->args[1], &b) && a >= 0 && b >= 0) {
+      if (ck == MIC_NARROW && ms_verify_const_i64(m, fn, defs, nvals, in->args[0], &a)) return a >= 0;
+      if (in->nargs >= 2 && ms_verify_const_i64(m, fn, defs, nvals, in->args[0], &a) &&
+          ms_verify_const_i64(m, fn, defs, nvals, in->args[1], &b) && a >= 0 && b >= 0) {
         return safe_i64_op(ck, a, b, &res) && res >= 0;
       }
       return false;
     }
     if (!signed_ty_bounds(rk, &lo, &hi)) return false;
-    if (ck == MIC_NARROW && val_const_i64(m, fn, defs, nvals, in->args[0], &a)) return a >= lo && a <= hi;
-    if (in->nargs >= 2 && val_const_i64(m, fn, defs, nvals, in->args[0], &a) &&
-        val_const_i64(m, fn, defs, nvals, in->args[1], &b)) {
+    if (ck == MIC_NARROW && ms_verify_const_i64(m, fn, defs, nvals, in->args[0], &a)) return a >= lo && a <= hi;
+    if (in->nargs >= 2 && ms_verify_const_i64(m, fn, defs, nvals, in->args[0], &a) &&
+        ms_verify_const_i64(m, fn, defs, nvals, in->args[1], &b)) {
       return safe_i64_op(ck, a, b, &res) && res >= lo && res <= hi;
     }
   }
@@ -563,14 +566,9 @@ static void push_call_edge(MsArena *arena, MsVerifyCallEdge **edges, size_t fi, 
 }
 
 static uint32_t resolve_local_closure(const MirInst *const *defs, uint32_t nvals, MirValue v, size_t nf) {
-  for (uint32_t steps = 0; v < nvals && defs[v] != NULL && steps < nvals; steps++) {
-    const MirInst *d = defs[v];
-    if (d->op == MOP_Clone && d->nargs >= 1 && d->args[0] != v) {
-      v = d->args[0];
-      continue;
-    }
-    if (d->op == MOP_ClosureNew && d->imm.tag == MI_FUNC && d->imm.a < nf) return d->imm.a;
-    break;
+  v = ms_verify_strip_clone(defs, nvals, v);
+  if (v < nvals && defs[v] != NULL && defs[v]->op == MOP_ClosureNew && defs[v]->imm.tag == MI_FUNC && defs[v]->imm.a < nf) {
+    return defs[v]->imm.a;
   }
   return MIR_NONE;
 }
@@ -633,18 +631,11 @@ static bool slot_mutated_in_func(const MirFunc *fn, const MirInst *const *defs, 
 }
 
 static bool same_coll_source(const MirFunc *fn, const MirInst *const *defs, uint32_t nvals, MirValue a, MirValue b) {
-  a = strip_int_conv(defs, nvals, a);
-  b = strip_int_conv(defs, nvals, b);
-  for (uint32_t s = 0; s < nvals && a < nvals && defs[a] != NULL && defs[a]->op == MOP_Clone && defs[a]->nargs >= 1 && defs[a]->args[0] != a; s++) {
-    a = defs[a]->args[0];
-  }
-  for (uint32_t s = 0; s < nvals && b < nvals && defs[b] != NULL && defs[b]->op == MOP_Clone && defs[b]->nargs >= 1 && defs[b]->args[0] != b; s++) {
-    b = defs[b]->args[0];
-  }
+  a = ms_verify_strip_clone(defs, nvals, strip_int_conv(defs, nvals, a));
+  b = ms_verify_strip_clone(defs, nvals, strip_int_conv(defs, nvals, b));
   if (a == b) return true;
   if (a < nvals && b < nvals && defs[a] != NULL && defs[b] != NULL &&
-      defs[a]->op == MOP_Load && defs[b]->op == MOP_Load &&
-      defs[a]->nargs >= 1 && defs[b]->nargs >= 1) {
+      defs[a]->op == MOP_Load && defs[b]->op == MOP_Load && defs[a]->nargs >= 1 && defs[b]->nargs >= 1) {
     return defs[a]->args[0] == defs[b]->args[0] && !slot_mutated_in_func(fn, defs, nvals, defs[a]->args[0]);
   }
   return false;
@@ -654,16 +645,13 @@ static bool is_guarded_coll_index(const MirModule *m, const MirFunc *fn, const M
                                   const MirPreds *preds, const MirInst *const *defs, uint32_t nvals,
                                   MirBlock bi, const MirInst *call_in) {
   if (call_in->nargs < 2) return false;
-  const MirValue coll = call_in->args[0];
-  const MirValue idx = call_in->args[1];
+  const MirValue coll = call_in->args[0], idx = call_in->args[1];
   const MirValue idx_u = strip_int_conv(defs, nvals, idx);
-  const MirTy idx_ty = mir_value_ty(fn, idx);
-  const MirTy idx_u_ty = mir_value_ty(fn, idx_u);
-  const bool idx_unsigned = is_unsigned_ty(m, idx_ty);
+  const MirTy idx_ty = mir_value_ty(fn, idx), idx_u_ty = mir_value_ty(fn, idx_u);
+  const bool idx_unsigned = ms_verify_is_uint_ty(m, idx_ty);
   const bool idx_u_fits = unsigned_fits_ty(m, idx_u_ty, idx_ty);
   int64_t ic = 0;
-  const bool idx_nonneg = idx_unsigned || idx_u_fits || (val_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0);
-  if (!idx_nonneg) return false;
+  if (!(idx_unsigned || idx_u_fits || (ms_verify_const_i64(m, fn, defs, nvals, idx, &ic) && ic >= 0))) return false;
   for (uint32_t lv = 0; lv < nvals; lv++) {
     const MirInst *ld = defs[lv];
     if (ld == NULL || !mir_call_fn(ld) || ld->imm.a >= m->funcs.len || ld->nargs < 1) continue;
@@ -690,22 +678,10 @@ static bool propagate_callee(const MirModule *m, MsVerifyFuncInfo *info, size_t 
   bool modeled_may_fault = false;
   const bool modeled_std = ms_verify_is_modeled_std_fn(m, cfid, &modeled_may_fault);
   if (!modeled_std || caller_is_std) {
-    if (callee->trans_has_fault_sites && !info[fi].trans_has_fault_sites) {
-      info[fi].trans_has_fault_sites = true;
-      changed = true;
-    }
-    if (callee->trans_has_loops && !info[fi].trans_has_loops) {
-      info[fi].trans_has_loops = true;
-      changed = true;
-    }
-    if (callee->trans_has_uncounted_loop && !info[fi].trans_has_uncounted_loop) {
-      info[fi].trans_has_uncounted_loop = true;
-      changed = true;
-    }
-    if (callee->trans_has_indirect && !info[fi].trans_has_indirect) {
-      info[fi].trans_has_indirect = true;
-      changed = true;
-    }
+    if (callee->trans_has_fault_sites && !info[fi].trans_has_fault_sites) { info[fi].trans_has_fault_sites = true; changed = true; }
+    if (callee->trans_has_loops && !info[fi].trans_has_loops) { info[fi].trans_has_loops = true; changed = true; }
+    if (callee->trans_has_uncounted_loop && !info[fi].trans_has_uncounted_loop) { info[fi].trans_has_uncounted_loop = true; changed = true; }
+    if (callee->trans_has_indirect && !info[fi].trans_has_indirect) { info[fi].trans_has_indirect = true; changed = true; }
   } else if ((callee->trans_has_loops || callee->trans_has_fault_sites || callee->trans_has_indirect) &&
              info[fi].trust < MS_VT_ASSUMED) {
     info[fi].trust = MS_VT_ASSUMED;
@@ -732,11 +708,9 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, const MsVerifyLowere
   for (size_t fi = 0; fi < nf; fi++) {
     const MirFunc *fn = &m->funcs.ptr[fi];
     info[fi].trust = MS_VT_PROVEN;
-    info[fi].loop_header = MIR_NONE;
     if (fn->blocks.len == 0) continue;
     const bool is_vb = is_verify_block_fid(low, fi);
 
-    /* Dominator back-edge detection for loops and sound dominator-guard verification for checks. */
     MsArena scratch = ms_arena_new();
     MirBlock *rpo = NULL;
     const uint32_t nrpo = mir_rpo(&scratch, fn, &rpo);
@@ -757,43 +731,29 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, const MsVerifyLowere
       for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
         const MirInst *in = &blk->insts.ptr[ii];
         if (in->op == MOP_Chk) {
-          if (!is_guarded_chk(m, fn, &dom, &preds, defs, nvals, bi, in)) {
-            info[fi].has_fault_sites = true;
-            info[fi].chk_count++;
-          }
+          if (!is_guarded_chk(m, fn, &dom, &preds, defs, nvals, bi, in)) info[fi].trans_has_fault_sites = true;
         } else if (mir_call_fn(in) && in->imm.a < nf) {
           bool may_fault = false;
           if (ms_verify_is_modeled_std_fn(m, in->imm.a, &may_fault) && may_fault &&
               !is_guarded_coll_index(m, fn, &dom, &preds, defs, nvals, bi, in)) {
-            info[fi].has_fault_sites = true;
-            info[fi].chk_count++;
+            info[fi].trans_has_fault_sites = true;
           }
         } else if (mir_call_ext(in)) {
-          info[fi].extern_count++;
           const MsSpan ename = ms_names_span(&m->names, m->externs.ptr[in->imm.a].name);
           const MsVerifyTrust et = ms_verify_extern_trust(ename);
           if (et > info[fi].trust) info[fi].trust = (uint8_t)et;
-          if (et == MS_VT_UNVERIFIED) info[fi].unmodeled_extern_count++;
           if (ms_span_is_text(ename, "msrt_panic") || ms_span_starts_with(ename, ms_span_of_text("msrt_post_")) ||
               (!is_vb && (ms_span_is_text(ename, "msrt_verify_require") || ms_span_is_text(ename, "msrt_verify_prove")))) {
-            info[fi].has_fault_sites = true;
-            info[fi].fault_term_count++;
+            info[fi].trans_has_fault_sites = true;
           }
         } else if (mir_call_ind(in)) {
           const uint32_t cfid = in->nargs >= 1 ? resolve_local_closure(defs, nvals, in->args[0], nf) : MIR_NONE;
           if (cfid != MIR_NONE) push_call_edge(&edge_arena, extra_edges, fi, cfid);
-          else info[fi].has_indirect = true;
+          else info[fi].trans_has_indirect = true;
         } else if (in->op == MOP_Clone && in->res != MIR_NONE && !mir_clone_is_pure(m, mir_value_ty(fn, in->res))) {
-          const MirTyData *cd = mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, in->res)));
-          const uint32_t cfn1 = cd == NULL ? 0
-                                : cd->kind == MK_TYPE ? m->type_defs.ptr[cd->id].clone_fn1
-                                : (cd->kind == MK_ALTERNATIVE && !cd->is_opt) ? m->alts.ptr[cd->id].clone_fn1
-                                : 0;
-          if (cfn1 != 0 && cfn1 - 1 < nf) {
-            push_call_edge(&edge_arena, extra_edges, fi, cfn1 - 1);
-          } else {
-            info[fi].has_fault_sites = true;
-          }
+          const uint32_t cfn1 = ms_verify_clone_callee(m, mir_value_ty(fn, in->res));
+          if (cfn1 != 0 && cfn1 - 1 < nf) push_call_edge(&edge_arena, extra_edges, fi, cfn1 - 1);
+          else info[fi].trans_has_fault_sites = true;
         } else if (mir_call_method(in)) {
           const uint32_t target =
               in->nargs >= 1 ? resolve_local_vtable(m, defs, nvals, in->args[0], in->imm.b) : MIR_NONE;
@@ -808,14 +768,11 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, const MsVerifyLowere
               push_call_edge(&edge_arena, extra_edges, fi, unwrapped != MIR_NONE ? unwrapped : raw_fid);
             }
           } else {
-            info[fi].has_indirect = true;
+            info[fi].trans_has_indirect = true;
           }
         }
       }
-      if (blk->term.kind == MT_FAULT) {
-        info[fi].has_fault_sites = true;
-        info[fi].fault_term_count++;
-      }
+      if (blk->term.kind == MT_FAULT) info[fi].trans_has_fault_sites = true;
     }
     uint8_t *is_hdr = MS_ARENA_NEW_ARRAY(&scratch, uint8_t, fn->blocks.len + 1);
     for (uint32_t bi = 0; bi < fn->blocks.len; bi++) {
@@ -825,11 +782,9 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, const MsVerifyLowere
         if (dst < fn->blocks.len && mir_tree_dominates(&dom, dst, bi)) {
           info[fi].has_loops = true;
           is_hdr[dst] = 1;
-          if (info[fi].loop_header == MIR_NONE) info[fi].loop_header = dst;
         }
       }
     }
-    /* Every loop header must have an invariant bound and strictly monotonic counter on all back-edges. */
     if (info[fi].has_loops) {
       bool all_counted = true;
       for (uint32_t hi = 0; all_counted && hi < fn->blocks.len; hi++) {
@@ -844,10 +799,8 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, const MsVerifyLowere
   ms_verify_mark_call_cycles(m, (const MsVerifyCallEdge *const *)extra_edges, info);
 
   for (size_t fi = 0; fi < nf; fi++) {
-    info[fi].trans_has_fault_sites = info[fi].has_fault_sites;
     info[fi].trans_has_loops = info[fi].has_loops;
     info[fi].trans_has_uncounted_loop = info[fi].has_loops && !info[fi].counted_loop;
-    info[fi].trans_has_indirect = info[fi].has_indirect;
   }
 
   /* Fixpoint propagate transitive trust (all callees) and fault/loop/indirect flags (non-@std/ callees). */
@@ -860,9 +813,7 @@ static MsVerifyFuncInfo *analyze_module(const MirModule *m, const MsVerifyLowere
         const MirBlockData *blk = &fn->blocks.ptr[bi];
         for (uint32_t ii = 0; ii < blk->insts.len; ii++) {
           const MirInst *in = &blk->insts.ptr[ii];
-          if (mir_call_fn(in) && in->imm.a < nf) {
-            if (propagate_callee(m, info, fi, in->imm.a)) changed = true;
-          }
+          if (mir_call_fn(in) && in->imm.a < nf && propagate_callee(m, info, fi, in->imm.a)) changed = true;
         }
       }
       for (const MsVerifyCallEdge *e = extra_edges[fi]; e != NULL; e = e->next) {
@@ -923,12 +874,9 @@ void ms_verify_emit_lean_ir(const MirModule *m, const MsVerifyLowered *lowered,
         else ms_strbuild_printf(out, "some %u", in->res);
         ms_strbuild_append_text(out, ", op := ");
         emit_lean_op(m, fn, in, out);
-        ms_strbuild_append_text(out, ", args := [");
-        for (uint32_t a = 0; a < in->nargs; a++) {
-          if (a > 0) ms_strbuild_append_text(out, ", ");
-          ms_strbuild_printf(out, "%u", in->args[a]);
-        }
-        ms_strbuild_printf(out, "], line := %u }%s\n", in->loc.line, ii + 1 < blk->insts.len ? "," : "");
+        ms_strbuild_append_text(out, ", args := ");
+        emit_u32_list(out, in->args, in->nargs);
+        ms_strbuild_printf(out, ", line := %u }%s\n", in->loc.line, ii + 1 < blk->insts.len ? "," : "");
       }
       ms_strbuild_append_text(out, "      ],\n      term := ");
       emit_term(m, fn, &blk->term, out);
@@ -979,12 +927,9 @@ void ms_verify_emit_lean_ir(const MirModule *m, const MsVerifyLowered *lowered,
     const MirVtable *vt = &m->vtables.ptr[i];
     ms_strbuild_printf(out, "    { id := %zu, name := ", i);
     ms_lean_string(out, ms_names_span(&m->names, vt->name));
-    ms_strbuild_printf(out, ", ifaceId := %u, methods := [", vt->iface);
-    for (uint32_t k = 0; k < vt->nmethods; k++) {
-      if (k > 0) ms_strbuild_append_text(out, ", ");
-      ms_strbuild_printf(out, "%u", vt->methods[k]);
-    }
-    ms_strbuild_printf(out, "] }%s\n", i + 1 < m->vtables.len ? "," : "");
+    ms_strbuild_printf(out, ", ifaceId := %u, methods := ", vt->iface);
+    emit_u32_list(out, vt->methods, vt->nmethods);
+    ms_strbuild_printf(out, " }%s\n", i + 1 < m->vtables.len ? "," : "");
   }
   ms_strbuild_append_text(out, "  ],\n  funcs := [");
   for (size_t fi = 0; fi < m->funcs.len; fi++) {

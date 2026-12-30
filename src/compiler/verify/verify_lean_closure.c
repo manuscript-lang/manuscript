@@ -3,17 +3,6 @@
  * (`MK_IFACE`, `MOP_IfaceNew`, vtable dispatchers, `mir_call_method`, `is`). */
 #include "compiler/verify/verify_internal.h"
 
-#include <stdio.h>
-
-static void emit_cv_bytes(MsStrBuild *out, MsSpan s) {
-  ms_strbuild_append_byte(out, '[');
-  for (size_t i = 0; i < s.len; i++) {
-    if (i > 0) ms_strbuild_append_text(out, ", ");
-    ms_strbuild_printf(out, "%u", (unsigned)s.ptr[i]);
-  }
-  ms_strbuild_append_byte(out, ']');
-}
-
 void ms_verify_emit_const_view(const MirModule *m, const MirListConst *lc, MsStrBuild *out) {
   MirTy elem = MIR_NONE;
   if (lc == NULL || lc->words == 0 || !mir_ty_is_list(m, lc->ty, &elem)) {
@@ -22,9 +11,8 @@ void ms_verify_emit_const_view(const MirModule *m, const MirListConst *lc, MsStr
   }
   const uint32_t cnt = mir_const_view_count(lc);
   const MirTyKind ek = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(elem))->kind;
-  const bool is_int = ek == MK_INT || ek == MK_INT8 || ek == MK_INT16 || ek == MK_INT32 || ek == MK_UINT8 ||
-                      ek == MK_UINT16 || ek == MK_UINT32 || ek == MK_UINT64;
-  if (!(is_int || ek == MK_BOOL || ek == MK_FLOAT || ek == MK_FLOAT32 || ek == MK_STR) || lc->words < cnt + 1) {
+  if (!(ms_verify_is_int_kind(ek) || ek == MK_BOOL || ek == MK_FLOAT || ek == MK_FLOAT32 || ek == MK_STR) ||
+      lc->words < cnt + 1) {
     ms_strbuild_append_text(out, ".const .void");
     return;
   }
@@ -41,13 +29,10 @@ void ms_verify_emit_const_view(const MirModule *m, const MirListConst *lc, MsStr
                          (unsigned long long)bits, (unsigned long long)bits);
     } else if (ek == MK_STR) {
       ms_strbuild_append_text(out, ".str ");
-      emit_cv_bytes(out, ms_names_span(&m->strings, (MsName)w));
-    } else if (ek == MK_UINT64) {
-      ms_strbuild_printf(out, ".int %s %llu", ekind, (unsigned long long)(uint64_t)w);
+      ms_lean_byte_list(out, ms_names_span(&m->strings, (MsName)w));
     } else {
       ms_strbuild_printf(out, ".int %s ", ekind);
-      if (w < 0) { ms_strbuild_append_byte(out, '('); ms_strbuild_append_i64(out, w); ms_strbuild_append_byte(out, ')'); }
-      else ms_strbuild_append_i64(out, w);
+      ms_lean_int_lit(out, w, ek == MK_UINT64);
     }
   }
   ms_strbuild_append_text(out, "])");
@@ -59,27 +44,19 @@ uint32_t ms_verify_unwrap_vtable_thunk(const MirModule *m, uint32_t thunk_fid) {
   if (tf->blocks.len != 1 || tf->nparams < 1) return MIR_NONE;
   const MirBlockData *blk = &tf->blocks.ptr[0];
   if (blk->term.kind != MT_RET) return MIR_NONE;
-  /* Pattern: load self from param 0 -> direct call to target_fid(self, param 1..n-1) -> ret. */
   const MirValue env_v = blk->params.len > 0 ? blk->params.ptr[0].value : MIR_NONE;
-  MirValue loaded_self = MIR_NONE;
+  MirValue loaded_self = MIR_NONE, call_res = MIR_NONE;
   uint32_t target_fid = MIR_NONE;
-  MirValue call_res = MIR_NONE;
   for (size_t ii = 0; ii < blk->insts.len; ii++) {
     const MirInst *in = &blk->insts.ptr[ii];
     if ((in->op == MOP_Load || in->op == MOP_MoveOut) && in->nargs >= 1 && in->args[0] == env_v &&
         loaded_self == MIR_NONE) {
       loaded_self = in->res;
     } else if (mir_call_fn(in) && in->imm.a < m->funcs.len && target_fid == MIR_NONE) {
-      if (in->nargs != tf->nparams) return MIR_NONE;
-      if (in->args[0] != loaded_self && in->args[0] != env_v) return MIR_NONE;
-      bool args_ok = true;
+      if (in->nargs != tf->nparams || (in->args[0] != loaded_self && in->args[0] != env_v)) return MIR_NONE;
       for (uint32_t a = 1; a < in->nargs; a++) {
-        if (a >= blk->params.len || in->args[a] != blk->params.ptr[a].value) {
-          args_ok = false;
-          break;
-        }
+        if (a >= blk->params.len || in->args[a] != blk->params.ptr[a].value) return MIR_NONE;
       }
-      if (!args_ok) return MIR_NONE;
       target_fid = in->imm.a;
       call_res = in->res;
     } else if (in->op == MOP_Drop || in->op == MOP_Release ||
@@ -89,8 +66,7 @@ uint32_t ms_verify_unwrap_vtable_thunk(const MirModule *m, uint32_t thunk_fid) {
       return MIR_NONE;
     }
   }
-  if (target_fid == MIR_NONE) return MIR_NONE;
-  if (blk->term.value != MIR_NONE && blk->term.value != call_res) return MIR_NONE;
+  if (target_fid == MIR_NONE || (blk->term.value != MIR_NONE && blk->term.value != call_res)) return MIR_NONE;
   return target_fid;
 }
 
@@ -102,9 +78,7 @@ void ms_verify_collect_closures(const MirModule *m, bool *is_closure_fn) {
       const MirBlockData *blk = &fn->blocks.ptr[bi];
       for (size_t ii = 0; ii < blk->insts.len; ii++) {
         const MirInst *in = &blk->insts.ptr[ii];
-        if (in->op == MOP_ClosureNew && in->imm.tag == MI_FUNC && in->imm.a < nf) {
-          is_closure_fn[in->imm.a] = true;
-        }
+        if (in->op == MOP_ClosureNew && in->imm.tag == MI_FUNC && in->imm.a < nf) is_closure_fn[in->imm.a] = true;
       }
     }
   }
@@ -127,7 +101,6 @@ bool ms_verify_emit_iface_dispatchers(const MirModule *m, const bool *lifted_fn,
       }
       if (!sig_ok) continue;
 
-      /* Every vtable implementing `iid` must resolve to a lifted non-mutating function. */
       bool all_ready = true;
       uint32_t nv = 0;
       for (uint32_t vid = 0; vid < m->vtables.len; vid++) {
@@ -135,14 +108,9 @@ bool ms_verify_emit_iface_dispatchers(const MirModule *m, const bool *lifted_fn,
         if (vt->iface != iid) continue;
         nv++;
         if (slot >= vt->nmethods) { all_ready = false; break; }
-        const uint32_t raw_fid = vt->methods[slot];
-        const uint32_t target = ms_verify_unwrap_vtable_thunk(m, raw_fid);
-        if (target == MIR_NONE || !lifted_fn[target] || mut_recv_fn[target]) {
-          all_ready = false;
-          break;
-        }
-        const MirFunc *tf = &m->funcs.ptr[target];
-        if (tf->nparams != msig->nparams + 1) {
+        const uint32_t target = ms_verify_unwrap_vtable_thunk(m, vt->methods[slot]);
+        if (target == MIR_NONE || !lifted_fn[target] || mut_recv_fn[target] ||
+            m->funcs.ptr[target].nparams != msig->nparams + 1) {
           all_ready = false;
           break;
         }
@@ -177,9 +145,8 @@ bool ms_verify_emit_iface_dispatchers(const MirModule *m, const bool *lifted_fn,
 bool ms_verify_lift_closure_new(LiftCx *c, const MirInst *in, MsStrBuild *expr, bool *out_set_res) {
   if (in->imm.tag != MI_FUNC || in->imm.a >= c->m->funcs.len) return false;
   const uint32_t cfid = in->imm.a;
-  if (!c->lifted_fn[cfid] || !c->is_closure_fn[cfid]) return false;
-  const MirFunc *cf = &c->m->funcs.ptr[cfid];
-  if (in->nargs != cf->ncaptures) return false;
+  if (!c->env.lifted_fn[cfid] || !c->env.is_closure_fn[cfid]) return false;
+  if (in->nargs != c->m->funcs.ptr[cfid].ncaptures) return false;
   ms_strbuild_printf(expr, "(ms_fn_%u", cfid);
   for (uint32_t k = 0; k < in->nargs; k++) {
     const MsSpan cv = ms_verify_lift_val_expr(c, in->args[k]);
@@ -192,7 +159,6 @@ bool ms_verify_lift_closure_new(LiftCx *c, const MirInst *in, MsStrBuild *expr, 
 
 bool ms_verify_lift_iface_new(LiftCx *c, const MirInst *in, MsStrBuild *expr, bool *out_set_res) {
   if (mir_iface_is_own(in) && in->nargs >= 1) {
-    /* Copy borrowed interface value to owned: pure identity in Lean. */
     ms_strbuild_append(expr, ms_verify_lift_val_expr(c, in->args[0]));
     *out_set_res = in->res != MIR_NONE;
     return true;
@@ -210,41 +176,20 @@ bool ms_verify_lift_iface_new(LiftCx *c, const MirInst *in, MsStrBuild *expr, bo
     return true;
   }
 
-  /* Owned (`b == 0`), borrowed (`b == 1`), or pointer-backed view (`b == 3`) interface boxing. */
   MsSpan val_sp = {0};
   if (mir_iface_is_borrow(in) || mir_iface_is_view(in)) {
     const SymVal sv = in->args[0] < c->fn->values.len ? c->vals[in->args[0]] : (SymVal){0};
     if (sv.valid && sv.is_slot) {
       MsStrBuild sb = ms_strbuild_new();
-      if (sv.path_len > 0) ms_verify_lift_emit_field_read(c->slot_exprs[sv.slot_id], sv.field_path, sv.path_len, &sb);
-      else ms_strbuild_append(&sb, c->slot_exprs[sv.slot_id]);
+      ms_verify_lift_read_slot(c, sv.slot_id, sv.field_path, sv.path_len, &sb);
       val_sp = ms_verify_lift_copy_sb(c, &sb);
     } else if (sv.valid && sv.is_cap_ptr) {
       MsStrBuild sb = ms_strbuild_new();
       ms_strbuild_printf(&sb, "c_%u", sv.cap_idx);
       val_sp = ms_verify_lift_copy_sb(c, &sb);
     } else if (sv.valid && sv.list_tag == 3) {
-      MsStrBuild list_sb = ms_strbuild_new();
-      if (sv.has_src_slot) {
-        if (sv.src_path_len > 0) {
-          ms_verify_lift_emit_field_read(c->slot_exprs[sv.src_slot_id], sv.src_field_path, sv.src_path_len, &list_sb);
-        } else {
-          ms_strbuild_append(&list_sb, c->slot_exprs[sv.src_slot_id]);
-        }
-      } else {
-        ms_strbuild_append(&list_sb, sv.expr);
-      }
-      const MsSpan lsp = ms_strbuild_span(&list_sb);
-      MsStrBuild elem_sb = ms_strbuild_new();
-      ms_strbuild_printf(&elem_sb, "((%.*s).getD ((%.*s).toNat) ", (int)lsp.len, lsp.ptr,
-                         (int)sv.idx_expr.len, sv.idx_expr.ptr);
-      ms_verify_emit_default_val(c->m, sv.elem_ty, &elem_sb);
-      ms_strbuild_append_byte(&elem_sb, ')');
       MsStrBuild sb = ms_strbuild_new();
-      if (sv.path_len > 0) ms_verify_lift_emit_field_read(ms_strbuild_span(&elem_sb), sv.field_path, sv.path_len, &sb);
-      else ms_strbuild_append(&sb, ms_strbuild_span(&elem_sb));
-      ms_strbuild_free(&elem_sb);
-      ms_strbuild_free(&list_sb);
+      ms_verify_lift_read_list_elem(c, &sv, true, &sb);
       val_sp = ms_verify_lift_copy_sb(c, &sb);
     } else if (mir_iface_is_view(in) || mir_value_ty(c->fn, in->args[0]) == MIR_PTR) {
       return false;
@@ -263,8 +208,7 @@ bool ms_verify_lift_cap_field(LiftCx *c, const MirInst *in, bool *out_set_res) {
   if (in->imm.tag != MI_IDX || in->nargs < 1 || in->args[0] >= c->fn->values.len || in->res == MIR_NONE) return false;
   const SymVal base = c->vals[in->args[0]];
   if (!base.valid || !base.is_cap_env || in->imm.a >= c->fn->ncaptures) return false;
-  c->vals[in->res] = (SymVal){.valid = true, .ty = MIR_PTR, .expr = ms_span_of_text("()"),
-                              .is_cap_ptr = true, .cap_idx = in->imm.a};
+  c->vals[in->res] = (SymVal){.valid = true, .expr = ms_span_of_text("()"), .is_cap_ptr = true, .cap_idx = in->imm.a};
   *out_set_res = false;
   return true;
 }
@@ -280,54 +224,35 @@ bool ms_verify_lift_cap_load(LiftCx *c, const MirInst *in, MsStrBuild *expr, boo
 
 bool ms_verify_lift_ind_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent, MsStrBuild *out,
                              MsStrBuild *expr, bool *out_set_res) {
-  if (mir_call_ind(in) && in->nargs >= 1) {
+  if (in->nargs < 1) return false;
+  const bool is_ind = mir_call_ind(in);
+  const bool is_meth = mir_call_method(in);
+  if (!is_ind && !is_meth) return false;
+  if (is_ind) {
     const MirTy fty = mir_ty_unscoped(mir_value_ty(c->fn, in->args[0]));
     if (mir_ty_data(c->m, fty)->kind != MK_FN || !ms_verify_is_liftable_ty(c->m, fty)) return false;
-    const MsSpan fn_e = ms_verify_lift_val_expr(c, in->args[0]);
-    const uint32_t tmp = c->tmp_counter++;
-    ms_verify_lift_indent(out, *indent);
-    if (in->res != MIR_NONE && rty != MIR_VOID) ms_strbuild_printf(out, "let v_%u ← msCall ((%.*s)", tmp, (int)fn_e.len, fn_e.ptr);
-    else ms_strbuild_printf(out, "let _ ← msCall ((%.*s)", (int)fn_e.len, fn_e.ptr);
-    if (in->nargs == 1) {
-      ms_strbuild_append_text(out, " ()");
-    } else {
-      for (uint32_t a = 1; a < in->nargs; a++) {
-        const MsSpan ae = ms_verify_lift_val_expr(c, in->args[a]);
-        ms_strbuild_printf(out, " (%.*s)", (int)ae.len, ae.ptr);
-      }
-    }
-    ms_strbuild_append_text(out, ")\n");
-    if (in->res != MIR_NONE && rty != MIR_VOID) {
-      ms_strbuild_printf(expr, "v_%u", tmp);
-      *out_set_res = true;
-    } else {
-      *out_set_res = false;
-    }
-    return true;
+  } else if (in->imm.a >= c->m->ifaces.len || in->imm.b >= c->env.max_iface_methods ||
+             !c->env.iface_m_lifted[in->imm.a * c->env.max_iface_methods + in->imm.b]) {
+    return false;
   }
-
-  if (mir_call_method(in) && in->nargs >= 1) {
-    const uint32_t iid = in->imm.a;
-    const uint32_t slot = in->imm.b;
-    if (iid >= c->m->ifaces.len || slot >= c->max_iface_methods) return false;
-    if (!c->iface_m_lifted[iid * c->max_iface_methods + slot]) return false;
-    const MsSpan obj = ms_verify_lift_val_expr(c, in->args[0]);
-    const uint32_t tmp = c->tmp_counter++;
-    ms_verify_lift_indent(out, *indent);
-    if (in->res != MIR_NONE && rty != MIR_VOID) ms_strbuild_printf(out, "let v_%u ← msCall (ms_iface_%u_m_%u (%.*s)", tmp, iid, slot, (int)obj.len, obj.ptr);
-    else ms_strbuild_printf(out, "let _ ← msCall (ms_iface_%u_m_%u (%.*s)", iid, slot, (int)obj.len, obj.ptr);
+  const MsSpan head = ms_verify_lift_val_expr(c, in->args[0]);
+  const uint32_t tmp = c->tmp_counter++;
+  const bool has_res = in->res != MIR_NONE && rty != MIR_VOID;
+  ms_verify_lift_indent(out, *indent);
+  if (has_res) ms_strbuild_printf(out, "let v_%u ← msCall (", tmp);
+  else ms_strbuild_append_text(out, "let _ ← msCall (");
+  if (is_ind) ms_strbuild_printf(out, "(%.*s)", (int)head.len, head.ptr);
+  else ms_strbuild_printf(out, "ms_iface_%u_m_%u (%.*s)", in->imm.a, in->imm.b, (int)head.len, head.ptr);
+  if (is_ind && in->nargs == 1) {
+    ms_strbuild_append_text(out, " ()");
+  } else {
     for (uint32_t a = 1; a < in->nargs; a++) {
       const MsSpan ae = ms_verify_lift_val_expr(c, in->args[a]);
       ms_strbuild_printf(out, " (%.*s)", (int)ae.len, ae.ptr);
     }
-    ms_strbuild_append_text(out, ")\n");
-    if (in->res != MIR_NONE && rty != MIR_VOID) {
-      ms_strbuild_printf(expr, "v_%u", tmp);
-      *out_set_res = true;
-    } else {
-      *out_set_res = false;
-    }
-    return true;
   }
-  return false;
+  ms_strbuild_append_text(out, ")\n");
+  if (has_res) ms_strbuild_printf(expr, "v_%u", tmp);
+  *out_set_res = has_res;
+  return true;
 }

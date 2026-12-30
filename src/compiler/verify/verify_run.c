@@ -5,13 +5,21 @@
 #include "base/env.h"
 #include "base/file.h"
 #include "base/list.h"
-#include "base/message.h"
 #include "base/path.h"
 #include "base/process.h"
 
-#include <stdlib.h>
-
 MS_LIST_DEFINE(RunFindingList, run_finding_list, MsVerifyFinding)
+
+static void push_finding(RunFindingList *list, MsArena *arena, const char *code, MsSpan file, uint32_t line,
+                         MsSpan msg, bool copy_msg) {
+  run_finding_list_push(list, (MsVerifyFinding){
+                                  .code = code,
+                                  .file = file,
+                                  .pos = line > 0 ? (MsPos){.line = line, .column = 1} : (MsPos){0},
+                                  .message = copy_msg ? ms_arena_copy(arena, msg) : msg,
+                                  .is_error = true,
+                              });
+}
 
 typedef struct VerifySite {
   uint32_t lean_line;
@@ -243,25 +251,6 @@ static bool lower_and_emit(MsCheckProgram *program, uint32_t entry_module, MsSpa
   if (ok) {
     ms_verify_emit_lean_ir(&module, &lowered, only_filter, arena, meta_out, lean_out);
     ms_verify_emit_lean_proofs(meta_out, lean_out);
-    /* Count Proven / Assumed / Unverified across non-glue functions matching filter. */
-    uint32_t proven = 0, assumed = 0, unverified = 0;
-    for (size_t fi = 0; fi < module.funcs.len; fi++) {
-      const MirFunc *fn = &module.funcs.ptr[fi];
-      if (fn->glue) continue;
-      if (only_filter.len > 0) {
-        size_t at = 0;
-        if (fn->loc.file >= module.files.len || !ms_span_find(module.files.ptr[fn->loc.file], only_filter, &at)) continue;
-      }
-      const MsVerifyFuncInfo *info = &meta_out->finfo[fi];
-      if (!info->trans_has_fault_sites && info->trust == MS_VT_PROVEN && !info->trans_has_loops && !info->trans_has_indirect) proven++;
-      else if (!info->trans_has_fault_sites && !info->trans_has_indirect &&
-               ((info->trust == MS_VT_ASSUMED && !info->trans_has_loops) ||
-                (info->counted_loop && !info->trans_has_uncounted_loop && info->trust != MS_VT_UNVERIFIED))) assumed++;
-      else unverified++;
-    }
-    meta_out->proven_count = proven;
-    meta_out->assumed_count = assumed;
-    meta_out->unverified_count = unverified;
   }
   mir_module_free(&module);
   return ok;
@@ -279,9 +268,7 @@ bool ms_verify_emit_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan 
 bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan only_filter,
                         MsArena *arena, MsVerifyResult *out, MsStrBuild *report, MsStrBuild *why) {
   *out = (MsVerifyResult){0};
-  if (!ms_verify_check_rules(program, arena, out)) {
-    return false;
-  }
+  if (!ms_verify_check_rules(program, arena, out)) return false;
 
   MsStrBuild lean_src = ms_strbuild_new();
   MsVerifyLeanMeta meta = {0};
@@ -313,13 +300,7 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
     } else {
       ms_strbuild_append_text(&msg, "could not lift verification obligation to Lean 4");
     }
-    run_finding_list_push(&findings, (MsVerifyFinding){
-                                         .code = "MSV008",
-                                         .file = u->file,
-                                         .pos = {.line = u->ms_line, .column = 1},
-                                         .message = ms_arena_copy(arena, ms_strbuild_span(&msg)),
-                                         .is_error = true,
-                                     });
+    push_finding(&findings, arena, "MSV008", u->file, u->ms_line, ms_strbuild_span(&msg), true);
     ms_strbuild_free(&msg);
   }
 
@@ -349,11 +330,7 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
         MsStrBuild proc_err = ms_strbuild_new();
         if (!ms_process_run(&spec, &status, &proc_err)) {
           lean_ok = false;
-          run_finding_list_push(&findings, (MsVerifyFinding){
-                                               .code = "MSV009",
-                                               .message = ms_arena_copy(arena, ms_strbuild_span(&proc_err)),
-                                               .is_error = true,
-                                           });
+          push_finding(&findings, arena, "MSV009", (MsSpan){0}, 0, ms_strbuild_span(&proc_err), true);
         } else if (status != 0) {
           lean_ok = false;
           MsBytes log = {0};
@@ -376,13 +353,8 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
                 } else {
                   ms_strbuild_printf(&full, "Lean 4 verification failed: %.*s", (int)emsg.len, emsg.ptr);
                 }
-                run_finding_list_push(&findings, (MsVerifyFinding){
-                                                     .code = "MSV008",
-                                                     .file = site != NULL ? site->file : (MsSpan){0},
-                                                     .pos = {.line = site != NULL ? site->ms_line : 1, .column = 1},
-                                                     .message = ms_arena_copy(arena, ms_strbuild_span(&full)),
-                                                     .is_error = true,
-                                                 });
+                push_finding(&findings, arena, "MSV008", site != NULL ? site->file : (MsSpan){0},
+                             site != NULL ? site->ms_line : 1, ms_strbuild_span(&full), true);
                 ms_strbuild_free(&full);
               }
               at = end < text.len ? end + 1 : end;
@@ -390,21 +362,14 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
             ms_bytes_free(&log);
           }
           if (findings.len == before_lean) {
-            run_finding_list_push(&findings, (MsVerifyFinding){
-                                                 .code = "MSV008",
-                                                 .message = ms_span_of_text("Lean 4 verification failed"),
-                                                 .is_error = true,
-                                             });
+            push_finding(&findings, arena, "MSV008", (MsSpan){0}, 0, ms_span_of_text("Lean 4 verification failed"), false);
           }
         }
         ms_strbuild_free(&proc_err);
       } else {
         lean_ok = false;
-        run_finding_list_push(&findings, (MsVerifyFinding){
-                                             .code = "MSV009",
-                                             .message = ms_span_of_text("failed to write temporary Lean verification file"),
-                                             .is_error = true,
-                                         });
+        push_finding(&findings, arena, "MSV009", (MsSpan){0}, 0,
+                     ms_span_of_text("failed to write temporary Lean verification file"), false);
       }
       ms_strbuild_free(&src_path);
       ms_strbuild_free(&log_path);
@@ -412,22 +377,13 @@ bool ms_verify_run_lean(MsCheckProgram *program, uint32_t entry_module, MsSpan o
       ms_string_release(&tmp_dir);
     } else {
       lean_ok = false;
-      run_finding_list_push(&findings, (MsVerifyFinding){
-                                           .code = "MSV009",
-                                           .message = ms_span_of_text("failed to create temporary directory for Lean verification"),
-                                           .is_error = true,
-                                       });
+      push_finding(&findings, arena, "MSV009", (MsSpan){0}, 0,
+                   ms_span_of_text("failed to create temporary directory for Lean verification"), false);
     }
     ms_string_release(&tmp_parent);
   }
 
-  if (findings.len > 0) {
-    MsVerifyFinding *arr = MS_ARENA_NEW_ARRAY(arena, MsVerifyFinding, findings.len);
-    __builtin_memcpy(arr, findings.ptr, findings.len * sizeof(MsVerifyFinding));
-    out->findings = arr;
-    out->finding_count = (uint32_t)findings.len;
-    out->failed_count = (uint32_t)findings.len;
-  }
+  ms_verify_copy_findings(arena, findings.ptr, findings.len, out);
 
   if (report != NULL) {
     if (have_lean) {

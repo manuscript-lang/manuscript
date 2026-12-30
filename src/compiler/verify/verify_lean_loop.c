@@ -3,8 +3,6 @@
  * collection-length header expressions. */
 #include "compiler/verify/verify_internal.h"
 
-#include <stdio.h>
-
 static bool is_outer_hdr(const LoopFrame *stack, uint32_t depth, uint32_t blk) {
   for (uint32_t d = 0; d < depth; d++) {
     if (stack[d].hdr == blk) return true;
@@ -23,30 +21,12 @@ static bool can_reach_block(const MirFunc *fn, uint32_t start, uint32_t target,
     const uint32_t b = q[qh++];
     if (b == target) return true;
     const MirTerm *t = &fn->blocks.ptr[b].term;
-    uint32_t succs[2];
-    uint32_t ns = 0;
-    if (t->kind == MT_BR) { succs[ns++] = t->a.block; }
-    else if (t->kind == MT_CONDBR) { succs[ns++] = t->a.block; succs[ns++] = t->b.block; }
-    for (uint32_t i = 0; i < ns; i++) {
-      if (succs[i] == target) return true;
-      if (succs[i] < nb && !vis[succs[i]] && !is_outer_hdr(outer_stack, outer_depth, succs[i])) {
-        vis[succs[i]] = 1;
-        q[qt++] = succs[i];
-      }
-    }
-    if (t->kind == MT_SWITCH) {
-      if (t->b.block == target) return true;
-      if (t->b.block < nb && !vis[t->b.block] && !is_outer_hdr(outer_stack, outer_depth, t->b.block)) {
-        vis[t->b.block] = 1;
-        q[qt++] = t->b.block;
-      }
-      for (uint32_t ci = 0; ci < t->ncases; ci++) {
-        const uint32_t dst = t->cases[ci].target.block;
-        if (dst == target) return true;
-        if (dst < nb && !vis[dst] && !is_outer_hdr(outer_stack, outer_depth, dst)) {
-          vis[dst] = 1;
-          q[qt++] = dst;
-        }
+    for (uint32_t ti = 0; ti < mir_term_ntargets(t); ti++) {
+      const uint32_t dst = mir_term_target_const(t, ti)->block;
+      if (dst == target) return true;
+      if (dst < nb && !vis[dst] && !is_outer_hdr(outer_stack, outer_depth, dst)) {
+        vis[dst] = 1;
+        q[qt++] = dst;
       }
     }
   }
@@ -79,44 +59,17 @@ static bool body_has_early_return(const MirModule *m, const MirFunc *fn, uint32_
   size_t qh = 0, qt = 0;
   if (body_blk < nb && body_blk != hdr_id) { vis[body_blk] = 1; q[qt++] = body_blk; }
   while (qh < qt) {
-    const uint32_t b = q[qh++];
-    const MirBlockData *blk = &fn->blocks.ptr[b];
+    const MirBlockData *blk = &fn->blocks.ptr[q[qh++]];
     if (blk->cold) continue;
     const MirTerm *t = &blk->term;
     if (t->kind == MT_RET) {
       if (t->value != MIR_NONE && t->value < nvals && is_undef[t->value] != 0) continue;
       return true;
     }
-    uint32_t succs[2];
-    uint32_t ns = 0;
-    if (t->kind == MT_BR) {
-      succs[ns++] = t->a.block;
-    } else if (t->kind == MT_CONDBR) {
-      if (t->value < nvals && is_unw[t->value] != 0) {
-        succs[ns++] = t->b.block;
-      } else {
-        succs[ns++] = t->a.block;
-        succs[ns++] = t->b.block;
-      }
-    }
-    for (uint32_t i = 0; i < ns; i++) {
-      if (succs[i] < nb && succs[i] != hdr_id && !vis[succs[i]]) {
-        vis[succs[i]] = 1;
-        q[qt++] = succs[i];
-      }
-    }
-    if (t->kind == MT_SWITCH) {
-      if (t->b.block < nb && t->b.block != hdr_id && !vis[t->b.block]) {
-        vis[t->b.block] = 1;
-        q[qt++] = t->b.block;
-      }
-      for (uint32_t ci = 0; ci < t->ncases; ci++) {
-        const uint32_t dst = t->cases[ci].target.block;
-        if (dst < nb && dst != hdr_id && !vis[dst]) {
-          vis[dst] = 1;
-          q[qt++] = dst;
-        }
-      }
+    const bool skip_true = t->kind == MT_CONDBR && t->value < nvals && is_unw[t->value] != 0;
+    for (uint32_t ti = skip_true ? 1u : 0u; ti < mir_term_ntargets(t); ti++) {
+      const uint32_t dst = mir_term_target_const(t, ti)->block;
+      if (dst < nb && dst != hdr_id && !vis[dst]) { vis[dst] = 1; q[qt++] = dst; }
     }
   }
   return false;
@@ -184,21 +137,12 @@ void ms_verify_collect_loop_headers(const MirFunc *fn, uint8_t *is_loop_hdr) {
   ms_arena_free(&tmp);
 }
 
-static bool is_counted_int_ty(const MirModule *m, MirTy ty) {
-  const MirTyKind pk = (MirTyKind)mir_ty_data(m, mir_ty_unscoped(ty))->kind;
-  return pk == MK_INT || pk == MK_UINT64 || pk == MK_INT32 || pk == MK_UINT32 ||
-         pk == MK_INT16 || pk == MK_UINT16 || pk == MK_INT8 || pk == MK_UINT8;
-}
-
-static MirValue strip_loop_clone(const MirInst *const *defs, uint32_t nvals, MirValue v) {
-  for (uint32_t steps = 0; steps < nvals && v < nvals && defs[v] != NULL; steps++) {
-    if (defs[v]->op == MOP_Clone && defs[v]->nargs >= 1 && defs[v]->args[0] != v) {
-      v = defs[v]->args[0];
-      continue;
-    }
-    break;
-  }
-  return v;
+static bool classify_loop_cc(MirCc cc, bool neg_cond, bool *asc_out, bool *desc_out) {
+  const bool lt = cc == MCC_LT || cc == MCC_LE || cc == MCC_ULT || cc == MCC_ULE;
+  const bool gt = cc == MCC_GT || cc == MCC_GE || cc == MCC_UGT || cc == MCC_UGE;
+  *asc_out = neg_cond ? gt : lt;
+  *desc_out = neg_cond ? lt : gt;
+  return *asc_out || *desc_out;
 }
 
 static MirValue strip_ptr_fields(const MirInst *const *defs, uint32_t nvals, MirValue base) {
@@ -212,29 +156,15 @@ static MirValue strip_ptr_fields(const MirInst *const *defs, uint32_t nvals, Mir
   return base;
 }
 
-static bool loop_const_i64(const MirModule *m, const MirFunc *fn, const MirInst *const *defs, uint32_t nvals,
-                           MirValue v, int64_t *out) {
-  v = strip_loop_clone(defs, nvals, v);
-  if (v >= nvals || defs[v] == NULL) return false;
-  const MirInst *d = defs[v];
-  if (d->op == MOP_Const && d->imm.tag == MI_INT && d->imm.a == 0) {
-    if (mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, v)))->kind == MK_UINT64 && d->imm.i < 0) return false;
-    *out = d->imm.i;
-    return true;
-  }
-  return false;
-}
-
 static bool value_advances_counter(const MirModule *m, const MirFunc *fn, const MirInst *const *defs, uint32_t nvals,
                                    const uint8_t *in_loop, uint32_t hdr_id, MirValue ctr,
                                    MirValue next_v, bool asc, uint8_t *vis) {
-  next_v = strip_loop_clone(defs, nvals, next_v);
+  next_v = ms_verify_strip_clone(defs, nvals, next_v);
   if (next_v >= nvals || vis[next_v] != 0) return false;
   vis[next_v] = 1;
   bool ok = false;
   const MirInst *d = defs[next_v];
   if (d == NULL) {
-    /* Allow a merge-block parameter inside the loop when every in-loop incoming edge advances `ctr`. */
     for (uint32_t bi = 0; bi < fn->blocks.len; bi++) {
       if (bi == hdr_id || in_loop[bi] == 0) continue;
       const MirBlockData *blk = &fn->blocks.ptr[bi];
@@ -270,13 +200,13 @@ static bool value_advances_counter(const MirModule *m, const MirFunc *fn, const 
   const bool is_add = d->op == MOP_Chk && (d->imm.a == MIC_IADD || d->imm.a == MIC_UADD);
   const bool is_sub = d->op == MOP_Chk && (d->imm.a == MIC_ISUB || d->imm.a == MIC_USUB);
   if ((is_add || is_sub) && d->nargs >= 2) {
-    const MirValue a0 = strip_loop_clone(defs, nvals, d->args[0]);
-    const MirValue a1 = strip_loop_clone(defs, nvals, d->args[1]);
+    const MirValue a0 = ms_verify_strip_clone(defs, nvals, d->args[0]);
+    const MirValue a1 = ms_verify_strip_clone(defs, nvals, d->args[1]);
     int64_t step = 0;
     if (is_add) {
-      if (a0 == ctr && loop_const_i64(m, fn, defs, nvals, a1, &step)) ok = asc ? step > 0 : step < 0;
-      else if (a1 == ctr && loop_const_i64(m, fn, defs, nvals, a0, &step)) ok = asc ? step > 0 : step < 0;
-    } else if (a0 == ctr && loop_const_i64(m, fn, defs, nvals, a1, &step)) {
+      if (a0 == ctr && ms_verify_const_i64(m, fn, defs, nvals, a1, &step)) ok = asc ? step > 0 : step < 0;
+      else if (a1 == ctr && ms_verify_const_i64(m, fn, defs, nvals, a0, &step)) ok = asc ? step > 0 : step < 0;
+    } else if (a0 == ctr && ms_verify_const_i64(m, fn, defs, nvals, a1, &step)) {
       ok = asc ? step < 0 : step > 0;
     }
   }
@@ -292,7 +222,6 @@ bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, con
   const MirBlockData *hdr = &fn->blocks.ptr[hdr_id];
   if (hdr->params.len == 0 || hdr->term.kind != MT_CONDBR) return false;
 
-  /* Find the header comparison (handling an optional leading msrt_unwinding check block). */
   const MirBlockData *cond_blk = hdr;
   const MirInst *cond_cmp = NULL;
   if (hdr->term.value < nvals && defs[hdr->term.value] != NULL && defs[hdr->term.value]->op == MOP_Cmp) {
@@ -313,7 +242,6 @@ bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, con
   }
   if (cond_cmp == NULL || cond_cmp->nargs < 2) return false;
 
-  /* Collect the natural loop body of `hdr_id` via reverse walk from all back-edge sources. */
   MsArena tmp = ms_arena_new();
   uint8_t *in_loop = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, nb + 1);
   uint32_t *q = MS_ARENA_NEW_ARRAY(&tmp, uint32_t, nb + 1);
@@ -336,10 +264,7 @@ bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, con
     const uint32_t np = mir_preds_count(preds, b);
     for (uint32_t pi = 0; pi < np; pi++) {
       const uint32_t p = mir_pred(preds, b, pi);
-      if (p < nb && in_loop[p] == 0 && mir_tree_dominates(dom, hdr_id, p)) {
-        in_loop[p] = 1;
-        q[qt++] = p;
-      }
+      if (p < nb && in_loop[p] == 0 && mir_tree_dominates(dom, hdr_id, p)) { in_loop[p] = 1; q[qt++] = p; }
     }
   }
 
@@ -350,17 +275,13 @@ bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, con
   const bool neg_cond = !t_in;
 
   uint32_t ctr_idx = (uint32_t)hdr->params.len;
-  const MirValue cmp_lhs = strip_loop_clone(defs, nvals, cond_cmp->args[0]);
+  const MirValue cmp_lhs = ms_verify_strip_clone(defs, nvals, cond_cmp->args[0]);
   for (uint32_t i = 0; i < hdr->params.len; i++) {
     const MirValue pv = hdr->params.ptr[i].value;
-    if (pv == cmp_lhs && is_counted_int_ty(m, mir_value_ty(fn, pv))) {
-      ctr_idx = i;
-      break;
-    }
+    if (pv == cmp_lhs && ms_verify_is_int_ty(m, mir_value_ty(fn, pv))) { ctr_idx = i; break; }
   }
   if (ctr_idx == hdr->params.len) { ms_arena_free(&tmp); return false; }
 
-  /* Reject bounds that depend on any header parameter or any slot mutated inside the loop. */
   uint8_t *slot_mut = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, nvals + 1);
   for (uint32_t bi = 0; bi < nb; bi++) {
     if (in_loop[bi] == 0) continue;
@@ -402,19 +323,13 @@ bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, con
       }
     }
   }
-  if (cond_cmp->args[1] >= nvals || hdr_dep[cond_cmp->args[1]] != 0) {
+  bool asc = false, desc = false;
+  if (cond_cmp->args[1] >= nvals || hdr_dep[cond_cmp->args[1]] != 0 ||
+      !classify_loop_cc((MirCc)cond_cmp->imm.a, neg_cond, &asc, &desc)) {
     ms_arena_free(&tmp);
     return false;
   }
 
-  const MirCc cc = (MirCc)cond_cmp->imm.a;
-  const bool asc = (!neg_cond && (cc == MCC_LT || cc == MCC_LE || cc == MCC_ULT || cc == MCC_ULE)) ||
-                   (neg_cond && (cc == MCC_GE || cc == MCC_GT || cc == MCC_UGE || cc == MCC_UGT));
-  const bool desc = (!neg_cond && (cc == MCC_GT || cc == MCC_GE || cc == MCC_UGT || cc == MCC_UGE)) ||
-                    (neg_cond && (cc == MCC_LE || cc == MCC_LT || cc == MCC_ULE || cc == MCC_ULT));
-  if (!asc && !desc) { ms_arena_free(&tmp); return false; }
-
-  /* Every back-edge to `hdr_id` must strictly advance the induction variable toward the bound. */
   const MirValue ctr_val = hdr->params.ptr[ctr_idx].value;
   uint8_t *vis = MS_ARENA_NEW_ARRAY(&tmp, uint8_t, nvals + 1);
   bool ok = true;
@@ -455,10 +370,7 @@ bool ms_verify_lift_note_slot_mut(LiftCx *c, uint32_t slot_id, bool is_early_ret
 }
 
 static void emit_tuple_types(const MirModule *m, const MirTy *tys, uint32_t n, uint32_t idx, MsStrBuild *out) {
-  if (idx + 1 == n) {
-    ms_verify_emit_lean_type(m, tys[idx], out);
-    return;
-  }
+  if (idx + 1 == n) { ms_verify_emit_lean_type(m, tys[idx], out); return; }
   ms_verify_emit_lean_type(m, tys[idx], out);
   ms_strbuild_append_text(out, " × ");
   if (idx + 2 < n) ms_strbuild_append_byte(out, '(');
@@ -467,10 +379,7 @@ static void emit_tuple_types(const MirModule *m, const MirTy *tys, uint32_t n, u
 }
 
 static void emit_tuple_exprs(const MsSpan *elems, uint32_t n, uint32_t idx, MsStrBuild *out) {
-  if (idx + 1 == n) {
-    ms_strbuild_append(out, elems[idx]);
-    return;
-  }
+  if (idx + 1 == n) { ms_strbuild_append(out, elems[idx]); return; }
   ms_strbuild_append_byte(out, '(');
   ms_strbuild_append(out, elems[idx]);
   ms_strbuild_append_text(out, ", ");
@@ -479,10 +388,7 @@ static void emit_tuple_exprs(const MsSpan *elems, uint32_t n, uint32_t idx, MsSt
 }
 
 static void emit_tuple_pat(uint32_t base_tmp, uint32_t n, uint32_t idx, MsStrBuild *out) {
-  if (idx + 1 == n) {
-    ms_strbuild_printf(out, "lv_%u_%u", base_tmp, idx);
-    return;
-  }
+  if (idx + 1 == n) { ms_strbuild_printf(out, "lv_%u_%u", base_tmp, idx); return; }
   ms_strbuild_printf(out, "(lv_%u_%u, ", base_tmp, idx);
   emit_tuple_pat(base_tmp, n, idx + 1, out);
   ms_strbuild_append_byte(out, ')');
@@ -508,11 +414,9 @@ void ms_verify_lift_loop_backedge(LiftCx *c, const MirTarget *edge, uint32_t ind
   for (uint32_t i = 0; i < edge->nargs; i++) nexts[i] = ms_verify_lift_val_expr(c, edge->args[i]);
   for (uint32_t j = 0; j < frame->nmut_slots; j++) nexts[edge->nargs + j] = c->slot_exprs[frame->mut_slots[j]];
   ms_verify_lift_indent(out, indent);
-  if (frame->early_ret) ms_strbuild_append_text(out, "return (.inr ");
-  else ms_strbuild_append_text(out, "return ");
+  ms_strbuild_append_text(out, frame->early_ret ? "return (.inr " : "return ");
   emit_tuple_exprs(nexts, total, 0, out);
-  if (frame->early_ret) ms_strbuild_append_text(out, ")\n");
-  else ms_strbuild_append_byte(out, '\n');
+  ms_strbuild_append_text(out, frame->early_ret ? ")\n" : "\n");
 }
 
 static void lift_hdr_insts(LiftCx *c, const MirBlockData *blk, uint8_t *hdr_dep,
@@ -527,13 +431,7 @@ static void lift_hdr_insts(LiftCx *c, const MirBlockData *blk, uint8_t *hdr_dep,
       ms_verify_lift_cmp(c, in, &expr);
       if (in->res == blk->term.value) *cond_cmp = in;
     } else if (in->op == MOP_Const && in->imm.tag == MI_INT && in->imm.a == 0) {
-      ms_strbuild_append_byte(&expr, '(');
-      if (mir_ty_data(c->m, mir_ty_unscoped(rty))->kind == MK_UINT64) {
-        ms_strbuild_printf(&expr, "%llu", (unsigned long long)(uint64_t)in->imm.i);
-      } else {
-        ms_strbuild_append_i64(&expr, in->imm.i);
-      }
-      ms_strbuild_append_text(&expr, " : Int)");
+      ms_lean_typed_int(&expr, in->imm.i, mir_ty_data(c->m, mir_ty_unscoped(rty))->kind == MK_UINT64);
     } else if (in->op == MOP_Bin) {
       ms_verify_lift_bin(c, in, rty, &expr);
     } else if (in->op == MOP_Unary && in->imm.a == MU_NOT && rty == MIR_BOOL) {
@@ -542,8 +440,7 @@ static void lift_hdr_insts(LiftCx *c, const MirBlockData *blk, uint8_t *hdr_dep,
     } else if (in->op == MOP_Load && in->nargs >= 1 && in->args[0] < c->fn->values.len &&
                c->vals[in->args[0]].valid && c->vals[in->args[0]].is_slot) {
       const SymVal ptr = c->vals[in->args[0]];
-      if (ptr.path_len > 0) ms_verify_lift_emit_field_read(c->slot_exprs[ptr.slot_id], ptr.field_path, ptr.path_len, &expr);
-      else ms_strbuild_append(&expr, c->slot_exprs[ptr.slot_id]);
+      ms_verify_lift_read_slot(c, ptr.slot_id, ptr.field_path, ptr.path_len, &expr);
     } else if (in->op == MOP_TypeGet) {
       if (!ms_verify_lift_coll_type_get(c, in, rty, &expr, &set_res)) {
         const MsSpan a = ms_verify_lift_val_expr(c, in->args[0]);
@@ -576,18 +473,17 @@ static void lift_hdr_insts(LiftCx *c, const MirBlockData *blk, uint8_t *hdr_dep,
         if (in->args[ai] >= c->fn->values.len) continue;
         if (hdr_dep[in->args[ai]] != 0) hdr_dep[in->res] = 1;
         const SymVal av = c->vals[in->args[ai]];
-        if (av.valid && av.is_slot && av.slot_id < pre_nslots && mut_promoted[av.slot_id] != 0) {
-          hdr_dep[in->res] = 1;
-        }
+        if (av.valid && av.is_slot && av.slot_id < pre_nslots && mut_promoted[av.slot_id] != 0) hdr_dep[in->res] = 1;
       }
-      c->vals[in->res] = (SymVal){.valid = true, .ty = rty, .expr = ms_verify_lift_copy_sb(c, &expr)};
+      c->vals[in->res] = (SymVal){.valid = true, .expr = ms_verify_lift_copy_sb(c, &expr)};
     } else {
       ms_strbuild_free(&expr);
     }
   }
 }
 
-void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *entry_edge, uint32_t indent, MsStrBuild *out) {
+void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *entry_edge, uint32_t indent,
+                                 MsStrBuild *out) {
   const MirBlockData *hdr = &c->fn->blocks.ptr[hdr_id];
   const uint32_t k = (uint32_t)hdr->params.len;
   if (k == 0 || entry_edge->nargs != k || hdr->term.kind != MT_CONDBR) { c->failed = true; return; }
@@ -599,8 +495,7 @@ void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *en
   for (uint32_t i = 0; i < k; i++) param_inits[i] = ms_verify_lift_val_expr(c, entry_edge->args[i]);
   if (c->failed) return;
 
-  const uint32_t pre_nslots = c->nslots;
-  const uint32_t pre_tmp = c->tmp_counter;
+  const uint32_t pre_nslots = c->nslots, pre_tmp = c->tmp_counter;
   const size_t nvals = c->fn->values.len;
   SymVal *saved_vals = MS_ARENA_NEW_ARRAY(&c->scratch, SymVal, nvals + 1);
   if (nvals > 0) __builtin_memcpy(saved_vals, c->vals, nvals * sizeof(SymVal));
@@ -621,7 +516,6 @@ void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *en
   bool neg_cond = false, asc = false, desc = false, early_ret = false;
 
   for (uint32_t pass = 0; pass <= pre_nslots; pass++) {
-    /* Restore pre-loop state before each lifting attempt. */
     if (nvals > 0) __builtin_memcpy(c->vals, saved_vals, nvals * sizeof(SymVal));
     if (pre_nslots > 0) __builtin_memcpy(c->slot_exprs, saved_slots, pre_nslots * sizeof(MsSpan));
     c->nslots = pre_nslots;
@@ -632,8 +526,7 @@ void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *en
 
     const uint32_t total = k + nmut;
     for (uint32_t i = 0; i < k; i++) {
-      const MirValue pv = hdr->params.ptr[i].value;
-      c->vals[pv] = (SymVal){.valid = true, .ty = mir_value_ty(c->fn, pv), .expr = make_proj_expr(c, my_depth, total, i)};
+      c->vals[hdr->params.ptr[i].value] = (SymVal){.valid = true, .expr = make_proj_expr(c, my_depth, total, i)};
     }
     for (uint32_t j = 0; j < nmut; j++) {
       c->slot_exprs[mut_slots[j]] = make_proj_expr(c, my_depth, total, k + j);
@@ -671,15 +564,9 @@ void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *en
     for (uint32_t i = 0; i < k; i++) {
       if (cond_cmp->args[0] == hdr->params.ptr[i].value) { ctr_idx = i; break; }
     }
-    if (ctr_idx == k) { c->failed = true; break; }
-    if (cond_cmp->args[1] >= nvals || hdr_dep[cond_cmp->args[1]] != 0) { c->failed = true; break; }
+    if (ctr_idx == k || cond_cmp->args[1] >= nvals || hdr_dep[cond_cmp->args[1]] != 0) { c->failed = true; break; }
     bound = ms_verify_lift_val_expr(c, cond_cmp->args[1]);
-    const MirCc cc = (MirCc)cond_cmp->imm.a;
-    asc = (!neg_cond && (cc == MCC_LT || cc == MCC_LE || cc == MCC_ULT || cc == MCC_ULE)) ||
-          (neg_cond && (cc == MCC_GE || cc == MCC_GT || cc == MCC_UGE || cc == MCC_UGT));
-    desc = (!neg_cond && (cc == MCC_GT || cc == MCC_GE || cc == MCC_UGT || cc == MCC_UGE)) ||
-           (neg_cond && (cc == MCC_LE || cc == MCC_LT || cc == MCC_ULE || cc == MCC_ULT));
-    if (!asc && !desc) { c->failed = true; break; }
+    if (!classify_loop_cc((MirCc)cond_cmp->imm.a, neg_cond, &asc, &desc)) { c->failed = true; break; }
 
     early_ret = !c->is_verify_block && !c->is_mut_method && my_depth == 0 &&
                 body_has_early_return(c->m, c->fn, body_blk, hdr_id, &c->scratch);
@@ -693,7 +580,6 @@ void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *en
         .mut_slots = mut_slots,
         .nmut_slots = nmut,
         .mut_seen = MS_ARENA_NEW_ARRAY(&c->scratch, uint8_t, pre_nslots + 1),
-        .mut_seen_any = false,
     };
     c->loop_depth = my_depth + 1;
     const MirBlockData *bd = &c->fn->blocks.ptr[body_blk];
@@ -702,10 +588,8 @@ void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *en
     }
     ms_verify_lift_block(c, body_blk, indent + 1, &step_out);
     c->loop_depth = my_depth;
-    if (c->failed) break;
-    if (!frame->mut_seen_any) break;
+    if (c->failed || !frame->mut_seen_any) break;
 
-    /* Promote newly discovered mutated pre-loop slots and re-lift cleanly. */
     bool added = false;
     for (uint32_t s = 0; s < pre_nslots; s++) {
       if (frame->mut_seen[s] != 0 && mut_promoted[s] == 0) {
@@ -717,10 +601,7 @@ void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *en
     if (!added) break;
   }
 
-  if (c->failed) {
-    ms_strbuild_free(&step_out);
-    return;
-  }
+  if (c->failed) { ms_strbuild_free(&step_out); return; }
 
   const uint32_t total = k + nmut;
   MirTy *state_tys = MS_ARENA_NEW_ARRAY(&c->scratch, MirTy, total);
@@ -744,31 +625,25 @@ void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *en
     ms_strbuild_printf(out, " ← runLoop (fun lp_%u : ", my_depth);
   }
   emit_tuple_types(c->m, state_tys, total, 0, out);
-  if (neg_cond) ms_strbuild_printf(out, " => !(%.*s)) (fun lp_%u : ", (int)cond_expr.len, cond_expr.ptr, my_depth);
-  else ms_strbuild_printf(out, " => %.*s) (fun lp_%u : ", (int)cond_expr.len, cond_expr.ptr, my_depth);
+  ms_strbuild_printf(out, neg_cond ? " => !(%.*s)) (fun lp_%u : " : " => %.*s) (fun lp_%u : ",
+                     (int)cond_expr.len, cond_expr.ptr, my_depth);
   emit_tuple_types(c->m, state_tys, total, 0, out);
   ms_strbuild_append_text(out, " => do\n");
   ms_strbuild_append(out, ms_strbuild_span(&step_out));
   ms_strbuild_free(&step_out);
   ms_verify_lift_indent(out, indent);
-  if (asc) {
-    ms_strbuild_printf(out, "  ) (((%.*s) - (%.*s) + 1).toNat + 1) ",
-                       (int)bound.len, bound.ptr, (int)param_inits[ctr_idx].len, param_inits[ctr_idx].ptr);
-  } else {
-    ms_strbuild_printf(out, "  ) (((%.*s) - (%.*s) + 1).toNat + 1) ",
-                       (int)param_inits[ctr_idx].len, param_inits[ctr_idx].ptr, (int)bound.len, bound.ptr);
-  }
+  const MsSpan hi = asc ? bound : param_inits[ctr_idx];
+  const MsSpan lo = asc ? param_inits[ctr_idx] : bound;
+  ms_strbuild_printf(out, "  ) (((%.*s) - (%.*s) + 1).toNat + 1) ", (int)hi.len, hi.ptr, (int)lo.len, lo.ptr);
   emit_tuple_exprs(state_inits, total, 0, out);
   ms_strbuild_append_byte(out, '\n');
 
-  /* Restore pre-loop slots, then bind header params and promoted slots to post-loop results. */
   if (pre_nslots > 0) __builtin_memcpy(c->slot_exprs, saved_slots, pre_nslots * sizeof(MsSpan));
   c->nslots = pre_nslots;
   for (uint32_t i = 0; i < k; i++) {
-    const MirValue pv = hdr->params.ptr[i].value;
     MsStrBuild vn = ms_strbuild_new();
     ms_strbuild_printf(&vn, "lv_%u_%u", ltmp, i);
-    c->vals[pv] = (SymVal){.valid = true, .ty = mir_value_ty(c->fn, pv), .expr = ms_verify_lift_copy_sb(c, &vn)};
+    c->vals[hdr->params.ptr[i].value] = (SymVal){.valid = true, .expr = ms_verify_lift_copy_sb(c, &vn)};
   }
   for (uint32_t j = 0; j < nmut; j++) {
     MsStrBuild vn = ms_strbuild_new();
