@@ -5,6 +5,7 @@ import (
 	BigInt, big_int_of_int, parse_big_int from "@std/math/math.ms",
 
 	digits_end, number_scan from "@std/internal/json/lex.ms",
+	ascii_json_space from "@std/internal/text/ascii.ms",
 )
 
 export fn missing_value_error(path &String) Error {
@@ -231,20 +232,6 @@ fn kind_of(value &JsonValue) Int {
 	}
 }
 
-fn array_items(hold value &JsonValue) &List[JsonValue]? {
-	return match value {
-		ArrayValue(list) => list
-		_ => null
-	}
-}
-
-fn object_members(hold value &JsonValue) &Map[String, JsonValue]? {
-	return match value {
-		ObjectValue(members) => members
-		_ => null
-	}
-}
-
 fn arrays_equal(left, right &List[JsonValue]) Bool {
 	if left.length() != right.length() { return false }
 
@@ -270,17 +257,17 @@ export fn equal(left, right &JsonValue) Bool {
 	if kind_of(left) != kind_of(right) { return false }
 	if number_text(left) != null { return compare_values(left, right) == 0 }
 
-	left_arr := array_items(left)
+	left_arr := left.as_list()
 
 	if left_arr != null {
-		right_arr := array_items(right)
+		right_arr := right.as_list()
 		return right_arr != null and arrays_equal(left_arr, right_arr)
 	}
 
-	left_obj := object_members(left)
+	left_obj := left.as_map()
 
 	if left_obj != null {
-		right_obj := object_members(right)
+		right_obj := right.as_map()
 		return right_obj != null and objects_equal(left_obj, right_obj)
 	}
 
@@ -485,14 +472,10 @@ fn contains_value(haystack, needle &JsonValue) Bool {
 	}
 }
 
-export fn is_blank_byte(b UInt8) Bool {
-	return b == b' ' or b == b'\t' or b == b'\n' or b == b'\r'
-}
-
 fn is_comment_start(source &String, start UInt) Bool {
 	s := source.view(start, source.length())
 	cut UInt := if (
-		s.starts_with("-") and (s.length() == 1 or is_blank_byte(s.view_bytes()[1]))
+		s.starts_with("-") and (s.length() == 1 or ascii_json_space(s.view_bytes()[1]))
 	) {
 		1
 	} else {

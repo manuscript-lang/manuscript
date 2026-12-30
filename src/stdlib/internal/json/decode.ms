@@ -1,11 +1,11 @@
 // ms: allow_effect ffi
 
 import (
-	ConstPtr, Ptr, const_pointer_to, pointer_to from "@std/c.ms",
+	ConstPtr, Ptr, pointer_to from "@std/c.ms",
 	base64_decode from "@std/data/encoding.ms",
 	JsonValue from "@std/data/json.ms",
 
-	memcpy, ms_free from "@std/internal/abi/c.ms",
+	ms_free from "@std/internal/abi/c.ms",
 	* as data_abi from "@std/internal/abi/data.ms",
 	parse_i64_span, parse_u64_span, valid_float_text from "@std/internal/json/lex.ms",
 	* as jshape from "@std/internal/json/shape.ms",
@@ -107,18 +107,6 @@ fn decode_bool(var dc &Dec, val &JsonValue, slot Ptr[Void]) Bool {
 	return true
 }
 
-// Whether `v` fits an integer `size` bytes wide that is unsigned when `kind` is
-// `SH_UINT`.
-fn int_fits(kind Int, size UInt, v Int) Bool {
-	if size >= 8 { return true }
-
-	bits := (size * 8).to_int() or 64
-	if kind == jshape.SH_UINT { return v >= 0 and v < (1 << bits) }
-
-	half := 1 << (bits - 1)
-	return v >= -half and v < half
-}
-
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
 fn write_int_text(sp &Shape, text &String, slot Ptr[Void]) Bool {
 	if sp.kind == jshape.SH_UINT and text.starts_with("-") { return false }
@@ -132,7 +120,7 @@ fn write_int_text(sp &Shape, text &String, slot Ptr[Void]) Bool {
 	}
 
 	ir := parse_i64_span(text)
-	if ir == null or not int_fits(sp.kind, sp.size, ir) { return false }
+	if ir == null or not jshape.jr_int_fits(sp.kind, sp.size, ir) { return false }
 
 	jshape.jr_write_int(slot, sp.size, ir)
 	return true
@@ -151,22 +139,10 @@ fn decode_int(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
 fn decode_float(var dc &Dec, sp &Shape, val &JsonValue, slot Ptr[Void]) Bool {
 	text := number_text(val)
 	if text == null { return expected_kind(dc, "number", val) }
-	if not valid_float_text(text) { return misfit(dc, sp, val) }
-
-	if sp.size == 4 {
-		fv := data_abi.ms_os_parse_f32(text)
-		if not fv.is_finite() { return misfit(dc, sp, val) }
-
-		var x = fv
-		void memcpy(slot, const_pointer_to(x), 4)
-		return true
+	if not valid_float_text(text) or not jshape.jr_write_float(sp.size, text, slot) {
+		return misfit(dc, sp, val)
 	}
 
-	dv := text.parse_float()
-	if dv == null or not dv.is_finite() { return misfit(dc, sp, val) }
-
-	var x = dv
-	void memcpy(slot, const_pointer_to(x), 8)
 	return true
 }
 

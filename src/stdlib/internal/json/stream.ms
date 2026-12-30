@@ -2,10 +2,10 @@
 
 import (
 	Bytes from "@std/bytes.ms",
-	ConstPtr, Ptr, c_fn, const_pointer_to, pointer_to from "@std/c.ms",
+	ConstPtr, Ptr, c_fn, pointer_to from "@std/c.ms",
 	JsonValue from "@std/data/json.ms",
 
-	memcpy, ms_free, to_u8 from "@std/internal/abi/c.ms",
+	ms_free, to_u8 from "@std/internal/abi/c.ms",
 	* as data_abi from "@std/internal/abi/data.ms",
 	msstd_json_read_register, msstd_sh_read_str,
 	msstd_sh_set_err from "@std/internal/abi/data.ms",
@@ -16,13 +16,13 @@ import (
 	Scanner, read_string, scan_number, skip_space, starts_with_bytes,
 	valid_float_text from "@std/internal/json/lex.ms",
 	* as jshape from "@std/internal/json/shape.ms",
-	JSON_DEPTH_CEILING, STRING_MAX_LENGTH, sh_at, sh_cptr_field, sh_i64,
+	JSON_DEPTH_CEILING, STRING_MAX_LENGTH, Shape, sh_at, sh_cptr_field, sh_i64,
 	sh_members_base, sh_opt_ptr_field, sh_ptr_field, sh_read_u8, sh_shapes_base,
 	sh_strings_base, sh_u32, sh_u32_raw from "@std/internal/json/shape.ms",
 	member_offset from "@std/internal/json/write.ms",
 	I64_MAX from "@std/internal/runtime/errors.ms",
 	ptr_byte_add, ptr_init from "@std/internal/runtime/mem.ms",
-	first_string_special from "@std/internal/text/ascii.ms",
+	ascii_digit, first_string_special from "@std/internal/text/ascii.ms",
 )
 
 // Direct streaming typed JSON decoder. Decodes straight from UTF-8 bytes into the
@@ -48,12 +48,6 @@ type StreamState {
 	discarded, retry, validated Bool = false
 }
 
-type SShape {
-	size, first, count, elem, value UInt
-	kind, flags Int
-	extra UInt32
-}
-
 type SFields {
 	first, cnt UInt
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -63,26 +57,6 @@ type SFields {
 type RecProgress {
 	expect UInt = 0
 	seen, live UInt64 = 0
-}
-
-fn s_shape(st &StreamState, idx UInt) SShape {
-	sp := sh_at(st.shapes, idx * 32).as_const()
-	w0 := sh_u32_raw(sp, 0).to_int()
-	return SShape(
-		kind: w0 & 255, flags: (w0 >>> 8) & 255, size: sh_u32(sp, 4),
-		first: sh_u32(sp, 12), count: sh_u32(sp, 16), elem: sh_u32(sp, 20),
-		value: sh_u32(sp, 24), extra: sh_u32_raw(sp, 28)
-	)
-}
-
-fn s_int_fits(kind Int, size UInt, v Int) Bool {
-	if size >= 8 { return true }
-
-	bits := (size * 8).to_int() or 64
-	if kind == jshape.SH_UINT { return v >= 0 and v < (1 << bits) }
-
-	half := 1 << (bits - 1)
-	return v >= -half and v < half
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -104,10 +78,6 @@ fn stream_bool(var st &StreamState, slot Ptr[Void]) Bool {
 	return false
 }
 
-fn is_digit_b(b UInt8) Bool {
-	return b >= b'0' and b <= b'9'
-}
-
 fn is_float_trail(raw &Bytes, i, n UInt) Bool {
 	if i >= n { return false }
 
@@ -117,13 +87,13 @@ fn is_float_trail(raw &Bytes, i, n UInt) Bool {
 
 fn scan_uint_digits(raw &Bytes, n UInt, var pos &UInt) Int? {
 	first_d := raw.get(pos)
-	if not is_digit_b(first_d) { return null }
+	if not ascii_digit(first_d) { return null }
 
 	var acc = (first_d - b'0').to_int()
 	pos += 1
 
 	if first_d == b'0' {
-		if pos < n and is_digit_b(raw.get(pos)) { return null }
+		if pos < n and ascii_digit(raw.get(pos)) { return null }
 		return acc
 	}
 
@@ -131,7 +101,7 @@ fn scan_uint_digits(raw &Bytes, n UInt, var pos &UInt) Int? {
 
 	while pos < n {
 		b := raw.get(pos)
-		if not is_digit_b(b) { break }
+		if not ascii_digit(b) { break }
 
 		digits += 1
 		if digits > 17 { return null }
@@ -144,7 +114,7 @@ fn scan_uint_digits(raw &Bytes, n UInt, var pos &UInt) Int? {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn stream_int(var st &StreamState, sp &SShape, slot Ptr[Void]) Bool {
+fn stream_int(var st &StreamState, sp &Shape, slot Ptr[Void]) Bool {
 	var i = st.sc.pos
 	n := st.sc.n
 	neg := st.raw.get(i) == b'-'
@@ -159,7 +129,7 @@ fn stream_int(var st &StreamState, sp &SShape, slot Ptr[Void]) Bool {
 	if acc == null or is_float_trail(st.raw, i, n) { return false }
 
 	val := if neg { -acc } else { acc }
-	if not s_int_fits(sp.kind, sp.size, val) { return false }
+	if not jshape.jr_int_fits(sp.kind, sp.size, val) { return false }
 
 	st.sc.pos = i
 	jshape.jr_write_int(slot, sp.size, val)
@@ -167,28 +137,14 @@ fn stream_int(var st &StreamState, sp &SShape, slot Ptr[Void]) Bool {
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn stream_float(var st &StreamState, sp &SShape, slot Ptr[Void]) Bool {
+fn stream_float(var st &StreamState, sp &Shape, slot Ptr[Void]) Bool {
 	s := st.sc.pos
 	if not scan_number(st.raw, st.sc) { return false }
 
 	num := st.text.view(s, st.sc.pos)
 	if not valid_float_text(num) { return false }
 
-	if sp.size == 4 {
-		fv := data_abi.ms_os_parse_f32(num)
-		if not fv.is_finite() { return false }
-
-		var x = fv
-		void memcpy(slot, const_pointer_to(x), 4)
-		return true
-	}
-
-	dv := num.parse_float()
-	if dv == null or not dv.is_finite() { return false }
-
-	var x = dv
-	void memcpy(slot, const_pointer_to(x), 8)
-	return true
+	return jshape.jr_write_float(sp.size, num, slot)
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
@@ -316,7 +272,7 @@ fn finish_absent_fields(
 			}
 		}
 
-		fs := s_shape(st, f_shape)
+		fs := jshape.sh_load(st.shapes, f_shape)
 		if jshape.jr_absent_ok(fs.kind, fs.flags, slot) { continue }
 
 		drop_seen_fields(st, fl, live)
@@ -469,7 +425,7 @@ fn stream_list_elems(
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn stream_list(var st &StreamState, sp &SShape, slot Ptr[Void], depth Int) Bool {
+fn stream_list(var st &StreamState, sp &Shape, slot Ptr[Void], depth Int) Bool {
 	if st.raw.get(st.sc.pos) != b'[' { return false }
 	if depth.to_uint64_wrapping() + 1 > st.sc.max_depth { return false }
 
@@ -489,7 +445,7 @@ fn stream_list(var st &StreamState, sp &SShape, slot Ptr[Void], depth Int) Bool 
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn stream_optional(var st &StreamState, sp &SShape, slot Ptr[Void], depth Int) Bool {
+fn stream_optional(var st &StreamState, sp &Shape, slot Ptr[Void], depth Int) Bool {
 	if (
 		st.raw.get(st.sc.pos) == b'n'
 		and starts_with_bytes(st.raw, st.sc.n, st.sc.pos, "null")
@@ -512,7 +468,7 @@ fn stream_optional(var st &StreamState, sp &SShape, slot Ptr[Void], depth Int) B
 
 fn stream_boxed_record(
 	var st &StreamState,
-	sp &SShape,
+	sp &Shape,
 	// ms: allow MSL143 the shape walker reads erased memory by byte offset
 	slot Ptr[Void],
 	depth Int
@@ -533,7 +489,7 @@ fn stream_boxed_record(
 }
 
 // ms: allow MSL143 the shape walker reads erased memory by byte offset
-fn stream_scalar(var st &StreamState, sp &SShape, slot Ptr[Void]) Bool {
+fn stream_scalar(var st &StreamState, sp &Shape, slot Ptr[Void]) Bool {
 	if sp.kind == jshape.SH_STRING { return stream_string(st, slot) }
 	if sp.kind == jshape.SH_INT or sp.kind == jshape.SH_UINT {
 		return stream_int(st, sp, slot)
@@ -554,7 +510,7 @@ fn stream_value(var st &StreamState, idx UInt, slot Ptr[Void], depth Int) Bool {
 	skip_space(st.raw, st.sc)
 	if st.sc.pos >= st.sc.n { return false }
 
-	sp := s_shape(st, idx)
+	sp := jshape.sh_load(st.shapes, idx)
 	if jshape.sh_is_json_tree(sp.kind, sp.flags) { return false }
 	if (sp.flags & (jshape.SH_FLAG_JSON_FORM | jshape.SH_FLAG_NAME_ONLY)) != 0 {
 		return false

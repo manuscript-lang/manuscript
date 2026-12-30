@@ -1,13 +1,13 @@
 import (
-	Bytes from "@std/bytes.ms",
 	YamlValue from "@std/data/yaml.ms",
-	parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
 	is_digit, is_hex_digit from "@std/unicode.ms",
 
+	valid_float_text from "@std/internal/json/lex.ms",
+	parse_hex_digits from "@std/internal/text/ascii.ms",
 	utf8_width from "@std/internal/text/utf8.ms",
 	Context, Flow, advance, blank, blank_trim_view, cur, flow_indicator, flow_invalid,
-	flow_position, separates_colon, step, yaml_invalid,
+	flow_position, separates_colon, yaml_invalid,
 	yaml_unsupported from "@std/internal/yaml/scan.ms",
 )
 
@@ -58,16 +58,11 @@ fn folded_break(var flow &Flow, escaped Bool) String {
 // The text of a `\x`, `\u` or `\U` escape, whose letter has been consumed.
 fn hex_escape(var flow &Flow, letter &String) String! {
 	digits UInt := if letter == "u" { 4 } else if letter == "U" { 8 } else { 2 }
-	start := flow.pos
-	for ignored in 0..digits {
-		if not is_hex_digit(step(flow)) {
-			return error(flow_invalid(flow, "invalid Unicode escape"))
-		}
-	}
+	code := parse_hex_digits(flow.text.view_bytes(), flow.pos, digits)
+	if code == null { return error(flow_invalid(flow, "invalid Unicode escape")) }
 
-	parsed := parse_int(flow.text.view(start, flow.pos), 16)
-	if parsed.is_error() { return error(flow_invalid(flow, "invalid Unicode escape")) }
-	if text := from_scalars([parsed.get()]) { return ok(text) }
+	flow.pos += digits
+	if text := from_scalars([code]) { return ok(text) }
 
 	return error(flow_invalid(flow, "invalid Unicode scalar"))
 }
@@ -148,10 +143,6 @@ export fn quoted(var flow &Flow) String! {
 	}
 }
 
-fn digit_text(text &String) Bool {
-	return text != "" and text.scalar_values().all(code => is_digit(code))
-}
-
 // `text` without one leading sign, borrowed from `text`.
 fn signed_rest(hold text &String) &String {
 	if text.starts_with("+") or text.starts_with("-") {
@@ -168,50 +159,6 @@ fn based_number(clean, text &String) Bool {
 	return clean.view(2, clean.length()).scalar_values().all(
 		c => if is_hex { is_hex_digit(c) } else { c >= 48 and c <= 55 }
 	)
-}
-
-fn is_ascii_digit(b UInt8) Bool {
-	return b >= b'0' and b <= b'9'
-}
-
-fn skip_ascii_digits(raw &Bytes, var i &UInt) Bool {
-	start := i
-	while i < raw.length() and is_ascii_digit(raw.get(i)) {
-		i += 1
-	}
-	return i > start
-}
-
-fn decimal_exponent(raw &Bytes, start UInt) Bool {
-	n := raw.length()
-	e := raw.get(start)
-	if e != b'e' and e != b'E' { return false }
-
-	var i = start + 1
-	if i < n and (raw.get(i) == b'+' or raw.get(i) == b'-') { i += 1 }
-	return skip_ascii_digits(raw, i) and i == n
-}
-
-// A decimal mantissa (`12`, `1.5`, `.5`, `1.`) with an optional exponent
-// (`e[+-]?[0-9]+`).
-fn decimal_number(clean &String) Bool {
-	raw := clean.view_bytes()
-	n := raw.length()
-	if n == 0 { return false }
-
-	var i UInt = 0
-	whole_digits := skip_ascii_digits(raw, i)
-	var frac_digits = false
-
-	if i < n and raw.get(i) == b'.' {
-		i += 1
-		frac_digits = skip_ascii_digits(raw, i)
-	}
-
-	if not whole_digits and not frac_digits { return false }
-	if i == n { return true }
-
-	return decimal_exponent(raw, i)
 }
 
 fn is_special_float(clean, text &String) Bool {
@@ -233,7 +180,7 @@ fn numeric(text &String) Bool {
 		return based_number(clean, text)
 	}
 
-	return decimal_number(clean)
+	return valid_float_text(text)
 }
 
 // How the plain scalar `text` resolves: null, a boolean, a number or a string.
@@ -349,15 +296,16 @@ export fn tag_token(var flow &Flow, handles &Map[String, String]) String! {
 // with `-` or `?` followed by a space, tab or the end.
 export fn plain_may_start(text &String) Bool {
 	first := text.scalar_at(0, default: 0)
-	if first == 0 { return true }
-	if [93, 125, 44, 37, 64, 96].contains(first) { return false }
 
-	if first == 45 or first == 63 {
-		second := text.scalar_at(1, default: 0)
-		return not (second == 0 or second == 32 or second == 9)
+	return match first {
+		0 => true
+		93 | 125 | 44 | 37 | 64 | 96 => false
+		45 | 63 => {
+			second := text.scalar_at(1, default: 0)
+			not (second == 0 or second == 32 or second == 9)
+		}
+		_ => true
 	}
-
-	return true
 }
 
 // A mapping key may be a lone `-` or `?`: the colon that follows makes it a key, so no

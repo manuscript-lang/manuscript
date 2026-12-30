@@ -12,6 +12,7 @@ import (
 	MsRegexFailure, RegexOwner, RegexScratch from "@std/internal/abi/types.ms",
 	I64_MAX, NO_POS, limit_exceeded from "@std/internal/runtime/errors.ms",
 	byte_at, hex_value from "@std/internal/text/ascii.ms",
+	place_of from "@std/internal/text/utf8.ms",
 )
 
 // Pattern dialect screening: rejects PCRE2 syntax the engine's dialect excludes
@@ -33,20 +34,7 @@ fn flaw(why String, at UInt) ScreenRes {
 }
 
 fn column_of(pat &Bytes, offset UInt) UInt {
-	var col UInt = 1
-	limit := offset.min(pat.length())
-
-	for i in 0..limit {
-		b := pat.get(i)
-
-		if b == b'\n' {
-			col = 1
-		} else if (b & 0xC0) != 0x80 {
-			col += 1
-		}
-	}
-
-	return col
+	return place_of(pat, offset).column.to_uint64_wrapping()
 }
 
 fn hex_escape_ok(pat &Bytes, i UInt) Bool {
@@ -497,26 +485,8 @@ export fn re_find_span(re Ptr[RegexOwner]?, text &String) RegexSpan? {
 export fn re_find_all(
 	re Ptr[RegexOwner]?, text &String, max_matches UInt?
 ) List[String]! {
-	limit := max_matches or I64_MAX
-	raw := text.view_bytes()
-
-	if limit == 0 {
-		zero_budget(re, raw)?
-		return ok([])
-	}
-
-	data := ms_regex_scratch(re)
-	var out List[String] = []
-	var sc = Scan()
-
-	while true {
-		if not sc.step(re, data, raw)? { break }
-		if out.length() == limit { return error(limit_exceeded()) }
-
-		out.append(text.slice(sc.s, sc.e))
-	}
-
-	return ok(out)
+	spans := re_find_all_spans(re, text, max_matches)?
+	return ok(spans.map(s => text.slice(s.start, s.end)))
 }
 
 export fn re_find_all_spans(

@@ -1,7 +1,7 @@
 // ms: allow_effect ffi
 
 import (
-	BigInt, big_int_of_int, infinity from "@std/math/math.ms",
+	BigInt, big_int_of_int from "@std/math/math.ms",
 
 	msrt_post_fault, msstd_big_from_u128, msstd_big_to_u128, msstd_decimal_from_int,
 	msstd_decimal_make, msstd_decimal_parse,
@@ -63,7 +63,25 @@ fn Decimal.compare(other Decimal) Int {
 // are used for moderate magnitudes and exponent notation such as `1e+21` or `1e-7` for
 // very large or small ones. Use `to_fixed` for a fixed number of fractional digits.
 fn Decimal.to_string() String {
-	return msstd_decimal_to_string(self)
+	sp := decimal_split(self)
+	s := sp.coeff.sign()
+	if s == 0 { return "0" }
+
+	raw := sp.coeff.abs().to_string()
+	adj_exp := sp.exp + signed(raw.length()) - 1
+	raw_bytes := raw.view_bytes()
+	var n = raw.length()
+	while n > 1 and raw_bytes[n - 1] == b'0' { n -= 1 }
+
+	dig := raw.slice(0, n)
+	prefix := if s < 0 { "-" } else { "" }
+	if adj_exp >= -6 and adj_exp <= 20 {
+		return plain_notation(prefix, dig, n, adj_exp)
+	}
+
+	mant := if n > 1 { dig.slice(0, 1) + "." + dig.slice(1, n) } else { dig }
+	es := if adj_exp >= 0 { "+" } else { "" }
+	return f"{prefix}{mant}e{es}{adj_exp}"
 }
 
 // Returns the lesser of this value and `other`, or this value when they compare
@@ -88,16 +106,37 @@ fn Decimal.clamp(low, high Decimal) Decimal {
 // cannot represent most decimal fractions exactly. Returns null when the value is
 // beyond the Float range.
 fn Decimal.to_float() Float? {
-	value := msstd_decimal_to_float(self)
-	if value.is_finite() { return value }
+	sp := decimal_split(self)
+	s := sp.coeff.sign()
+	if s == 0 { return 0.0 }
 
-	return null
+	raw := sp.coeff.abs().to_string()
+	adj := sp.exp + signed(raw.length()) - 1
+	if adj > 309 { return null }
+	if adj < -325 { return if s < 0 { -0.0 } else { 0.0 } }
+
+	prefix := if s < 0 { "-" } else { "" }
+	f := f"{prefix}{raw}e{sp.exp}".parse_float()
+	if f != null { return if f.is_finite() { f } else { null } }
+	if adj >= 0 { return null }
+
+	return if s < 0 { -0.0 } else { 0.0 }
 }
 
 // Discards the fractional part toward zero and returns the integer, so -2.9 gives
 // -2. Returns null when the integer part does not fit in Int.
 fn Decimal.truncate_to_int() Int? {
-	return msstd_decimal_truncate_to_int(self)
+	sp := decimal_split(self)
+	if sp.coeff.sign() == 0 { return 0 }
+
+	if sp.exp >= 0 {
+		if sp.exp > 19 { return null }
+		return (sp.coeff * pow10(sp.exp)).to_int()
+	}
+
+	if -sp.exp > 34 { return 0 }
+
+	return (sp.coeff / pow10(-sp.exp)).to_int()
 }
 
 /*
@@ -107,7 +146,16 @@ Invalid places return EINVAL; an unrepresentable result returns ERANGE.
 An omitted or `null` mode selects HalfEven. The result keeps no trailing zeros, so use `to_fixed` to format a fixed number of digits.
 */
 fn Decimal.round(places Int, mode RoundingMode?) Decimal! {
-	return msstd_decimal_round(self, places, mode)
+	if places < -6144 or places > 6176 { return error(invalid_input()) }
+
+	sp := decimal_split(self)
+	if sp.coeff.sign() == 0 or sp.exp + places >= 0 { return ok(self) }
+
+	q := rounded_scaled(sp.coeff, -(sp.exp + places), mode or RoundingMode.HalfEven)
+	out := decimal_from_big(q, -places)
+	if out == null { return error(out_of_range()) }
+
+	return ok(out)
 }
 
 /*
@@ -116,7 +164,35 @@ Rounds exactly and formats in plain decimal notation with exactly `digits` fract
 An omitted or `null` mode selects HalfEven. A result that rounds to zero has no minus sign.
 */
 fn Decimal.to_fixed(digits UInt, mode RoundingMode?) String! {
-	return msstd_decimal_to_fixed(self, digits, mode)
+	if digits > 6176 { return error(invalid_input()) }
+
+	sp := decimal_split(self)
+	m := mode or RoundingMode.HalfEven
+	var scaled = big_int_of_int(0)
+
+	if sp.coeff.sign() != 0 {
+		shift := sp.exp + signed(digits)
+		scaled = if shift >= 0 {
+			sp.coeff * pow10(shift)
+		} else {
+			rounded_scaled(sp.coeff, -shift, m)
+		}
+	}
+
+	neg := scaled.sign() < 0
+	raw := scaled.abs().to_string()
+	var padded = digits + 1
+	if raw.length() > digits { padded = raw.length() }
+
+	full := "0".repeat(padded - raw.length()) + raw
+	body := if digits == 0 {
+		full
+	} else {
+		full.slice(0, padded - digits) + "." + full.slice(padded - digits, padded)
+	}
+	if neg { return ok("-" + body) }
+
+	return ok(body)
 }
 
 /*
@@ -126,7 +202,10 @@ Text that is empty, malformed, has more than 34 significant digits, or has an ex
 Nothing is rounded.
 */
 export fn parse_decimal(text &String) Decimal! {
-	return decimal_parse(text)
+	value := msstd_decimal_parse(text)
+	if value != null { return ok(value) }
+
+	return error(invalid_data())
 }
 
 type Pair128 {
@@ -223,51 +302,6 @@ fn plain_notation(prefix, dig &String, n UInt, adj_exp Int) String {
 	return prefix + dig.slice(0, point) + "." + dig.slice(point, n)
 }
 
-fn msstd_decimal_to_string(value Decimal) String {
-	sp := decimal_split(value)
-	s := sp.coeff.sign()
-	if s == 0 { return "0" }
-
-	raw := sp.coeff.abs().to_string()
-	adj_exp := sp.exp + signed(raw.length()) - 1
-	raw_bytes := raw.view_bytes()
-	var n = raw.length()
-	while n > 1 and raw_bytes[n - 1] == b'0' { n -= 1 }
-
-	dig := raw.slice(0, n)
-	prefix := if s < 0 { "-" } else { "" }
-	if adj_exp >= -6 and adj_exp <= 20 {
-		return plain_notation(prefix, dig, n, adj_exp)
-	}
-
-	mant := if n > 1 { dig.slice(0, 1) + "." + dig.slice(1, n) } else { dig }
-	es := if adj_exp >= 0 { "+" } else { "" }
-	return f"{prefix}{mant}e{es}{adj_exp}"
-}
-
-// Zero with the sign of `s`, or an infinity when `infinite`.
-fn saturated(s Int, infinite Bool) Float {
-	if infinite { return if s < 0 { -infinity } else { infinity } }
-	return if s < 0 { -0.0 } else { 0.0 }
-}
-
-fn msstd_decimal_to_float(value Decimal) Float {
-	sp := decimal_split(value)
-	s := sp.coeff.sign()
-	if s == 0 { return 0.0 }
-
-	raw := sp.coeff.abs().to_string()
-	adj := sp.exp + signed(raw.length()) - 1
-	if adj > 309 { return saturated(s, true) }
-	if adj < -325 { return saturated(s, false) }
-
-	prefix := if s < 0 { "-" } else { "" }
-	f := f"{prefix}{raw}e{sp.exp}".parse_float()
-	if f != null { return f }
-
-	return saturated(s, adj >= 0)
-}
-
 fn msstd_decimal_compare(left, right Decimal) Int {
 	a := decimal_split(left)
 	b := decimal_split(right)
@@ -291,8 +325,8 @@ fn msstd_decimal_compare(left, right Decimal) Int {
 }
 
 fn ov_fault(op &String, left, right Decimal) Decimal {
-	lt := msstd_decimal_to_string(left)
-	rt := msstd_decimal_to_string(right)
+	lt := left.to_string()
+	rt := right.to_string()
 	msrt_post_fault(
 		5,
 		f"Decimal.{op}: overflow; found left {lt} and right {rt}; rounded magnitude must be at most 9.999999999999999999999999999999999e6144 (34 significant digits)",
@@ -460,71 +494,4 @@ fn rounded_scaled(coeff &BigInt, drop Int, mode RoundingMode) BigInt {
 	}
 
 	return if neg { -q } else { q }
-}
-
-fn msstd_decimal_truncate_to_int(value Decimal) Int? {
-	sp := decimal_split(value)
-	if sp.coeff.sign() == 0 { return 0 }
-
-	if sp.exp >= 0 {
-		if sp.exp > 19 { return null }
-		return (sp.coeff * pow10(sp.exp)).to_int()
-	}
-
-	if -sp.exp > 34 { return 0 }
-
-	return (sp.coeff / pow10(-sp.exp)).to_int()
-}
-
-fn msstd_decimal_round(value Decimal, places Int, mode RoundingMode?) Decimal! {
-	if places < -6144 or places > 6176 { return error(invalid_input()) }
-
-	sp := decimal_split(value)
-	if sp.coeff.sign() == 0 or sp.exp + places >= 0 { return ok(value) }
-
-	q := rounded_scaled(sp.coeff, -(sp.exp + places), mode or RoundingMode.HalfEven)
-	out := decimal_from_big(q, -places)
-	if out == null { return error(out_of_range()) }
-
-	return ok(out)
-}
-
-fn msstd_decimal_to_fixed(value Decimal, digits UInt, mode RoundingMode?) String! {
-	if digits > 6176 { return error(invalid_input()) }
-
-	sp := decimal_split(value)
-	m := mode or RoundingMode.HalfEven
-	var scaled = big_int_of_int(0)
-
-	if sp.coeff.sign() != 0 {
-		shift := sp.exp + signed(digits)
-		scaled = if shift >= 0 {
-			sp.coeff * pow10(shift)
-		} else {
-			rounded_scaled(sp.coeff, -shift, m)
-		}
-	}
-
-	neg := scaled.sign() < 0
-	raw := scaled.abs().to_string()
-	var padded = digits + 1
-	if raw.length() > digits { padded = raw.length() }
-
-	full := "0".repeat(padded - raw.length()) + raw
-	body := if digits == 0 {
-		full
-	} else {
-		full.slice(0, padded - digits) + "." + full.slice(padded - digits, padded)
-	}
-	if neg { return ok("-" + body) }
-
-	return ok(body)
-}
-
-// The decimal that `text` spells exactly; malformed or out-of-range text is `EBADMSG`.
-fn decimal_parse(text &String) Decimal! {
-	value := msstd_decimal_parse(text)
-	if value != null { return ok(value) }
-
-	return error(invalid_data())
 }

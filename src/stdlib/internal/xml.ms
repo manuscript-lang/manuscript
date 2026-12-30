@@ -5,6 +5,7 @@ import (
 	is_ascii_alnum, is_ascii_letter, is_digit from "@std/unicode.ms",
 
 	malformed_at from "@std/internal/runtime/errors.ms",
+	hex4 from "@std/internal/text/ascii.ms",
 	place_of, utf8_width from "@std/internal/text/utf8.ms",
 )
 
@@ -15,10 +16,6 @@ import (
 fn invalid_at(doc &String, at UInt, reason &String) Error {
 	place := place_of(doc.view_bytes(), at)
 	return malformed_at("XML", place.line, place.column, reason)
-}
-
-fn within(code, low, high Int) Bool {
-	return code >= low and code <= high
 }
 
 // XML 1.0 processes other 1.x versions using the same grammar (section 2.8).
@@ -39,28 +36,14 @@ fn is_encoding_name(text &String) Bool {
 	)
 }
 
-fn is_name_start_low(code Int) Bool {
-	return (
-		within(code, 0xc0, 0xd6) or within(code, 0xd8, 0xf6)
-		or within(code, 0xf8, 0x2ff) or within(code, 0x370, 0x37d)
-		or within(code, 0x37f, 0x1fff) or within(code, 0x200c, 0x200d)
-	)
-}
-
-fn is_name_start_high(code Int) Bool {
-	return (
-		within(code, 0x2070, 0x218f) or within(code, 0x2c00, 0x2fef)
-		or within(code, 0x3001, 0xd7ff) or within(code, 0xf900, 0xfdcf)
-		or within(code, 0xfdf0, 0xfffd) or within(code, 0x10000, 0xeffff)
-	)
-}
-
-fn is_ascii_name_extra(code Int) Bool {
-	return code == 0x2d or code == 0x2e or is_digit(code)
-}
-
-fn is_non_ascii_start(code Int) Bool {
-	return is_name_start_low(code) or is_name_start_high(code)
+fn is_non_ascii_name(code Int, first Bool) Bool {
+	return match code {
+		0xc0..=0xd6 | 0xd8..=0xf6 | 0xf8..=0x2ff | 0x370..=0x37d | 0x37f..=0x1fff => true
+		0x200c..=0x200d | 0x2070..=0x218f | 0x2c00..=0x2fef | 0x3001..=0xd7ff => true
+		0xf900..=0xfdcf | 0xfdf0..=0xfffd | 0x10000..=0xeffff => true
+		0xb7 | 0x300..=0x36f | 0x203f..=0x2040 => not first
+		_ => false
+	}
 }
 
 // XML 1.0 (Fifth Edition), productions [4] NameStartChar and [4a] NameChar. Letters are
@@ -70,23 +53,19 @@ fn is_name_char(code Int, first Bool) Bool {
 
 	if code < 0x80 {
 		if code == 0x5f or code == 0x3a { return true }
-		return not first and is_ascii_name_extra(code)
+		return not first and (code == 0x2d or code == 0x2e or is_digit(code))
 	}
 
-	if is_non_ascii_start(code) { return true }
-	if first { return false }
-
-	return (code == 0xb7 or within(code, 0x300, 0x36f) or within(code, 0x203f, 0x2040))
+	return is_non_ascii_name(code, first)
 }
 
 // Whether a code point is in XML 1.0's Char production, which excludes NUL, most
 // controls, and U+FFFE and U+FFFF.
 fn is_xml_char(code Int) Bool {
-	if code == 9 or code == 10 or code == 13 { return true }
-	return (
-		(code >= 32 and code <= 55295) or (code >= 57344 and code <= 65533)
-		or (code >= 65536 and code <= 1114111)
-	)
+	return match code {
+		9 | 10 | 13 | 32..=55295 | 57344..=65533 | 65536..=1114111 => true
+		_ => false
+	}
 }
 
 // The value of a character reference's digits, or null for an empty run, a sign, or any
@@ -769,10 +748,11 @@ fn check_chars(text &String) Void! {
 		}
 
 		if not is_xml_char(code) {
-			return error(invalid_at(
-				text, index,
-				f"invalid character U+{code.to_hex().pad_start(4, "0").upper()}"
-			))
+			return error(
+				invalid_at(
+					text, index, f"invalid character U+{hex4(code, true)}"
+				)
+			)
 		}
 
 		index += utf8_width(code)

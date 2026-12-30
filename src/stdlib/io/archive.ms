@@ -55,7 +55,20 @@ export enum ArchiveFormat {
 export fn pack(
 	entries &List[ArchiveEntry], format ArchiveFormat, max_bytes UInt?
 ) Bytes! {
-	return archive_pack(entries, format, max_bytes)
+	pack_check(entries)?
+
+	var out = BytesBuilder()
+
+	if format == ArchiveFormat.Zip {
+		pack_zip(out, entries)?
+	} else {
+		pack_tar(out, entries, max_bytes)?
+	}
+
+	packed := out.build()
+	if not within(packed.length(), max_bytes) { return error(limit_exceeded()) }
+
+	return ok(packed)
 }
 
 // Decodes archive `data` in `format`, applying the entry and size limits in
@@ -63,9 +76,19 @@ export fn pack(
 export fn unpack(
 	data &Bytes, format ArchiveFormat, options &ArchiveOptions = ArchiveOptions()
 ) List[ArchiveEntry]! {
-	return archive_unpack(
-		data, format, options.max_entries, options.max_entry_bytes, options.max_bytes
+	limits := ArchiveLimits(
+		max_entries: options.max_entries, max_entry: options.max_entry_bytes,
+		remaining: options.max_bytes
 	)
+	var state = Unpacked(names: ArchiveNames(), entries: [], limits: limits)
+
+	if format == ArchiveFormat.Tar {
+		state.read_tar(data)?
+	} else {
+		state.read_zip(data)?
+	}
+
+	return ok(state.entries)
 }
 
 // A compression format. `Deflate` is raw DEFLATE without a wrapper.
@@ -270,11 +293,7 @@ type TarEntries {
 	offset, count, total UInt
 	done Bool
 	end Bytes
-	// Cleaned paths seen so far, the file paths among them, and every ancestor
-	// directory of a seen path.
-	names Set[String]
-	files Set[String]
-	parents Set[String]
+	names ArchiveNames
 }
 
 fn var TarEntries.step(value Bytes, var out &List[ArchiveEntry]) Void! {
@@ -410,27 +429,6 @@ fn tar_member_length(tar &TarEntries, ended Bool) UInt! {
 	}
 }
 
-fn admit_tar_entry(var tar &TarEntries, path &String, directory Bool) Void! {
-	invalid Void! := error(Error("invalid archive", kind: "EBADMSG"))
-	if tar.names.contains(path) { return invalid }
-	if not directory and tar.parents.contains(path) { return invalid }
-
-	var dir = path.clone()
-
-	while true {
-		slash := dir.last_index_of("/")
-		if slash == null { break }
-
-		dir = dir.view(0, slash).clone()
-		if tar.files.contains(dir) { return invalid }
-
-		tar.parents.add(dir.clone())
-	}
-
-	if not directory { tar.files.add(path.clone()) }
-	tar.names.add(path.clone())
-}
-
 // Splits the first `length` bytes off the buffer and unpacks them as one member into
 // `out`.
 fn take_tar_member(
@@ -447,7 +445,10 @@ fn take_tar_member(
 	tar_compact(tar)
 
 	for entry in unpack(assembled.build(), ArchiveFormat.Tar, tar.options)? {
-		admit_tar_entry(tar, entry.path, entry.directory)?
+		if not tar.names.add(entry.path, entry.directory) {
+			return error(Error("invalid archive", kind: "EBADMSG"))
+		}
+
 		tar.count += 1
 		tar.total += entry.data.length()
 		out.append(entry)
@@ -492,8 +493,7 @@ export fn tar_entries(
 		input,
 		TarEntries(
 			options: options.clone(), buffer: BytesBuilder(), offset: 0, count: 0,
-			total: 0, done: false, end: Bytes(end_zeros), names: Set[String](),
-			files: Set[String](), parents: Set[String]()
+			total: 0, done: false, end: Bytes(end_zeros), names: ArchiveNames()
 		),
 	)
 }
@@ -574,32 +574,30 @@ fn is_dot_bytes(raw &Bytes) Bool {
 }
 
 type ArchiveNames {
-	kinds Map[String, Bool]
+	names Set[String] = Set[String]()
+	files Set[String] = Set[String]()
+	parents Set[String] = Set[String]()
 }
 
-fn var ArchiveNames.add(key &String, directory Bool) Bool {
-	if self.kinds.contains(key) { return false }
+fn var ArchiveNames.add(path &String, directory Bool) Bool {
+	if self.names.contains(path) { return false }
+	if not directory and self.parents.contains(path) { return false }
 
-	self.kinds.add(key.clone(), directory)
-	return true
-}
+	var dir = path.clone()
 
-// Whether a proper prefix of `key` before a slash names a file, not a directory.
-fn ArchiveNames.under_file(key &String) Bool {
-	kbytes := key.view_bytes()
+	while true {
+		slash := dir.last_index_of("/")
+		if slash == null { break }
 
-	for i in 0..kbytes.length() {
-		if kbytes.get(i) != b'/' { continue }
+		dir = dir.view(0, slash).clone()
+		if self.files.contains(dir) { return false }
 
-		dir_val := self.kinds.get(key.view(0, i))
-		if dir_val != null and not dir_val { return true }
+		self.parents.add(dir.clone())
 	}
 
-	return false
-}
-
-fn ArchiveNames.has_conflict() Bool {
-	return self.kinds.keys().any(key => self.under_file(key))
+	if not directory { self.files.add(path.clone()) }
+	self.names.add(path.clone())
+	return true
 }
 
 // The name of `entry` as stored: the cleaned path, with a trailing slash on
@@ -615,7 +613,7 @@ fn member_name(entry &ArchiveEntry) Bytes {
 
 // Checks every entry's path and rejects duplicates and files used as directories.
 fn pack_check(entries &List[ArchiveEntry]) Void! {
-	var names = ArchiveNames(kinds: Map[String, Bool]())
+	var names = ArchiveNames()
 
 	for entry in entries {
 		raw := entry.path.view_bytes()
@@ -628,8 +626,6 @@ fn pack_check(entries &List[ArchiveEntry]) Void! {
 		if cleaned == null { return error(invalid_input()) }
 		if not names.add(cleaned, dir) { return error(invalid_data()) }
 	}
-
-	if names.has_conflict() { return error(invalid_data()) }
 }
 
 fn pack_zip(var out &BytesBuilder, entries &List[ArchiveEntry]) Void! {
@@ -660,25 +656,6 @@ fn pack_tar(var out &BytesBuilder, entries &List[ArchiveEntry], max_bytes UInt?)
 	}
 
 	tar_finish(out)
-}
-
-fn archive_pack(
-	entries &List[ArchiveEntry], format ArchiveFormat, max_bytes UInt?
-) Bytes! {
-	pack_check(entries)?
-
-	var out = BytesBuilder()
-
-	if format == ArchiveFormat.Zip {
-		pack_zip(out, entries)?
-	} else {
-		pack_tar(out, entries, max_bytes)?
-	}
-
-	packed := out.build()
-	if not within(packed.length(), max_bytes) { return error(limit_exceeded()) }
-
-	return ok(packed)
 }
 
 // The caller's caps on an unpack: entries, bytes per entry, and the bytes still allowed
@@ -793,30 +770,4 @@ fn var Unpacked.read_zip(data &Bytes) Void! {
 	for file in files {
 		self.add_zip(data, file)?
 	}
-}
-
-// The entries, unless a file is also used as a directory.
-fn move Unpacked.finish() List[ArchiveEntry]! {
-	if self.names.has_conflict() { return error(invalid_data()) }
-	return ok(self.entries)
-}
-
-fn archive_unpack(
-	data &Bytes, format ArchiveFormat, max_entries, max_entry_bytes,
-	max_total_bytes UInt?
-) List[ArchiveEntry]! {
-	limits := ArchiveLimits(
-		max_entries: max_entries, max_entry: max_entry_bytes, remaining: max_total_bytes
-	)
-	var state = Unpacked(
-		names: ArchiveNames(kinds: Map[String, Bool]()), entries: [], limits: limits
-	)
-
-	if format == ArchiveFormat.Tar {
-		state.read_tar(data)?
-	} else {
-		state.read_zip(data)?
-	}
-
-	return state.finish()
 }

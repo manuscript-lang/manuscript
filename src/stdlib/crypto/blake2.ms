@@ -170,46 +170,69 @@ IV32 List[Int] := [
 	1541459225
 ]
 
+type Blake2State {
+	h, v, m List[Int]
+	wide Bool
+}
+
+fn var Blake2State.compress(counted UInt, last Bool) Void {
+	if self.wide {
+		compress64(self.h, self.v, counted, self.m, last)
+	} else {
+		compress32(self.h, self.v, counted, self.m, last)
+	}
+}
+
+fn blake2_run(data, key &Bytes, length UInt, wide Bool) Bytes {
+	max UInt := if wide { 64 } else { 32 }
+	block_size UInt := max * 2
+	width UInt := if wide { 8 } else { 4 }
+	check(length, key, max)
+
+	var h = (if wide { IV64 } else { IV32 }).clone()
+	h[0] = h[0] ^ parameter_word(key.length(), length)
+
+	var st = Blake2State(h: h, v: [0].repeated(16), m: [0].repeated(16), wide: wide)
+	var offset UInt = 0
+
+	if not key.is_empty() {
+		fill_words(st.m, key, 0, width)
+
+		last := data.is_empty()
+		st.compress(block_size, last)
+		if last { return digest(st.h, length, width) }
+
+		offset = block_size
+	}
+
+	if data.is_empty() {
+		st.compress(0, true)
+		return digest(st.h, length, width)
+	}
+
+	blocks := (data.length() + block_size - 1) / block_size
+
+	for block in 0..blocks {
+		last := block == blocks - 1
+		counted := if last {
+			offset + data.length()
+		} else {
+			offset + (block + 1) * block_size
+		}
+		fill_words(st.m, data, block * block_size, width)
+		st.compress(counted, last)
+	}
+
+	return digest(st.h, length, width)
+}
+
 /*
 Returns the BLAKE2b digest (RFC 7693) of `data`, `length` bytes long (default 64), keyed when `key` is not empty.
 `length` must be 1 through 64 and `key` at most 64 bytes, or the call faults.
 `blake2b("abc".to_bytes())` begins with the bytes ba80a53f981c4d0d.
 */
 export fn blake2b(data &Bytes, key &Bytes = Bytes(), length UInt = 64) Bytes {
-	check(length, key, 64)
-
-	var h = IV64.clone()
-	h[0] = h[0] ^ parameter_word(key.length(), length)
-
-	var v = [0].repeated(16)
-	var m = [0].repeated(16)
-	var offset UInt = 0
-
-	if not key.is_empty() {
-		fill_words(m, key, 0, 8)
-
-		last := data.is_empty()
-		compress64(h, v, 128, m, last)
-		if last { return digest(h, length, 8) }
-
-		offset = 128
-	}
-
-	if data.is_empty() {
-		compress64(h, v, 0, m, true)
-		return digest(h, length, 8)
-	}
-
-	blocks := (data.length() + 127) / 128
-
-	for block in 0..blocks {
-		last := block == blocks - 1
-		counted := if last { offset + data.length() } else { offset + (block + 1) * 128 }
-		fill_words(m, data, block * 128, 8)
-		compress64(h, v, counted, m, last)
-	}
-
-	return digest(h, length, 8)
+	return blake2_run(data, key, length, true)
 }
 
 // The first parameter word: digest length, key length, fanout 1 and depth 1.
@@ -228,40 +251,7 @@ Returns the BLAKE2s digest (RFC 7693) of `data`, `length` bytes long (default 32
 `blake2s("abc".to_bytes())` begins with the bytes 508c5e8c327c14e2.
 */
 export fn blake2s(data &Bytes, key &Bytes = Bytes(), length UInt = 32) Bytes {
-	check(length, key, 32)
-
-	var h = IV32.clone()
-	h[0] = h[0] ^ parameter_word(key.length(), length)
-
-	var v = [0].repeated(16)
-	var m = [0].repeated(16)
-	var offset UInt = 0
-
-	if not key.is_empty() {
-		fill_words(m, key, 0, 4)
-
-		last := data.is_empty()
-		compress32(h, v, 64, m, last)
-		if last { return digest(h, length, 4) }
-
-		offset = 64
-	}
-
-	if data.is_empty() {
-		compress32(h, v, 0, m, true)
-		return digest(h, length, 4)
-	}
-
-	blocks := (data.length() + 63) / 64
-
-	for block in 0..blocks {
-		last := block == blocks - 1
-		counted := if last { offset + data.length() } else { offset + (block + 1) * 64 }
-		fill_words(m, data, block * 64, 4)
-		compress32(h, v, counted, m, last)
-	}
-
-	return digest(h, length, 4)
+	return blake2_run(data, key, length, false)
 }
 
 // Message word schedule shared by BLAKE2b (12 rounds, rows 0-9 then 0-1 again) and

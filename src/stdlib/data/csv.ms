@@ -354,10 +354,11 @@ fn invalid_at(bytes &Bytes, at UInt, reason &String) Error {
 fn csv_reader(hold text, delimiter &String, rows_budget, cells_budget UInt) Reader {
 	bytes := text.to_bytes()
 	total := bytes.length()
+	delim := delimiter.scalar_values()[0].to_uint8_wrapping()
 	return Reader(
-		text: text, bytes: bytes, total: total,
-		delimiter: delimiter.scalar_values()[0].to_uint8_wrapping(),
-		rows_budget: rows_budget, cells_budget: cells_budget
+		text: text, bytes: bytes, total: total, delimiter: delim,
+		rows_budget: rows_budget, cells_budget: cells_budget,
+		delimiters: ByteScan(byte: delim)
 	)
 }
 
@@ -375,46 +376,23 @@ type QuoteScan {
 	first_escape UInt?
 }
 
-// The input as bytes with a cursor. The cached offsets are the next quote, delimiter
-// and LF at or after the cursor, or total when there is none; they are searched again
-// only once passed. Each is stored plus one, so 0 means nothing is cached yet.
+// The input as bytes with a cursor and cached forward byte scanners.
 type Reader {
 	text &String
 	bytes Bytes
 	total UInt
 	delimiter UInt8
 	rows_budget, cells_budget UInt
-	at, quote, delimiter_at, line_at, cells UInt = 0
+	delimiters ByteScan
+	at, cells UInt = 0
+	quotes ByteScan = ByteScan(byte: b'"')
+	lines ByteScan = ByteScan(byte: b'\n')
 }
 
 fn var Reader.reserve_cell() Void! {
 	if self.cells >= self.cells_budget { return error(limit_error()) }
 
 	self.cells += 1
-}
-
-fn var Reader.next_quote(from UInt) UInt {
-	if self.quote > from { return self.quote - 1 }
-
-	found := self.bytes.index_of_byte(34, from) or self.total
-	self.quote = found + 1
-	return found
-}
-
-fn var Reader.next_delimiter(from UInt) UInt {
-	if self.delimiter_at > from { return self.delimiter_at - 1 }
-
-	found := self.bytes.index_of_byte(self.delimiter, from) or self.total
-	self.delimiter_at = found + 1
-	return found
-}
-
-fn var Reader.next_line(from UInt) UInt {
-	if self.line_at > from { return self.line_at - 1 }
-
-	found := self.bytes.index_of_byte(10, from) or self.total
-	self.line_at = found + 1
-	return found
 }
 
 // The offset just past the line ending at the cursor, or the cursor when the cursor
@@ -440,7 +418,7 @@ fn var Reader.read_plain_record(row, line UInt, f fn(UInt, UInt, &String) Void) 
 	var start UInt = self.at
 
 	while true {
-		stop := self.next_delimiter(start)
+		stop := self.delimiters.next(self.bytes, start)
 		closes := stop >= last
 		self.reserve_cell()?
 		f(row, col, self.text.view(start, if closes { last } else { stop }))
@@ -460,7 +438,7 @@ fn var Reader.scan_quoted(start UInt) QuoteScan! {
 	var multiple = false
 
 	while true {
-		close := self.next_quote(at)
+		close := self.quotes.next(self.bytes, at)
 		if close >= self.total {
 			return error(invalid_at(self.bytes, self.at, "unterminated quoted cell"))
 		}
@@ -530,10 +508,10 @@ fn var Reader.read_quoted_cell(row, col UInt, f fn(UInt, UInt, &String) Void) Bo
 // Reads the unquoted cell at the cursor; the result is as for `read_quoted_cell`.
 fn var Reader.read_bare_cell(row, col UInt, f fn(UInt, UInt, &String) Void) Bool! {
 	at := self.at
-	stop := self.next_delimiter(at)
-	newline := self.next_line(at)
+	stop := self.delimiters.next(self.bytes, at)
+	newline := self.lines.next(self.bytes, at)
 	end := if newline < stop { newline } else { stop }
-	quote := self.next_quote(at)
+	quote := self.quotes.next(self.bytes, at)
 	if quote < end {
 		return error(invalid_at(self.bytes, quote, "quote inside an unquoted cell"))
 	}
@@ -588,9 +566,9 @@ fn var Reader.read_record(row UInt, f fn(UInt, UInt, &String) Void) Bool! {
 	if self.at >= self.total { return ok(false) }
 	if row >= self.rows_budget { return error(limit_error()) }
 
-	line := self.next_line(self.at)
+	line := self.lines.next(self.bytes, self.at)
 
-	if self.next_quote(self.at) > line {
+	if self.quotes.next(self.bytes, self.at) > line {
 		self.read_plain_record(row, line, f)?
 	} else {
 		self.read_quoted_record(row, f)?

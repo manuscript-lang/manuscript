@@ -236,22 +236,6 @@ fn seal(var reader &Reader, value &Node) Void {
 	}
 }
 
-// The byte offset after `count` scalars from the cursor.
-fn scalar_offset(lex &Lexer, count UInt) UInt {
-	var pos = lex.pos
-	var left = count
-
-	while left > 0 and pos < lex.data.length() {
-		pos += 1
-		while lex.data.get_or(pos, 0) >= 128 and lex.data.get_or(pos, 0) < 192 {
-			pos += 1
-		}
-		left -= 1
-	}
-
-	return pos
-}
-
 fn read_array(var reader &Reader, depth UInt) Node! {
 	advance(reader.lex)
 

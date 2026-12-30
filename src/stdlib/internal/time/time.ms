@@ -9,7 +9,8 @@ import (
 
 	msrt_tzdata_bytes from "@std/internal/abi/process.ms",
 	invalid_data, out_of_range from "@std/internal/runtime/errors.ms",
-	ByteCursor, ascii_digit, decimal_value from "@std/internal/text/ascii.ms",
+	ByteCursor, ascii_digit, bytes_match_at,
+	decimal_value from "@std/internal/text/ascii.ms",
 	floor_div, floor_mod from "@std/internal/time/clock.ms",
 	sys_env_tz, sys_localtime_link, sys_windows_zone from "@std/internal/time/sys.ms",
 )
@@ -539,11 +540,6 @@ export fn time_timestamp_calendar(value &Timestamp, offset Int, zone String) Dat
 	)
 }
 
-fn starts_with_ascii(bytes &Bytes, at UInt, token &Bytes) Bool {
-	end := at + token.length()
-	return end <= bytes.length() and bytes.view(at, end) == token
-}
-
 fn append_offset(var out &BytesBuilder, offset_seconds Int) Void {
 	out.append(if offset_seconds < 0 { b'-' } else { b'+' })
 
@@ -566,8 +562,14 @@ DATE_TOKENS := ["YYYY", "MM", "DD", "HH", "mm", "ss"]
 
 // The value of the date token `index` of `DATE_TOKENS` in `c`.
 fn date_token_value(c &Civil, index UInt) Int {
-	values := [c.year, c.month, c.day, c.hour, c.minute, c.second]
-	return values[index]
+	return match index {
+		0 => c.year
+		1 => c.month
+		2 => c.day
+		3 => c.hour
+		4 => c.minute
+		_ => c.second
+	}
 }
 
 // A timestamp being written by a format pattern: the output, the local calendar fields,
@@ -583,7 +585,7 @@ type Rendering {
 fn var Rendering.token(p &Bytes, at UInt) UInt {
 	for index in 0..DATE_TOKENS.length() {
 		token := DATE_TOKENS[index].view_bytes()
-		if not starts_with_ascii(p, at, token) { continue }
+		if not bytes_match_at(p, at, token) { continue }
 
 		append_padded(
 			self.out, date_token_value(self.c, index), if index == 0 { 4 } else { 2 }
@@ -591,17 +593,17 @@ fn var Rendering.token(p &Bytes, at UInt) UInt {
 		return token.length()
 	}
 
-	if starts_with_ascii(p, at, "SSS".view_bytes()) {
+	if bytes_match_at(p, at, "SSS".view_bytes()) {
 		append_padded(self.out, self.c.nanosecond / 1000000, 3)
 		return 3
 	}
 
-	if starts_with_ascii(p, at, "ZZ".view_bytes()) {
+	if bytes_match_at(p, at, "ZZ".view_bytes()) {
 		append_offset(self.out, self.offset)
 		return 2
 	}
 
-	if starts_with_ascii(p, at, "zone".view_bytes()) {
+	if bytes_match_at(p, at, "zone".view_bytes()) {
 		self.out.append_bytes(self.zone)
 		return 4
 	}
@@ -670,7 +672,7 @@ export fn time_zone_data(name &String) Bytes {
 		data_at := at + 1 + length
 		if data_at + 8 > total { return Bytes([]) }
 
-		if length == wanted.length() and starts_with_ascii(tz, at + 1, wanted) {
+		if length == wanted.length() and bytes_match_at(tz, at + 1, wanted) {
 			off := be_u32(tz, data_at)
 			len := be_u32(tz, data_at + 4)
 			if off + len > total { return Bytes([]) }
