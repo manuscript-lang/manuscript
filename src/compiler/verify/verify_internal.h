@@ -6,17 +6,9 @@
 #include "compiler/mir/mir.h"
 #include "compiler/mir/mir_analysis.h"
 #include "compiler/mir/mir_layout.h"
-#include "compiler/mir/mir_pass.h"
 #include "compiler/mir/mir_pipeline.h"
 #include "compiler/opt/opt.h"
 #include "compiler/verify/verify.h"
-
-typedef enum MsVerifyIntrinsic {
-  MS_VI_NONE = 0,
-  MS_VI_GIVEN,
-  MS_VI_REQUIRE,
-  MS_VI_PROVE
-} MsVerifyIntrinsic;
 
 typedef enum MsVerifyTrust {
   MS_VT_PROVEN = 0,
@@ -25,20 +17,13 @@ typedef enum MsVerifyTrust {
 } MsVerifyTrust;
 
 typedef struct MsVerifyFuncInfo {
-  uint8_t trust;              /* MsVerifyTrust */
-  bool has_loops;             /* local CFG contains a back-edge */
-  bool counted_loop;          /* natural loop matches counted induction pattern */
-  bool has_indirect;          /* local CFG calls indirect closure or dynamic interface method */
-  bool has_fault_sites;       /* local CFG contains unguarded MOP_Chk or MT_FAULT */
+  uint8_t trust;                 /* MsVerifyTrust */
+  bool has_loops;                /* local CFG contains a back-edge */
+  bool counted_loop;             /* natural loop matches counted induction pattern */
   bool trans_has_loops;          /* local or transitive user-callee loop */
   bool trans_has_uncounted_loop; /* local or transitive user-callee non-counted loop */
   bool trans_has_indirect;       /* local or transitive user-callee indirect call */
   bool trans_has_fault_sites;    /* local or transitive user-callee unguarded fault site */
-  uint32_t chk_count;
-  uint32_t fault_term_count;
-  uint32_t extern_count;
-  uint32_t unmodeled_extern_count;
-  uint32_t loop_header; /* first detected loop header block, or MIR_NONE */
 } MsVerifyFuncInfo;
 
 typedef struct MsVerifyLeanMeta {
@@ -51,30 +36,67 @@ typedef struct MsVerifyLeanMeta {
   uint32_t unverified_count;
 } MsVerifyLeanMeta;
 
+static inline bool ms_verify_is_uint_kind(MirTyKind k) {
+  return k == MK_UINT8 || k == MK_UINT16 || k == MK_UINT32 || k == MK_UINT64;
+}
+
+static inline bool ms_verify_is_int_kind(MirTyKind k) {
+  return k == MK_INT || k == MK_INT8 || k == MK_INT16 || k == MK_INT32 || ms_verify_is_uint_kind(k);
+}
+
+static inline bool ms_verify_is_int_ty(const MirModule *m, MirTy ty) {
+  return ms_verify_is_int_kind((MirTyKind)mir_ty_data(m, mir_ty_unscoped(ty))->kind);
+}
+
+static inline bool ms_verify_is_uint_ty(const MirModule *m, MirTy ty) {
+  return ms_verify_is_uint_kind((MirTyKind)mir_ty_data(m, mir_ty_unscoped(ty))->kind);
+}
+
+static inline uint32_t ms_verify_clone_callee(const MirModule *m, MirTy ty) {
+  const MirTyData *cd = mir_ty_data(m, mir_ty_unscoped(ty));
+  if (cd == NULL) return 0;
+  if (cd->kind == MK_TYPE) return m->type_defs.ptr[cd->id].clone_fn1;
+  if (cd->kind == MK_ALTERNATIVE && !cd->is_opt) return m->alts.ptr[cd->id].clone_fn1;
+  return 0;
+}
+
+static inline MirValue ms_verify_strip_clone(const MirInst *const *defs, uint32_t nvals, MirValue v) {
+  for (uint32_t s = 0; s < nvals && v < nvals && defs[v] != NULL && defs[v]->op == MOP_Clone &&
+                       defs[v]->nargs >= 1 && defs[v]->args[0] != v;
+       s++) {
+    v = defs[v]->args[0];
+  }
+  return v;
+}
+
+static inline bool ms_verify_const_i64(const MirModule *m, const MirFunc *fn, const MirInst *const *defs,
+                                       uint32_t nvals, MirValue v, int64_t *out) {
+  if (v >= nvals || defs[v] == NULL) return false;
+  const MirInst *d = defs[v];
+  if (d->op != MOP_Const || d->imm.tag != MI_INT || d->imm.a != 0) return false;
+  if (mir_ty_data(m, mir_ty_unscoped(mir_value_ty(fn, v)))->kind == MK_UINT64 && d->imm.i < 0) return false;
+  *out = d->imm.i;
+  return true;
+}
+
 /* Classifies an extern name against the Lean `Manuscript.Runtime` contract table. */
 MsVerifyTrust ms_verify_extern_trust(MsSpan name);
 
-/* Emits Lean-safe identifier from a MIR/source name. */
+/* Shared Lean formatting helpers (`verify_lean.c`). */
 void ms_lean_ident(MsStrBuild *out, MsSpan raw);
-
-/* Emits a Lean string literal `"..."` with exact escaping. */
 void ms_lean_string(MsStrBuild *out, MsSpan text);
-
-/* Emits single-line comment text, replacing any CR/LF with spaces so markers stay one line. */
 void ms_lean_comment_span(MsStrBuild *out, MsSpan text);
-
-/* Emits a `MirTyKind` constructor name (`.int`, `.bool`, ...). */
+void ms_lean_byte_list(MsStrBuild *out, MsSpan bytes);
+void ms_lean_int_lit(MsStrBuild *out, int64_t v, bool is_u64);
+void ms_lean_typed_int(MsStrBuild *out, int64_t v, bool is_u64);
+void ms_lean_emit_tpl(MsStrBuild *out, const char *tpl, const MsSpan *args);
 const char *ms_lean_ty_kind(const MirModule *m, MirTy ty);
+void ms_verify_copy_findings(MsArena *arena, const MsVerifyFinding *ptr, size_t len, MsVerifyResult *out);
 
-/* Analyzes every function in `module` (trust propagation, loop detection, fault sites) and
- * emits the `MirModule` Lean definition plus all proof obligations into `out`. */
 void ms_verify_emit_lean_ir(const MirModule *module, const MsVerifyLowered *lowered,
                             MsSpan only_filter, MsArena *arena, MsVerifyLeanMeta *meta_out,
                             MsStrBuild *out);
-
-/* Emits functional specifications, `verify` block theorems, type-law theorems, loop-induction
- * theorems, and `verifyReport` metadata after `def module : MirModule`. */
-void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out);
+void ms_verify_emit_lean_proofs(MsVerifyLeanMeta *meta, MsStrBuild *out);
 
 /* Shared lifting helpers (`verify_lean_proofs.c` <-> `verify_lean_lift.c` <-> `verify_lean_coll.c`). */
 typedef enum MsVerifyCollKind {
@@ -95,9 +117,6 @@ void ms_verify_emit_lean_type(const MirModule *m, MirTy ty, MsStrBuild *out);
 void ms_verify_emit_range_prop(const MirModule *m, MirTy ty, const char *expr, MsStrBuild *out);
 void ms_verify_emit_default_val(const MirModule *m, MirTy ty, MsStrBuild *out);
 void ms_verify_emit_lean_types(const MirModule *m, MsArena *scratch, MsStrBuild *out);
-bool ms_verify_emit_inv_hyps(const MsVerifyLeanMeta *meta, const bool *lifted_fn, uint32_t self_fid,
-                             MirTy ty, const char *expr, const char *hyp_prefix, uint32_t idx, MsStrBuild *out);
-uint32_t ms_verify_func_line(const MirFunc *fn);
 
 typedef struct LitBuf {
   MsSpan *elems;
@@ -115,7 +134,6 @@ typedef struct PathStep {
 
 typedef struct SymVal {
   bool valid;
-  MirTy ty;
   MsSpan expr;
   bool is_slot;
   uint32_t slot_id;
@@ -138,13 +156,12 @@ typedef struct SymVal {
   int64_t mul_const;
   LitBuf *lit_buf;
   int64_t lit_off;
-  bool is_cap_env;   /* closure param 0 env pointer */
-  bool is_cap_ptr;   /* pointer to capture slot `cap_idx` */
+  bool is_cap_env; /* closure param 0 env pointer */
+  bool is_cap_ptr; /* pointer to capture slot `cap_idx` */
   uint32_t cap_idx;
 } SymVal;
 
 typedef struct GivenSym {
-  uint32_t id;
   MirTy ty;
   MirValue val;
 } GivenSym;
@@ -159,14 +176,18 @@ typedef struct LoopFrame {
   bool mut_seen_any;
 } LoopFrame;
 
-typedef struct LiftCx {
-  const MirModule *m;
-  const MirFunc *fn;
+typedef struct MsVerifyLiftEnv {
   const bool *lifted_fn;
   const bool *mut_recv_fn;
   const bool *is_closure_fn;
   const bool *iface_m_lifted;
   uint32_t max_iface_methods;
+} MsVerifyLiftEnv;
+
+typedef struct LiftCx {
+  const MirModule *m;
+  const MirFunc *fn;
+  MsVerifyLiftEnv env;
   MsArena scratch;
   MirLayouts layouts;
   SymVal *vals;
@@ -179,15 +200,23 @@ typedef struct LiftCx {
   uint8_t *is_loop_hdr;
   LoopFrame *loop_stack;
   uint32_t loop_depth;
-  bool is_verify_block, is_mut_method, is_closure, failed;
+  bool is_verify_block, is_mut_method, failed;
 } LiftCx;
 
+void ms_verify_lift_cx_init(LiftCx *c, const MirModule *m, const MirFunc *fn, const MsVerifyLiftEnv *env,
+                            bool counted_loop, bool is_verify_block, bool is_mut_method);
+void ms_verify_lift_cx_free(LiftCx *c);
 MsSpan ms_verify_lift_copy_sb(LiftCx *c, MsStrBuild *sb);
 MsSpan ms_verify_lift_val_expr(LiftCx *c, MirValue v);
 void ms_verify_lift_indent(MsStrBuild *out, uint32_t n);
 void ms_verify_lift_emit_field_read(MsSpan base, const PathStep *path, uint32_t n, MsStrBuild *out);
 void ms_verify_lift_emit_field_update(const MirModule *m, MsSpan base, const PathStep *path, uint32_t idx, uint32_t n,
                                       MsSpan nv, MsStrBuild *out);
+void ms_verify_lift_read_slot(const LiftCx *c, uint32_t slot_id, const PathStep *path, uint32_t path_len,
+                              MsStrBuild *out);
+bool ms_verify_lift_write_slot(LiftCx *c, uint32_t slot_id, const PathStep *path, uint32_t path_len, MsSpan nv,
+                               bool is_early_ret_blk);
+void ms_verify_lift_read_list_elem(const LiftCx *c, const SymVal *sv, bool apply_field_path, MsStrBuild *out);
 bool ms_verify_lift_note_slot_mut(LiftCx *c, uint32_t slot_id, bool is_early_ret_blk);
 bool ms_verify_is_modeled_std_fn(const MirModule *m, uint32_t fid, bool *may_fault_out);
 bool ms_verify_lift_coll_ext(LiftCx *c, const MirInst *in, MsSpan ename, MsStrBuild *expr, bool *out_set_res);
@@ -228,18 +257,10 @@ void ms_verify_mark_call_cycles(const MirModule *m, const MsVerifyCallEdge *cons
 void ms_verify_collect_loop_headers(const MirFunc *fn, uint8_t *is_loop_hdr);
 bool ms_verify_is_counted_loop_header(const MirModule *m, const MirFunc *fn, const MirDomTree *dom,
                                       const MirPreds *preds, const MirInst *const *defs, uint32_t hdr_id);
-void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *entry_edge, uint32_t indent, MsStrBuild *out);
+void ms_verify_lift_counted_loop(LiftCx *c, uint32_t hdr_id, const MirTarget *entry_edge, uint32_t indent,
+                                 MsStrBuild *out);
 void ms_verify_lift_loop_backedge(LiftCx *c, const MirTarget *edge, uint32_t indent, MsStrBuild *out);
-
 bool ms_verify_lift_func(const MsVerifyLeanMeta *meta, uint32_t fid, bool is_mut_method, MirTy mut_self_ty,
-                         bool is_closure, const bool *lifted_fn, const bool *mut_recv_fn,
-                         const bool *is_closure_fn, const bool *iface_m_lifted, uint32_t max_iface_methods,
-                         MsStrBuild *out);
-bool ms_verify_lift_verify_block(const MsVerifyLeanMeta *meta, const MsVerifyBlockMir *vb, uint32_t vb_idx,
-                                 const bool *lifted_fn, const bool *mut_recv_fn, const bool *is_closure_fn,
-                                 const bool *iface_m_lifted, uint32_t max_iface_methods, MsStrBuild *out);
-
-/* Utility: checks if a callee reference refers to `@std/test/verify.ms` given/require/prove. */
-MsVerifyIntrinsic ms_verify_intrinsic(const MsCheckProgram *program, const MsRef *callee);
+                         bool is_closure, const MsVerifyLiftEnv *env, MsStrBuild *out);
 
 #endif

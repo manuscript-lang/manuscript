@@ -3,13 +3,18 @@
 #include "compiler/verify/verify_internal.h"
 
 #include "base/list.h"
-#include "base/message.h"
 #include "compiler/check/properties.h"
 #include "compiler/syntax/walk.h"
 
+typedef enum VerifyIntrinsic {
+  VI_NONE = 0,
+  VI_GIVEN,
+  VI_REQUIRE,
+  VI_PROVE,
+} VerifyIntrinsic;
+
 typedef struct TypeLaw {
   uint32_t def;
-  MsTy ty;
   bool has_invariant;
   bool has_transition;
 } TypeLaw;
@@ -24,6 +29,11 @@ typedef struct RulesCtx {
   VerifyFindingList findings;
 } RulesCtx;
 
+static const char MSV004_MSG[] =
+    "impure external/FFI call is not allowed inside `verify`, `invariant()`, or `transition(next)`";
+static const char MSV005_MSG[] =
+    "cannot directly mutate a value whose type defines `invariant()` or `transition(next)` outside its own `fn var T.*` methods";
+
 static void add_finding(RulesCtx *ctx, const char *code, uint32_t module_index, MsPos pos, MsSpan msg) {
   const MsSpan file = module_index < ctx->program->modules.len
                           ? ms_names_span(ctx->program->names, ctx->program->modules.ptr[module_index].file)
@@ -37,24 +47,24 @@ static void add_finding(RulesCtx *ctx, const char *code, uint32_t module_index, 
                                            });
 }
 
-MsVerifyIntrinsic ms_verify_intrinsic(const MsCheckProgram *program, const MsRef *callee) {
+static VerifyIntrinsic verify_intrinsic(const MsCheckProgram *program, const MsRef *callee) {
   if (callee == NULL || callee->kind != MS_REF_FUNCTION || callee->decl.module >= program->modules.len) {
-    return MS_VI_NONE;
+    return VI_NONE;
   }
   const MsModuleInfo *mod = &program->modules.ptr[callee->decl.module];
   const MsSpan file = ms_names_span(program->names, mod->id != MS_NAME_EMPTY ? mod->id : mod->file);
-  if (!ms_span_is_text(file, "@std/test/verify.ms")) return MS_VI_NONE;
+  if (!ms_span_is_text(file, "@std/test/verify.ms")) return VI_NONE;
   for (uint32_t i = 0; i < mod->tree->ndecls; i++) {
     const MsDecl *d = mod->tree->decls[i];
     if (d->kind == MS_D_FN && d->id == callee->decl.node) {
       const MsSpan name = ms_names_span(program->names, d->u.fn.name);
-      if (ms_span_is_text(name, "given")) return MS_VI_GIVEN;
-      if (ms_span_is_text(name, "require")) return MS_VI_REQUIRE;
-      if (ms_span_is_text(name, "prove")) return MS_VI_PROVE;
-      return MS_VI_NONE;
+      if (ms_span_is_text(name, "given")) return VI_GIVEN;
+      if (ms_span_is_text(name, "require")) return VI_REQUIRE;
+      if (ms_span_is_text(name, "prove")) return VI_PROVE;
+      return VI_NONE;
     }
   }
-  return MS_VI_NONE;
+  return VI_NONE;
 }
 
 static TypeLaw *find_law(RulesCtx *ctx, uint32_t def) {
@@ -71,10 +81,10 @@ static TypeLaw *law_for_ty(RulesCtx *ctx, MsTy ty) {
   return row->kind == MS_TY_TYPE ? find_law(ctx, row->def) : NULL;
 }
 
-static TypeLaw *ensure_law(RulesCtx *ctx, uint32_t def, MsTy ty) {
+static TypeLaw *ensure_law(RulesCtx *ctx, uint32_t def) {
   TypeLaw *existing = find_law(ctx, def);
   if (existing != NULL) return existing;
-  type_law_list_push(&ctx->laws, (TypeLaw){.def = def, .ty = ty});
+  type_law_list_push(&ctx->laws, (TypeLaw){.def = def});
   return &ctx->laws.ptr[ctx->laws.len - 1];
 }
 
@@ -162,7 +172,7 @@ static void collect_type_laws(RulesCtx *ctx) {
                     ms_span_of_text("`invariant` must have signature `fn T.invariant() Bool` with a plain borrowed receiver"));
         continue;
       }
-      ensure_law(ctx, recv->def, m->receiver)->has_invariant = true;
+      ensure_law(ctx, recv->def)->has_invariant = true;
     } else {
       const bool one_same = ms_ty_param_count(&p->types, m->ty) == 1 &&
                             ms_ty_params(&p->types, m->ty)[0].ty == m->receiver &&
@@ -172,7 +182,7 @@ static void collect_type_laws(RulesCtx *ctx) {
                     ms_span_of_text("`transition` must have signature `fn T.transition(next T) Bool` with a plain borrowed receiver"));
         continue;
       }
-      ensure_law(ctx, recv->def, m->receiver)->has_transition = true;
+      ensure_law(ctx, recv->def)->has_transition = true;
     }
   }
 }
@@ -185,25 +195,31 @@ typedef struct BodyWalk {
   bool in_law;
   bool in_mut_method;
   bool is_generic;
-  uint32_t owner_type_def;   /* type def for method receiver, or 0 */
-  uint32_t return_type_def;  /* type def returned (directly or via T?/T!), or 0 */
+  uint32_t owner_type_def;  /* type def for method receiver, or 0 */
+  uint32_t return_type_def; /* type def returned (directly or via T?/T!), or 0 */
   bool past_preconditions;
   const MsExpr *self_assign_rhs;
   const MsExpr *return_expr;
 } BodyWalk;
 
-static bool expr_is_self_root(const BodyWalk *w, const MsExpr *e) {
-  while (e != NULL) {
-    if (e->kind == MS_E_MEMBER) { e = e->u.member.left; continue; }
-    if (e->kind == MS_E_PROBE || (e->kind == MS_E_UNARY && e->op == MS_U_TRY)) { e = e->u.bin.left; continue; }
-    MsExpr *left = NULL, *idx = NULL;
-    if (ms_expr_index(e, &left, &idx)) { e = left; continue; }
-    if (e->kind == MS_E_NAME) {
-      return ms_span_is_text(ms_names_span(w->ctx->program->names, e->u.sym), "self");
-    }
-    return false;
+static const MsExpr *step_place_parent(const MsExpr *cur, bool follow_calls) {
+  if (cur == NULL) return NULL;
+  if (cur->kind == MS_E_MEMBER) return cur->u.member.left;
+  if (cur->kind == MS_E_PROBE || (cur->kind == MS_E_UNARY && cur->op == MS_U_TRY)) return cur->u.bin.left;
+  MsExpr *left = NULL, *idx = NULL;
+  if (ms_expr_index(cur, &left, &idx)) return left;
+  if (follow_calls && cur->kind == MS_E_CALL) {
+    const MsExpr *callee = cur->u.call.callee;
+    if (callee != NULL && callee->kind == MS_E_APPLY) callee = callee->u.apply.left;
+    if (callee != NULL && callee->kind == MS_E_MEMBER) return callee->u.member.left;
   }
-  return false;
+  return NULL;
+}
+
+static bool expr_is_self_root(const BodyWalk *w, const MsExpr *e) {
+  for (const MsExpr *p; (p = step_place_parent(e, false)) != NULL; e = p) {}
+  return e != NULL && e->kind == MS_E_NAME &&
+         ms_span_is_text(ms_names_span(w->ctx->program->names, e->u.sym), "self");
 }
 
 static bool expr_is_direct_ctor(const BodyWalk *w, const MsExpr *root, const MsExpr *target) {
@@ -230,21 +246,7 @@ static bool expr_is_direct_ctor(const BodyWalk *w, const MsExpr *root, const MsE
 static bool is_require_stmt(const BodyWalk *w, const MsStmt *stmt) {
   if (stmt->kind != MS_S_CALL || stmt->u.expr == NULL || stmt->u.expr->kind != MS_E_CALL) return false;
   const MsCall *call = ms_facts_call(w->facts, stmt->u.expr->id);
-  return call != NULL && ms_verify_intrinsic(w->ctx->program, &call->callee) == MS_VI_REQUIRE;
-}
-
-static const MsExpr *step_place_parent(const MsExpr *cur, bool follow_calls) {
-  if (cur == NULL) return NULL;
-  if (cur->kind == MS_E_MEMBER) return cur->u.member.left;
-  if (cur->kind == MS_E_PROBE || (cur->kind == MS_E_UNARY && cur->op == MS_U_TRY)) return cur->u.bin.left;
-  MsExpr *left = NULL, *idx = NULL;
-  if (ms_expr_index(cur, &left, &idx)) return left;
-  if (follow_calls && cur->kind == MS_E_CALL) {
-    const MsExpr *callee = cur->u.call.callee;
-    if (callee != NULL && callee->kind == MS_E_APPLY) callee = callee->u.apply.left;
-    if (callee != NULL && callee->kind == MS_E_MEMBER) return callee->u.member.left;
-  }
-  return NULL;
+  return call != NULL && verify_intrinsic(w->ctx->program, &call->callee) == VI_REQUIRE;
 }
 
 static void check_place_encapsulation(BodyWalk *w, const MsExpr *target, MsPos pos, bool strict_only,
@@ -259,8 +261,7 @@ static void check_place_encapsulation(BodyWalk *w, const MsExpr *target, MsPos p
                            (!w->is_generic && w->in_mut_method && w->owner_type_def == law->def &&
                             expr_is_self_root(w, cur));
       if (!allowed) {
-        add_finding(w->ctx, "MSV005", w->module_index, pos,
-                    ms_span_of_text("cannot directly mutate a value whose type defines `invariant()` or `transition(next)` outside its own `fn var T.*` methods"));
+        add_finding(w->ctx, "MSV005", w->module_index, pos, ms_span_of_text(MSV005_MSG));
         return;
       }
     }
@@ -278,11 +279,9 @@ static void check_assign_encapsulation(BodyWalk *w, const MsStmt *stmt) {
     if (is_self && !w->is_generic && w->in_mut_method) w->self_assign_rhs = stmt->u.assign.value;
     const TypeLaw *law = law_for_ty(w->ctx, ms_facts_type(w->facts, stmt->u.assign.value->id));
     if (law != NULL && law->has_transition) {
-      const bool allowed = w->in_verify || (!w->is_generic && w->in_mut_method && w->owner_type_def == law->def && is_self);
-      if (!allowed) {
-        add_finding(w->ctx, "MSV005", w->module_index, stmt->pos,
-                    ms_span_of_text("cannot directly mutate a value whose type defines `invariant()` or `transition(next)` outside its own `fn var T.*` methods"));
-      }
+      const bool allowed =
+          w->in_verify || (!w->is_generic && w->in_mut_method && w->owner_type_def == law->def && is_self);
+      if (!allowed) add_finding(w->ctx, "MSV005", w->module_index, stmt->pos, ms_span_of_text(MSV005_MSG));
     }
     return;
   }
@@ -310,9 +309,10 @@ static void walk_stmt(void *vctx, const MsStmt *stmt) {
   BodyWalk *w = (BodyWalk *)vctx;
   w->return_expr = stmt->kind == MS_S_RETURN ? stmt->u.expr : NULL;
   if (stmt->kind != MS_S_ASSIGN) w->self_assign_rhs = NULL;
-  if (stmt->kind == MS_S_ASSIGN) check_assign_encapsulation(w, stmt);
-  else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.is_mutable &&
-           stmt->u.branch.cond != NULL) {
+  if (stmt->kind == MS_S_ASSIGN) {
+    check_assign_encapsulation(w, stmt);
+  } else if (stmt->kind == MS_S_IF && stmt->u.branch.binding != NULL && stmt->u.branch.is_mutable &&
+             stmt->u.branch.cond != NULL) {
     check_place_encapsulation(w, stmt->u.branch.cond, stmt->pos, true, false, true);
   }
 }
@@ -324,31 +324,30 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
   if (expr->kind != MS_E_CALL) return;
   const MsCall *call = ms_facts_call(w->facts, expr->id);
   if (call == NULL) return;
-  const MsVerifyIntrinsic vi = ms_verify_intrinsic(w->ctx->program, &call->callee);
-  if (vi == MS_VI_GIVEN) {
+  const VerifyIntrinsic vi = verify_intrinsic(w->ctx->program, &call->callee);
+  if (vi == VI_GIVEN) {
     if (!w->in_verify) {
       add_finding(w->ctx, "MSV001", w->module_index, expr->pos,
                   ms_span_of_text("`given[T]()` may only be called inside a `verify` block"));
-    } else {
-      const MsTy res_ty = ms_facts_type(w->facts, expr->id);
-      if (!is_symbolic_given_ty(w->ctx->program, res_ty)) {
-        add_finding(w->ctx, "MSV006", w->module_index, expr->pos,
-                    ms_span_of_text("`given[T]()` requires a symbolic data type without `Closeable` resources or opaque handles"));
-      }
+    } else if (!is_symbolic_given_ty(w->ctx->program, ms_facts_type(w->facts, expr->id))) {
+      add_finding(
+          w->ctx, "MSV006", w->module_index, expr->pos,
+          ms_span_of_text("`given[T]()` requires a symbolic data type without `Closeable` resources or opaque handles"));
     }
     return;
   }
-  if (vi == MS_VI_PROVE) {
+  if (vi == VI_PROVE) {
     if (!w->in_verify) {
       add_finding(w->ctx, "MSV001", w->module_index, expr->pos,
                   ms_span_of_text("`prove(...)` may only be called inside a `verify` block"));
     }
     return;
   }
-  if (vi == MS_VI_REQUIRE) {
+  if (vi == VI_REQUIRE) {
     if (!w->in_verify && w->past_preconditions) {
-      add_finding(w->ctx, "MSV002", w->module_index, expr->pos,
-                  ms_span_of_text("`require(...)` in a function must appear at the top of the body before other statements"));
+      add_finding(
+          w->ctx, "MSV002", w->module_index, expr->pos,
+          ms_span_of_text("`require(...)` in a function must appear at the top of the body before other statements"));
     }
     return;
   }
@@ -360,22 +359,17 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
     for (uint32_t i = 0; cm != NULL && i < cm->ndecls; i++) {
       const MsDecl *d = cm->decls[i];
       if (d->kind == MS_D_FN && d->id == call->callee.decl.node && d->u.fn.external) {
-        const MsSpan ename = ms_names_span(w->ctx->program->names, d->u.fn.name);
-        if (ms_verify_extern_trust(ename) == MS_VT_UNVERIFIED) {
-          add_finding(w->ctx, "MSV004", w->module_index, expr->pos,
-                      ms_span_of_text("impure external/FFI call is not allowed inside `verify`, `invariant()`, or `transition(next)`"));
+        if (ms_verify_extern_trust(ms_names_span(w->ctx->program->names, d->u.fn.name)) == MS_VT_UNVERIFIED) {
+          add_finding(w->ctx, "MSV004", w->module_index, expr->pos, ms_span_of_text(MSV004_MSG));
         }
         break;
       }
     }
   } else if ((w->in_law || w->in_verify) && call->callee.kind == MS_REF_METHOD) {
     const MsMethodEntry *me = ms_check_method_at(w->ctx->program, call->callee.decl.module, call->callee.decl.node);
-    if (me != NULL && me->source != NULL && me->source->func.external) {
-      const MsSpan ename = ms_names_span(w->ctx->program->names, me->source->func.name);
-      if (ms_verify_extern_trust(ename) == MS_VT_UNVERIFIED) {
-        add_finding(w->ctx, "MSV004", w->module_index, expr->pos,
-                    ms_span_of_text("impure external/FFI call is not allowed inside `verify`, `invariant()`, or `transition(next)`"));
-      }
+    if (me != NULL && me->source != NULL && me->source->func.external &&
+        ms_verify_extern_trust(ms_names_span(w->ctx->program->names, me->source->func.name)) == MS_VT_UNVERIFIED) {
+      add_finding(w->ctx, "MSV004", w->module_index, expr->pos, ms_span_of_text(MSV004_MSG));
     }
   }
   /* Check encapsulation of `var` arguments and mutating receivers (`MSV005`). */
@@ -405,8 +399,7 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
   }
   /* Check invariant constructor encapsulation (`MSV010`). */
   if (call->callee.kind == MS_REF_TYPE && w->ctx->laws.len > 0) {
-    const MsTy res_ty = ms_facts_type(w->facts, expr->id);
-    const TypeLaw *law = law_for_ty(w->ctx, res_ty);
+    const TypeLaw *law = law_for_ty(w->ctx, ms_facts_type(w->facts, expr->id));
     if (law != NULL && law->has_invariant) {
       const bool allowed = w->in_verify ||
                            (!w->is_generic &&
@@ -414,11 +407,16 @@ static void walk_expr(void *vctx, const MsExpr *expr) {
                              (w->in_mut_method && w->owner_type_def == law->def &&
                               expr_is_direct_ctor(w, w->self_assign_rhs, expr))));
       if (!allowed) {
-        add_finding(w->ctx, "MSV010", w->module_index, expr->pos,
-                    ms_span_of_text("type with `invariant()` may only be constructed in `verify` blocks, its own methods, or constructor functions returning it"));
+        add_finding(
+            w->ctx, "MSV010", w->module_index, expr->pos,
+            ms_span_of_text("type with `invariant()` may only be constructed in `verify` blocks, its own methods, or constructor functions returning it"));
       }
     }
   }
+}
+
+static inline MsVisitor make_visitor(BodyWalk *w) {
+  return (MsVisitor){.ctx = w, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
 }
 
 static bool enter_expr(void *vctx, const MsExpr *expr) {
@@ -426,7 +424,7 @@ static bool enter_expr(void *vctx, const MsExpr *expr) {
   if (expr->kind == MS_E_MATCH) {
     const MsExpr *saved_ret = w->return_expr;
     const MsExpr *saved_self = w->self_assign_rhs;
-    const MsVisitor v = {.ctx = w, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
+    const MsVisitor v = make_visitor(w);
     if (expr->u.match.scrutinee != NULL) {
       w->return_expr = NULL;
       w->self_assign_rhs = NULL;
@@ -456,18 +454,16 @@ static bool enter_expr(void *vctx, const MsExpr *expr) {
       .in_law = w->in_law,
       .is_generic = w->is_generic,
   };
-  const MsVisitor iv = {.ctx = &inner, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
+  const MsVisitor iv = make_visitor(&inner);
   for (uint32_t i = 0; i < expr->u.lambda.params.len; i++) {
-    if (expr->u.lambda.params.ptr[i]->def != NULL) {
-      ms_walk_expr(&iv, expr->u.lambda.params.ptr[i]->def);
-    }
+    if (expr->u.lambda.params.ptr[i]->def != NULL) ms_walk_expr(&iv, expr->u.lambda.params.ptr[i]->def);
   }
   check_body_stmts(&inner, expr->u.lambda.body);
   return true;
 }
 
 static void check_body_stmts(BodyWalk *w, MsStmts body) {
-  const MsVisitor v = {.ctx = w, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
+  const MsVisitor v = make_visitor(w);
   w->past_preconditions = false;
   for (uint32_t i = 0; i < body.len; i++) {
     const MsStmt *s = body.ptr[i];
@@ -480,7 +476,7 @@ static void check_body_stmts(BodyWalk *w, MsStmts body) {
 
 static void check_param_defaults(RulesCtx *ctx, uint32_t mod_idx, const MsFacts *facts, MsParams params, bool in_law) {
   BodyWalk w = {.ctx = ctx, .module_index = mod_idx, .facts = facts, .in_law = in_law, .past_preconditions = true};
-  const MsVisitor v = {.ctx = &w, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
+  const MsVisitor v = make_visitor(&w);
   for (uint32_t i = 0; i < params.len; i++) {
     if (params.ptr[i]->def != NULL) ms_walk_expr(&v, params.ptr[i]->def);
   }
@@ -574,19 +570,13 @@ bool ms_verify_check_rules(MsCheckProgram *program, MsArena *arena, MsVerifyResu
         check_body_stmts(&w, d->u.test.body);
       } else if (d->kind == MS_D_CONST && d->u.konst.value != NULL) {
         BodyWalk w = {.ctx = &ctx, .module_index = m, .facts = &mod->facts, .past_preconditions = true};
-        const MsVisitor v = {.ctx = &w, .stmt = walk_stmt, .expr = walk_expr, .enter_expr = enter_expr};
+        const MsVisitor v = make_visitor(&w);
         ms_walk_expr(&v, d->u.konst.value);
       }
     }
   }
 
-  if (ctx.findings.len > 0) {
-    MsVerifyFinding *arr = MS_ARENA_NEW_ARRAY(arena, MsVerifyFinding, ctx.findings.len);
-    __builtin_memcpy(arr, ctx.findings.ptr, ctx.findings.len * sizeof(MsVerifyFinding));
-    out->findings = arr;
-    out->finding_count = (uint32_t)ctx.findings.len;
-    out->failed_count = (uint32_t)ctx.findings.len;
-  }
+  ms_verify_copy_findings(arena, ctx.findings.ptr, ctx.findings.len, out);
   type_law_list_free(&ctx.laws);
   verify_finding_list_free(&ctx.findings);
   return out->finding_count == 0;

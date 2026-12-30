@@ -4,7 +4,7 @@
 
 #include <stdio.h>
 
-uint32_t ms_verify_func_line(const MirFunc *fn) {
+static uint32_t func_line(const MirFunc *fn) {
   if (fn->loc.line > 0) return fn->loc.line;
   for (size_t b = 0; b < fn->blocks.len; b++) {
     const MirBlockData *blk = &fn->blocks.ptr[b];
@@ -14,6 +14,14 @@ uint32_t ms_verify_func_line(const MirFunc *fn) {
     if (blk->term_loc.line > 0) return blk->term_loc.line;
   }
   return 1;
+}
+
+static inline MsSpan func_file(const MirModule *m, const MirFunc *fn) {
+  return fn->loc.file < m->files.len ? m->files.ptr[fn->loc.file] : (MsSpan){0};
+}
+
+static inline MirTy fn_param_ty(const MirFunc *fn, uint32_t p, bool mut_recv, MirTy mut_ty) {
+  return (p == 0 && mut_recv) ? mut_ty : fn->params[p].ty;
 }
 
 static bool matches_filter(const MirModule *m, const MirFunc *fn, MsSpan filter) {
@@ -41,8 +49,8 @@ static void topo_dfs(const MirModule *m, uint32_t fi, uint8_t *vis, uint32_t *or
   order[(*count)++] = fi;
 }
 
-bool ms_verify_emit_inv_hyps(const MsVerifyLeanMeta *meta, const bool *lifted_fn, uint32_t self_fid,
-                             MirTy ty, const char *expr, const char *hyp_prefix, uint32_t idx, MsStrBuild *out) {
+static bool emit_inv_hyps(const MsVerifyLeanMeta *meta, const bool *lifted_fn, uint32_t self_fid, MirTy ty,
+                          const char *expr, uint32_t idx, MsStrBuild *out) {
   const MsVerifyLowered *low = meta->lowered;
   if (low == NULL) return false;
   const MirTy uty = mir_ty_unscoped(ty);
@@ -51,42 +59,56 @@ bool ms_verify_emit_inv_hyps(const MsVerifyLeanMeta *meta, const bool *lifted_fn
     if (plaw->invariant_fn == MIR_NONE || !lifted_fn[plaw->invariant_fn]) continue;
     if (self_fid == plaw->invariant_fn || self_fid == plaw->transition_fn) continue;
     if (mir_ty_unscoped(plaw->mir_ty) == uty) {
-      ms_strbuild_printf(out, " (%s_%u : ms_fn_%u %s = .ok true)", hyp_prefix, idx, plaw->invariant_fn, expr);
+      ms_strbuild_printf(out, " (hInv_%u : ms_fn_%u %s = .ok true)", idx, plaw->invariant_fn, expr);
       return true;
     }
   }
   return false;
 }
 
-static bool emit_method_params_and_ranges(const MsVerifyLeanMeta *meta, const bool *lifted_fn, uint32_t mid,
-                                          const MirFunc *mf, MirTy self_ty, MsStrBuild *out) {
+static bool emit_fn_params_and_hyps(const MsVerifyLeanMeta *meta, const bool *lifted_fn, uint32_t fid,
+                                    const MirFunc *fn, bool mut_recv, MirTy mut_ty, bool inv_on_p0,
+                                    MsStrBuild *out) {
   const MirModule *m = meta->module;
-  ms_strbuild_append_text(out, " (p_0 : ");
-  ms_verify_emit_lean_type(m, self_ty, out);
-  ms_strbuild_append_byte(out, ')');
-  for (uint32_t p = 1; p < mf->nparams; p++) {
+  for (uint32_t p = 0; p < fn->nparams; p++) {
     ms_strbuild_printf(out, " (p_%u : ", p);
-    ms_verify_emit_lean_type(m, mf->params[p].ty, out);
+    ms_verify_emit_lean_type(m, fn_param_ty(fn, p, mut_recv, mut_ty), out);
     ms_strbuild_append_byte(out, ')');
   }
-  ms_strbuild_append_text(out, " (hp_0 : ");
-  ms_verify_emit_range_prop(m, self_ty, "p_0", out);
-  ms_strbuild_append_byte(out, ')');
   bool any_inv = false;
-  for (uint32_t p = 1; p < mf->nparams; p++) {
+  for (uint32_t p = 0; p < fn->nparams; p++) {
+    const MirTy pty = fn_param_ty(fn, p, mut_recv, mut_ty);
     char pn[32];
     snprintf(pn, sizeof pn, "p_%u", p);
     ms_strbuild_printf(out, " (hp_%u : ", p);
-    ms_verify_emit_range_prop(m, mf->params[p].ty, pn, out);
+    ms_verify_emit_range_prop(m, pty, pn, out);
     ms_strbuild_append_byte(out, ')');
-    if (ms_verify_emit_inv_hyps(meta, lifted_fn, mid, mf->params[p].ty, pn, "hInv", p, out)) any_inv = true;
+    if ((p > 0 || inv_on_p0) && emit_inv_hyps(meta, lifted_fn, fid, pty, pn, p, out)) any_inv = true;
   }
   return any_inv;
 }
 
-static void emit_proof_tactic(const MirModule *m, const MirFunc *fn, uint32_t fid, uint32_t norder,
-                              const uint32_t *order, const bool *lifted_fn, const bool *is_vb,
-                              const bool *iface_m_lifted, uint32_t max_iface_methods, bool at_all,
+static void emit_tactic_tail(const MirModule *m, const MsVerifyLiftEnv *env, const char *head, uint32_t head_id,
+                             uint32_t skip_fid, uint32_t norder, const uint32_t *order, const bool *is_vb,
+                             bool any_iface, bool at_all, MsStrBuild *out) {
+  ms_strbuild_printf(out, "  %ssimp only [%s_%u", any_iface ? "all_goals " : "", head, head_id);
+  for (uint32_t cj = 0; cj < norder; cj++) {
+    const uint32_t cfid = order[cj];
+    if (cfid != skip_fid && env->lifted_fn[cfid] && !is_vb[cfid]) ms_strbuild_printf(out, ", ms_fn_%u", cfid);
+  }
+  for (uint32_t iid = 0; iid < m->ifaces.len; iid++) {
+    if (ms_verify_is_liftable_iface(m, iid)) ms_strbuild_printf(out, ", MsIface_%u.inRange", iid);
+    for (uint32_t slot = 0; slot < env->max_iface_methods; slot++) {
+      if (env->iface_m_lifted[iid * env->max_iface_methods + slot]) {
+        ms_strbuild_printf(out, ", ms_iface_%u_m_%u", iid, slot);
+      }
+    }
+  }
+  ms_strbuild_printf(out, "]%s\n  %sms_prove\n\n", (any_iface || at_all) ? " at *" : "", any_iface ? "all_goals " : "");
+}
+
+static void emit_proof_tactic(const MirModule *m, const MsVerifyLiftEnv *env, const MirFunc *fn, uint32_t fid,
+                              uint32_t norder, const uint32_t *order, const bool *is_vb, bool at_all,
                               MsStrBuild *out) {
   bool any_iface = false;
   for (uint32_t p = 0; p < fn->nparams; p++) {
@@ -95,85 +117,51 @@ static void emit_proof_tactic(const MirModule *m, const MirFunc *fn, uint32_t fi
       any_iface = true;
     }
   }
-  ms_strbuild_printf(out, "  %ssimp only [ms_fn_%u", any_iface ? "all_goals " : "", fid);
-  for (uint32_t cj = 0; cj < norder; cj++) {
-    const uint32_t cfid = order[cj];
-    if (cfid != fid && lifted_fn[cfid] && !is_vb[cfid]) ms_strbuild_printf(out, ", ms_fn_%u", cfid);
-  }
-  for (uint32_t iid = 0; iid < m->ifaces.len; iid++) {
-    if (ms_verify_is_liftable_iface(m, iid)) ms_strbuild_printf(out, ", MsIface_%u.inRange", iid);
-    for (uint32_t slot = 0; slot < max_iface_methods; slot++) {
-      if (iface_m_lifted[iid * max_iface_methods + slot]) ms_strbuild_printf(out, ", ms_iface_%u_m_%u", iid, slot);
-    }
-  }
-  ms_strbuild_printf(out, "]%s\n  %sms_prove\n\n", (any_iface || at_all) ? " at *" : "", any_iface ? "all_goals " : "");
+  emit_tactic_tail(m, env, "ms_fn", fid, fid, norder, order, is_vb, any_iface, at_all, out);
 }
 
-static void emit_law_theorems(const MsVerifyLeanMeta *meta, uint32_t norder, const uint32_t *order,
-                              const bool *lifted_fn, const bool *is_vb, const bool *mut_recv_fn,
-                              const MirTy *mut_recv_ty, const bool *iface_m_lifted, uint32_t max_iface_methods,
-                              MsStrBuild *out) {
+static void emit_law_theorems(const MsVerifyLeanMeta *meta, const MsVerifyLiftEnv *env, uint32_t norder,
+                              const uint32_t *order, const bool *is_vb, const MirTy *mut_recv_ty, MsStrBuild *out) {
   const MirModule *m = meta->module;
   const MsVerifyLowered *low = meta->lowered;
   if (low == NULL) return;
 
   for (uint32_t i = 0; i < low->nlaws; i++) {
     const MsVerifyLawMir *law = &low->laws[i];
-    const bool has_inv = law->invariant_fn != MIR_NONE && lifted_fn[law->invariant_fn];
-    const bool has_tr = law->transition_fn != MIR_NONE && lifted_fn[law->transition_fn];
+    const bool has_inv = law->invariant_fn != MIR_NONE && env->lifted_fn[law->invariant_fn];
+    const bool has_tr = law->transition_fn != MIR_NONE && env->lifted_fn[law->transition_fn];
     const MsSpan tname = ms_names_span(&m->names, law->type_name);
     for (uint32_t k = 0; k < law->nmut_methods; k++) {
       const uint32_t mid = law->mut_methods[k];
       const MirFunc *mf = &m->funcs.ptr[mid];
       if (!matches_filter(m, mf, meta->only_filter)) continue;
-      const MsSpan file = mf->loc.file < m->files.len ? m->files.ptr[mf->loc.file] : (MsSpan){0};
+      const MsSpan file = func_file(m, mf);
       const MsSpan mname = ms_names_span(&m->names, mf->name);
-      const uint32_t line = ms_verify_func_line(mf);
-      if (!lifted_fn[mid] || !mut_recv_fn[mid]) {
-        if (law->invariant_fn != MIR_NONE) {
-          ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u invariant %.*s\n\n",
-                             (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
+      const uint32_t line = func_line(mf);
+      const bool can_lift = env->lifted_fn[mid] && env->mut_recv_fn[mid];
+      for (int kind = 0; kind < 2; kind++) {
+        const bool is_tr = kind == 1;
+        const uint32_t law_fn = is_tr ? law->transition_fn : law->invariant_fn;
+        if (law_fn == MIR_NONE) continue;
+        const char *kname = is_tr ? "transition" : "invariant";
+        if (!can_lift || !(is_tr ? has_tr : has_inv)) {
+          ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u %s %.*s\n\n", (int)file.len, file.ptr, line, kname,
+                             (int)mname.len, mname.ptr);
+          continue;
         }
-        if (law->transition_fn != MIR_NONE) {
-          ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u transition %.*s\n\n",
-                             (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
-        }
-        continue;
-      }
-      if (law->invariant_fn != MIR_NONE && !has_inv) {
-        ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u invariant %.*s\n\n",
-                           (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
-      }
-      if (law->transition_fn != MIR_NONE && !has_tr) {
-        ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u transition %.*s\n\n",
-                           (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
-      }
-      if (has_inv) {
-        ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u invariant %.*s\n", (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
-        ms_strbuild_append_text(out, "theorem invariant_");
+        ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u %s %.*s\n", (int)file.len, file.ptr, line, kname,
+                           (int)mname.len, mname.ptr);
+        ms_strbuild_printf(out, "theorem %s_", kname);
         ms_lean_ident(out, tname);
         ms_strbuild_append_byte(out, '_');
         ms_lean_ident(out, mname);
         ms_strbuild_printf(out, "_%u", mid);
-        (void)emit_method_params_and_ranges(meta, lifted_fn, mid, mf, law->mir_ty, out);
-        ms_strbuild_printf(out, " (hInv : ms_fn_%u p_0 = .ok true) :\n    lawOk (ms_fn_%u p_0", law->invariant_fn, mid);
-        for (uint32_t p = 1; p < mf->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
-        ms_strbuild_printf(out, ") (fun s' => ms_fn_%u s' = .ok true) := by\n", law->invariant_fn);
-        emit_proof_tactic(m, mf, mid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, true, out);
-      }
-      if (has_tr) {
-        ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u transition %.*s\n", (int)file.len, file.ptr, line, (int)mname.len, mname.ptr);
-        ms_strbuild_append_text(out, "theorem transition_");
-        ms_lean_ident(out, tname);
-        ms_strbuild_append_byte(out, '_');
-        ms_lean_ident(out, mname);
-        ms_strbuild_printf(out, "_%u", mid);
-        (void)emit_method_params_and_ranges(meta, lifted_fn, mid, mf, law->mir_ty, out);
+        (void)emit_fn_params_and_hyps(meta, env->lifted_fn, mid, mf, true, law->mir_ty, false, out);
         if (has_inv) ms_strbuild_printf(out, " (hInv : ms_fn_%u p_0 = .ok true)", law->invariant_fn);
         ms_strbuild_printf(out, " :\n    lawOk (ms_fn_%u p_0", mid);
         for (uint32_t p = 1; p < mf->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
-        ms_strbuild_printf(out, ") (fun s' => ms_fn_%u p_0 s' = .ok true) := by\n", law->transition_fn);
-        emit_proof_tactic(m, mf, mid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, true, out);
+        ms_strbuild_printf(out, ") (fun s' => ms_fn_%u %ss' = .ok true) := by\n", law_fn, is_tr ? "p_0 " : "");
+        emit_proof_tactic(m, env, mf, mid, norder, order, is_vb, true, out);
       }
     }
     if (law->invariant_fn == MIR_NONE) continue;
@@ -181,83 +169,69 @@ static void emit_law_theorems(const MsVerifyLeanMeta *meta, uint32_t norder, con
       const uint32_t cid = law->constructors[k];
       const MirFunc *cf = &m->funcs.ptr[cid];
       if (!matches_filter(m, cf, meta->only_filter)) continue;
-      const MsSpan file = cf->loc.file < m->files.len ? m->files.ptr[cf->loc.file] : (MsSpan){0};
+      const MsSpan file = func_file(m, cf);
       const MsSpan cname = ms_names_span(&m->names, cf->name);
       const MirTyData *rd = mir_ty_data(m, mir_ty_unscoped(cf->ret));
       const bool ret_direct = cf->ret == law->mir_ty;
       const bool ret_alt = rd->kind == MK_ALTERNATIVE &&
                            (m->alts.ptr[rd->id].std == MSTD_OPTION || m->alts.ptr[rd->id].std == MSTD_RESULT);
-      if (!has_inv || !lifted_fn[cid] || (!ret_direct && !ret_alt)) {
-        ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u constructor %.*s\n\n",
-                           (int)file.len, file.ptr, ms_verify_func_line(cf), (int)cname.len, cname.ptr);
+      if (!has_inv || !env->lifted_fn[cid] || (!ret_direct && !ret_alt)) {
+        ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u constructor %.*s\n\n", (int)file.len, file.ptr,
+                           func_line(cf), (int)cname.len, cname.ptr);
         continue;
       }
-      ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u constructor %.*s\n", (int)file.len, file.ptr, ms_verify_func_line(cf), (int)cname.len, cname.ptr);
+      ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u constructor %.*s\n", (int)file.len, file.ptr, func_line(cf),
+                         (int)cname.len, cname.ptr);
       ms_strbuild_append_text(out, "theorem constructor_");
       ms_lean_ident(out, tname);
       ms_strbuild_append_byte(out, '_');
       ms_lean_ident(out, cname);
       ms_strbuild_printf(out, "_%u", cid);
-      for (uint32_t p = 0; p < cf->nparams; p++) {
-        const MirTy raw_pty = (p == 0 && mut_recv_fn[cid]) ? mut_recv_ty[cid] : cf->params[p].ty;
-        ms_strbuild_printf(out, " (p_%u : ", p);
-        ms_verify_emit_lean_type(m, raw_pty, out);
-        ms_strbuild_append_byte(out, ')');
-      }
-      for (uint32_t p = 0; p < cf->nparams; p++) {
-        const MirTy raw_pty = (p == 0 && mut_recv_fn[cid]) ? mut_recv_ty[cid] : cf->params[p].ty;
-        char pn[32];
-        snprintf(pn, sizeof pn, "p_%u", p);
-        ms_strbuild_printf(out, " (hp_%u : ", p);
-        ms_verify_emit_range_prop(m, raw_pty, pn, out);
-        ms_strbuild_append_byte(out, ')');
-        (void)ms_verify_emit_inv_hyps(meta, lifted_fn, cid, raw_pty, pn, "hInv", p, out);
-      }
+      (void)emit_fn_params_and_hyps(meta, env->lifted_fn, cid, cf, env->mut_recv_fn[cid], mut_recv_ty[cid], true, out);
       ms_strbuild_printf(out, " :\n    match ms_fn_%u", cid);
       for (uint32_t p = 0; p < cf->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
       if (ret_direct) {
-        ms_strbuild_printf(out, mut_recv_fn[cid]
-                                    ? " with\n    | .ok (_, v) => ms_fn_%u v = .ok true\n    | .error msg => msg = \"require() precondition failed\" := by\n"
-                                    : " with\n    | .ok v => ms_fn_%u v = .ok true\n    | .error msg => msg = \"require() precondition failed\" := by\n",
+        ms_strbuild_printf(out,
+                           env->mut_recv_fn[cid]
+                               ? " with\n    | .ok (_, v) => ms_fn_%u v = .ok true\n"
+                                 "    | .error msg => msg = \"require() precondition failed\" := by\n"
+                               : " with\n    | .ok v => ms_fn_%u v = .ok true\n"
+                                 "    | .error msg => msg = \"require() precondition failed\" := by\n",
                            law->invariant_fn);
       } else {
         const uint32_t ok_case = m->alts.ptr[rd->id].std == MSTD_OPTION ? 1u : 0u;
-        ms_strbuild_printf(out, mut_recv_fn[cid]
-                                    ? " with\n    | .ok (_, .c_%u v) => ms_fn_%u v = .ok true\n    | .ok _ => True\n    | .error msg => msg = \"require() precondition failed\" := by\n"
-                                    : " with\n    | .ok (.c_%u v) => ms_fn_%u v = .ok true\n    | .ok _ => True\n    | .error msg => msg = \"require() precondition failed\" := by\n",
+        ms_strbuild_printf(out,
+                           env->mut_recv_fn[cid]
+                               ? " with\n    | .ok (_, .c_%u v) => ms_fn_%u v = .ok true\n    | .ok _ => True\n"
+                                 "    | .error msg => msg = \"require() precondition failed\" := by\n"
+                               : " with\n    | .ok (.c_%u v) => ms_fn_%u v = .ok true\n    | .ok _ => True\n"
+                                 "    | .error msg => msg = \"require() precondition failed\" := by\n",
                            ok_case, law->invariant_fn);
       }
-      emit_proof_tactic(m, cf, cid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, true, out);
+      emit_proof_tactic(m, env, cf, cid, norder, order, is_vb, true, out);
     }
   }
 }
 
-bool ms_verify_lift_verify_block(const MsVerifyLeanMeta *meta, const MsVerifyBlockMir *vb, uint32_t vb_idx,
-                                 const bool *lifted_fn, const bool *mut_recv_fn, const bool *is_closure_fn,
-                                 const bool *iface_m_lifted, uint32_t max_iface_methods, MsStrBuild *out) {
+static bool lift_verify_block(const MsVerifyLeanMeta *meta, const MsVerifyBlockMir *vb, uint32_t vb_idx,
+                              const MsVerifyLiftEnv *env, uint32_t norder, const uint32_t *order, const bool *is_vb,
+                              MsStrBuild *out) {
   const MirModule *m = meta->module;
   const MirFunc *fn = &m->funcs.ptr[vb->func];
   const MsVerifyFuncInfo *vfi = &meta->finfo[vb->func];
   if ((vfi->has_loops && !vfi->counted_loop) || fn->blocks.len == 0) return false;
 
-  LiftCx c = {.m = m, .fn = fn, .lifted_fn = lifted_fn, .mut_recv_fn = mut_recv_fn,
-              .is_closure_fn = is_closure_fn, .iface_m_lifted = iface_m_lifted,
-              .max_iface_methods = max_iface_methods,
-              .scratch = ms_arena_new(), .is_verify_block = true};
-  mir_layouts_init(&c.layouts, m);
-  c.vals = MS_ARENA_NEW_ARRAY(&c.scratch, SymVal, fn->values.len + 1);
-  c.in_stack = MS_ARENA_NEW_ARRAY(&c.scratch, uint8_t, fn->blocks.len + 1);
-  if (vfi->counted_loop) {
-    c.is_loop_hdr = MS_ARENA_NEW_ARRAY(&c.scratch, uint8_t, fn->blocks.len + 1);
-    c.loop_stack = MS_ARENA_NEW_ARRAY(&c.scratch, LoopFrame, fn->blocks.len + 1);
-    ms_verify_collect_loop_headers(fn, c.is_loop_hdr);
-  }
-
+  LiftCx c;
+  ms_verify_lift_cx_init(&c, m, fn, env, vfi->counted_loop, true, false);
   MsStrBuild body = ms_strbuild_new();
   ms_verify_lift_block(&c, 0, 1, &body);
-  if (c.failed) { ms_strbuild_free(&body); mir_layouts_free(&c.layouts); ms_arena_free(&c.scratch); return false; }
+  if (c.failed) {
+    ms_strbuild_free(&body);
+    ms_verify_lift_cx_free(&c);
+    return false;
+  }
 
-  const MsSpan file = fn->loc.file < m->files.len ? m->files.ptr[fn->loc.file] : (MsSpan){0};
+  const MsSpan file = func_file(m, fn);
   ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u verify \"", (int)file.len, file.ptr, vb->pos.line);
   ms_lean_comment_span(out, vb->name);
   ms_strbuild_append_text(out, "\"\n");
@@ -285,7 +259,7 @@ bool ms_verify_lift_verify_block(const MsVerifyLeanMeta *meta, const MsVerifyBlo
     ms_strbuild_printf(out, " (hg_%u : ", g);
     ms_verify_emit_range_prop(m, c.givens[g].ty, gname, out);
     ms_strbuild_append_byte(out, ')');
-    if (ms_verify_emit_inv_hyps(meta, lifted_fn, vb->func, c.givens[g].ty, gname, "hInv", g, out)) any_inv = true;
+    if (emit_inv_hyps(meta, env->lifted_fn, vb->func, c.givens[g].ty, gname, g, out)) any_inv = true;
   }
   ms_strbuild_printf(out, " : ms_verify_%u", vb_idx);
   for (uint32_t g = 0; g < c.ngivens; g++) ms_strbuild_printf(out, " g_%u", g);
@@ -297,25 +271,14 @@ bool ms_verify_lift_verify_block(const MsVerifyLeanMeta *meta, const MsVerifyBlo
       any_iface = true;
     }
   }
-  ms_strbuild_printf(out, "  %ssimp only [ms_verify_%u", any_iface ? "all_goals " : "", vb_idx);
-  for (uint32_t f = 0; f < m->funcs.len; f++) {
-    if (lifted_fn[f]) ms_strbuild_printf(out, ", ms_fn_%u", f);
-  }
-  for (uint32_t iid = 0; iid < m->ifaces.len; iid++) {
-    if (ms_verify_is_liftable_iface(m, iid)) ms_strbuild_printf(out, ", MsIface_%u.inRange", iid);
-    for (uint32_t slot = 0; slot < max_iface_methods; slot++) {
-      if (iface_m_lifted[iid * max_iface_methods + slot]) ms_strbuild_printf(out, ", ms_iface_%u_m_%u", iid, slot);
-    }
-  }
-  ms_strbuild_printf(out, "]%s\n  %sms_prove\n\n", (any_iface || any_inv) ? " at *" : "", any_iface ? "all_goals " : "");
+  emit_tactic_tail(m, env, "ms_verify", vb_idx, MIR_NONE, norder, order, is_vb, any_iface, any_inv, out);
 
   ms_strbuild_free(&body);
-  mir_layouts_free(&c.layouts);
-  ms_arena_free(&c.scratch);
+  ms_verify_lift_cx_free(&c);
   return true;
 }
 
-void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
+void ms_verify_emit_lean_proofs(MsVerifyLeanMeta *meta, MsStrBuild *out) {
   const MirModule *m = meta->module;
   const MsVerifyLowered *low = meta->lowered;
   MsArena scratch = ms_arena_new();
@@ -334,6 +297,14 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     if (m->ifaces.ptr[iid].nmethods > max_iface_methods) max_iface_methods = m->ifaces.ptr[iid].nmethods;
   }
   bool *iface_m_lifted = MS_ARENA_NEW_ARRAY(&scratch, bool, (size_t)m->ifaces.len * max_iface_methods + 1);
+
+  const MsVerifyLiftEnv env = {
+      .lifted_fn = lifted_fn,
+      .mut_recv_fn = mut_recv_fn,
+      .is_closure_fn = is_closure_fn,
+      .iface_m_lifted = iface_m_lifted,
+      .max_iface_methods = max_iface_methods,
+  };
 
   if (low != NULL) {
     for (uint32_t i = 0; i < low->nlaws; i++) {
@@ -395,8 +366,7 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     for (uint32_t oi = 0; oi < norder; oi++) {
       const uint32_t fid = order[oi];
       if (is_vb[fid] || lifted_fn[fid]) continue;
-      if (ms_verify_lift_func(meta, fid, mut_recv_fn[fid], mut_recv_ty[fid], is_closure_fn[fid], lifted_fn,
-                              mut_recv_fn, is_closure_fn, iface_m_lifted, max_iface_methods, out)) {
+      if (ms_verify_lift_func(meta, fid, mut_recv_fn[fid], mut_recv_ty[fid], is_closure_fn[fid], &env, out)) {
         lifted_fn[fid] = true;
         progress = true;
       }
@@ -410,9 +380,8 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     for (uint32_t i = 0; i < low->nblocks; i++) {
       const MsVerifyBlockMir *vb = &low->blocks[i];
       if (!matches_filter(m, &m->funcs.ptr[vb->func], meta->only_filter)) continue;
-      if (!ms_verify_lift_verify_block(meta, vb, i, lifted_fn, mut_recv_fn, is_closure_fn, iface_m_lifted,
-                                       max_iface_methods, out)) {
-        const MsSpan file = m->funcs.ptr[vb->func].loc.file < m->files.len ? m->files.ptr[m->funcs.ptr[vb->func].loc.file] : (MsSpan){0};
+      if (!lift_verify_block(meta, vb, i, &env, norder, order, is_vb, out)) {
+        const MsSpan file = func_file(m, &m->funcs.ptr[vb->func]);
         ms_strbuild_printf(out, "-- @ms-verify-unverified %.*s:%u verify \"", (int)file.len, file.ptr, vb->pos.line);
         ms_lean_comment_span(out, vb->name);
         ms_strbuild_append_text(out, "\"\n\n");
@@ -420,8 +389,7 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     }
   }
 
-  emit_law_theorems(meta, norder, order, lifted_fn, is_vb, mut_recv_fn, mut_recv_ty, iface_m_lifted,
-                    max_iface_methods, out);
+  emit_law_theorems(meta, &env, norder, order, is_vb, mut_recv_ty, out);
 
   for (uint32_t oi = 0; oi < norder; oi++) {
     const uint32_t fid = order[oi];
@@ -430,7 +398,7 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     if (!matches_filter(m, fn, meta->only_filter)) continue;
     bool takes_fn_param = false;
     for (uint32_t p = 0; p < fn->nparams; p++) {
-      if (ms_verify_ty_has_fn(m, (p == 0 && mut_recv_fn[fid]) ? mut_recv_ty[fid] : fn->params[p].ty)) {
+      if (ms_verify_ty_has_fn(m, fn_param_ty(fn, p, mut_recv_fn[fid], mut_recv_ty[fid]))) {
         takes_fn_param = true;
         break;
       }
@@ -449,60 +417,27 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
       }
     }
     if ((meta->finfo[fid].trans_has_fault_sites || meta->finfo[fid].trans_has_indirect) && !has_req) continue;
-    const MsSpan file = fn->loc.file < m->files.len ? m->files.ptr[fn->loc.file] : (MsSpan){0};
+    const MsSpan file = func_file(m, fn);
     const MsSpan fname = ms_names_span(&m->names, fn->name);
-    if (!meta->finfo[fid].trans_has_fault_sites && !meta->finfo[fid].trans_has_indirect && !has_req) {
-      ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u fault_free %.*s\n", (int)file.len, file.ptr, ms_verify_func_line(fn), (int)fname.len, fname.ptr);
-      ms_strbuild_append_text(out, "theorem faultFree_");
-      ms_lean_ident(out, fname);
-      ms_strbuild_printf(out, "_%u", fid);
-      for (uint32_t p = 0; p < fn->nparams; p++) {
-        ms_strbuild_printf(out, " (p_%u : ", p);
-        ms_verify_emit_lean_type(m, (p == 0 && mut_recv_fn[fid]) ? mut_recv_ty[fid] : fn->params[p].ty, out);
-        ms_strbuild_append_byte(out, ')');
-      }
-      bool any_inv = false;
-      for (uint32_t p = 0; p < fn->nparams; p++) {
-        const MirTy raw_pty = (p == 0 && mut_recv_fn[fid]) ? mut_recv_ty[fid] : fn->params[p].ty;
-        char pn[32];
-        snprintf(pn, sizeof pn, "p_%u", p);
-        ms_strbuild_printf(out, " (hp_%u : ", p);
-        ms_verify_emit_range_prop(m, raw_pty, pn, out);
-        ms_strbuild_append_byte(out, ')');
-        if (ms_verify_emit_inv_hyps(meta, lifted_fn, fid, raw_pty, pn, "hInv", p, out)) any_inv = true;
-      }
-      ms_strbuild_printf(out, " : (ms_fn_%u", fid);
-      for (uint32_t p = 0; p < fn->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
-      ms_strbuild_append_text(out, ").isOk = true := by\n");
-      emit_proof_tactic(m, fn, fid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, any_inv, out);
-    } else {
-      ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u precond_safe %.*s\n", (int)file.len, file.ptr, ms_verify_func_line(fn), (int)fname.len, fname.ptr);
-      ms_strbuild_append_text(out, "theorem precondSafe_");
-      ms_lean_ident(out, fname);
-      ms_strbuild_printf(out, "_%u", fid);
-      for (uint32_t p = 0; p < fn->nparams; p++) {
-        const MirTy raw_pty = (p == 0 && mut_recv_fn[fid]) ? mut_recv_ty[fid] : fn->params[p].ty;
-        ms_strbuild_printf(out, " (p_%u : ", p);
-        ms_verify_emit_lean_type(m, raw_pty, out);
-        ms_strbuild_append_byte(out, ')');
-      }
-      bool any_inv = false;
-      for (uint32_t p = 0; p < fn->nparams; p++) {
-        const MirTy raw_pty = (p == 0 && mut_recv_fn[fid]) ? mut_recv_ty[fid] : fn->params[p].ty;
-        char pn[32];
-        snprintf(pn, sizeof pn, "p_%u", p);
-        ms_strbuild_printf(out, " (hp_%u : ", p);
-        ms_verify_emit_range_prop(m, raw_pty, pn, out);
-        ms_strbuild_append_byte(out, ')');
-        if (ms_verify_emit_inv_hyps(meta, lifted_fn, fid, raw_pty, pn, "hInv", p, out)) any_inv = true;
-      }
-      ms_strbuild_printf(out, " :\n    match ms_fn_%u", fid);
-      for (uint32_t p = 0; p < fn->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
-      ms_strbuild_append_text(out, " with\n    | .ok _ => True\n    | .error msg => msg = \"require() precondition failed\" := by\n");
-      emit_proof_tactic(m, fn, fid, norder, order, lifted_fn, is_vb, iface_m_lifted, max_iface_methods, any_inv, out);
-    }
+    const bool is_ff = !meta->finfo[fid].trans_has_fault_sites && !meta->finfo[fid].trans_has_indirect && !has_req;
+    ms_strbuild_printf(out, "-- @ms-verify-site %.*s:%u %s %.*s\n", (int)file.len, file.ptr, func_line(fn),
+                       is_ff ? "fault_free" : "precond_safe", (int)fname.len, fname.ptr);
+    ms_strbuild_append_text(out, is_ff ? "theorem faultFree_" : "theorem precondSafe_");
+    ms_lean_ident(out, fname);
+    ms_strbuild_printf(out, "_%u", fid);
+    const bool any_inv = emit_fn_params_and_hyps(meta, lifted_fn, fid, fn, mut_recv_fn[fid], mut_recv_ty[fid], true, out);
+    ms_strbuild_printf(out, is_ff ? " : (ms_fn_%u" : " :\n    match ms_fn_%u", fid);
+    for (uint32_t p = 0; p < fn->nparams; p++) ms_strbuild_printf(out, " p_%u", p);
+    ms_strbuild_append_text(out, is_ff
+                                     ? ").isOk = true := by\n"
+                                     : " with\n    | .ok _ => True\n"
+                                       "    | .error msg => msg = \"require() precondition failed\" := by\n");
+    emit_proof_tactic(m, &env, fn, fid, norder, order, is_vb, any_inv, out);
   }
 
+  meta->proven_count = 0;
+  meta->assumed_count = 0;
+  meta->unverified_count = 0;
   ms_strbuild_append_text(out, "def verifyReport : List VerifyEntry := [\n");
   bool first = true;
   for (size_t fi = 0; fi < nf; fi++) {
@@ -510,23 +445,34 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     if (fn->glue || !matches_filter(m, fn, meta->only_filter)) continue;
     const MsVerifyFuncInfo *fi_info = &meta->finfo[fi];
     const MsSpan fname = ms_names_span(&m->names, fn->name);
-    const MsSpan file = fn->loc.file < m->files.len ? m->files.ptr[fn->loc.file] : (MsSpan){0};
+    const MsSpan file = func_file(m, fn);
     const char *status = "VerifyStatus.unverified", *detail = "requires proof";
-    if (!fi_info->trans_has_fault_sites && fi_info->trust == MS_VT_PROVEN && !fi_info->trans_has_loops && !fi_info->trans_has_indirect) {
-      status = "VerifyStatus.proven"; detail = "fault-free (pure MIR)";
-    } else if (!fi_info->trans_has_fault_sites && !fi_info->trans_has_indirect && fi_info->trust == MS_VT_ASSUMED && !fi_info->trans_has_loops) {
-      status = "VerifyStatus.assumed"; detail = "fault-free under Manuscript runtime contracts";
+    if (!fi_info->trans_has_fault_sites && fi_info->trust == MS_VT_PROVEN && !fi_info->trans_has_loops &&
+        !fi_info->trans_has_indirect) {
+      status = "VerifyStatus.proven";
+      detail = "fault-free (pure MIR)";
+      meta->proven_count++;
+    } else if (!fi_info->trans_has_fault_sites && !fi_info->trans_has_indirect && fi_info->trust == MS_VT_ASSUMED &&
+               !fi_info->trans_has_loops) {
+      status = "VerifyStatus.assumed";
+      detail = "fault-free under Manuscript runtime contracts";
+      meta->assumed_count++;
     } else if (!fi_info->trans_has_fault_sites && !fi_info->trans_has_indirect && fi_info->counted_loop &&
                !fi_info->trans_has_uncounted_loop && fi_info->trust != MS_VT_UNVERIFIED) {
-      status = "VerifyStatus.assumed"; detail = "counted loop (use Manuscript.Loop.counted_up_fault_free / counted_down_fault_free)";
-    } else if (fi_info->unmodeled_extern_count > 0 || fi_info->trust == MS_VT_UNVERIFIED) {
-      detail = "calls unmodeled external/FFI function";
-    } else if (fi_info->trans_has_indirect) {
-      detail = "calls unresolved indirect closure or dynamic interface";
-    } else if (fi_info->trans_has_loops) {
-      detail = "general loop requires invariant and ranking function";
-    } else if (fi_info->trans_has_fault_sites) {
-      detail = "contains checked fault site requiring precondition proof";
+      status = "VerifyStatus.assumed";
+      detail = "counted loop (use Manuscript.Loop.counted_up_fault_free / counted_down_fault_free)";
+      meta->assumed_count++;
+    } else {
+      meta->unverified_count++;
+      if (fi_info->trust == MS_VT_UNVERIFIED) {
+        detail = "calls unmodeled external/FFI function";
+      } else if (fi_info->trans_has_indirect) {
+        detail = "calls unresolved indirect closure or dynamic interface";
+      } else if (fi_info->trans_has_loops) {
+        detail = "general loop requires invariant and ranking function";
+      } else if (fi_info->trans_has_fault_sites) {
+        detail = "contains checked fault site requiring precondition proof";
+      }
     }
     if (!first) ms_strbuild_append_text(out, ",\n");
     first = false;
@@ -534,7 +480,7 @@ void ms_verify_emit_lean_proofs(const MsVerifyLeanMeta *meta, MsStrBuild *out) {
     ms_lean_string(out, fname);
     ms_strbuild_append_text(out, ", kind := \"fn\", file := ");
     ms_lean_string(out, file);
-    ms_strbuild_printf(out, ", line := %u, status := %s, detail := \"%s\" }", ms_verify_func_line(fn), status, detail);
+    ms_strbuild_printf(out, ", line := %u, status := %s, detail := \"%s\" }", func_line(fn), status, detail);
   }
   ms_strbuild_append_text(out, "\n]\n\nend ManuscriptGen\n");
   ms_arena_free(&scratch);
