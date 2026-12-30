@@ -2,6 +2,9 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	base64_decode, latin1_decode from "@std/data/encoding.ms",
 	Headers, parse_headers from "@std/net/mime.ms",
+
+	unquote_rfc_string from "@std/internal/http/headers.ms",
+	hex_value from "@std/internal/text/ascii.ms",
 )
 
 /*
@@ -76,7 +79,7 @@ export fn parse_address(text &String) Address! {
 	}
 
 	if name.starts_with("\"") {
-		unquoted := unquote_display_name(name)
+		unquoted := unquote_rfc_string(name)
 		if unquoted == null {
 			return error(mail_error("mail: invalid address"))
 		}
@@ -93,40 +96,6 @@ export fn parse_address(text &String) Address! {
 	return ok(Address(
 		name: if name.is_empty() { null } else { decode_words(name) }, address: address
 	))
-}
-
-fn unquote_display_name(raw &String) String? {
-	bytes := raw.view_bytes()
-	n := bytes.length()
-	if n < 2 or bytes[0] != b'"' { return null }
-
-	var out = BytesBuilder()
-	var i UInt = 1
-	var closed = false
-
-	while i < n {
-		b := bytes[i]
-
-		if b == b'\\' {
-			if i + 1 >= n { return null }
-
-			out.append(bytes[i + 1])
-			i += 2
-			continue
-		}
-
-		if b == b'"' {
-			closed = i + 1 == n
-			break
-		}
-
-		out.append(b)
-		i += 1
-	}
-
-	if not closed { return null }
-
-	return out.build().decode_utf8()
 }
 
 fn valid_address(address &String) Bool {
@@ -368,39 +337,31 @@ fn decode_word(charset, encoding, payload &String) String? {
 	return null
 }
 
-fn hex_nibble(ch &String) UInt? {
-	if ch.length() != 1 { return null }
-
-	b := ch.view_bytes().get(0)
-	if b >= b'0' and b <= b'9' { return (b - b'0').to_uint64() }
-	if b >= b'A' and b <= b'F' { return (b - b'A' + 10).to_uint64() }
-	if b >= b'a' and b <= b'f' { return (b - b'a' + 10).to_uint64() }
-
-	return null
-}
-
 fn q_decode(payload &String) Bytes {
+	raw := payload.view_bytes()
+	n := raw.length()
 	var out = BytesBuilder()
-	chars := payload.chars()
+	out.reserve(n)
+
 	var i UInt = 0
 
-	while i < chars.length() {
-		c := chars[i]
+	while i < n {
+		b := raw[i]
 
-		if c == "_" {
+		if b == b'_' {
 			out.append(b' ')
-		} else if c == "=" and i + 2 < chars.length() {
-			hi := hex_nibble(chars[i + 1])
-			lo := hex_nibble(chars[i + 2])
+		} else if b == b'=' and i + 2 < n {
+			hi := hex_value(raw[i + 1])
+			lo := hex_value(raw[i + 2])
 
-			if hi != null and lo != null {
+			if hi >= 0 and lo >= 0 {
 				out.append((hi * 16 + lo).to_uint8_wrapping())
 				i += 2
 			} else {
 				out.append(b'=')
 			}
 		} else {
-			out.extend(c.view_bytes().values())
+			out.append(b)
 		}
 
 		i += 1

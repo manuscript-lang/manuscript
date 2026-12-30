@@ -1,9 +1,10 @@
 // ms: allow_effect ffi
 
 import (
+	ms_host_set_env, ms_host_unset_env,
 	msstd_process_environment_map from "@std/internal/abi/process.ms",
-	msstd_process_env, msstd_process_set_env,
-	msstd_process_unset_env from "@std/internal/process.ms",
+	msstd_process_env, valid_env_name from "@std/internal/process.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
 )
 
 /*
@@ -28,14 +29,18 @@ export fn env(name &String) String? {
 // processes started afterwards.
 // ms: effect std.env.write
 export fn set_env(name, value &String) Void! {
-	return msstd_process_set_env(name, value)
+	if not valid_env_name(name) or value.contains("\u{0}") {
+		return error(invalid_input())
+	}
+	return ms_host_set_env(name, value)
 }
 
 // Removes environment variable `name` from this process; removing an unset variable
 // succeeds. An empty name, or a name with `=` or NUL, returns EINVAL.
 // ms: effect std.env.write
 export fn unset_env(name &String) Void! {
-	return msstd_process_unset_env(name)
+	if not valid_env_name(name) { return error(invalid_input()) }
+	return ms_host_unset_env(name)
 }
 
 // Returns a new map of the process's current environment. An entry whose name or value

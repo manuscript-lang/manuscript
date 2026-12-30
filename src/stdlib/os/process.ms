@@ -14,11 +14,14 @@ import (
 	Os, os from "@std/os/system.ms",
 	Duration from "@std/time.ms",
 
+	msstd_fs_stat_raw from "@std/internal/abi/fs.ms",
 	* as proc_abi from "@std/internal/abi/process.ms",
 	SignalWatcher, SubprocessHandle from "@std/internal/abi/types.ms",
 	descriptor_read_stream, descriptor_write_stream from "@std/internal/io.ms",
-	* as proc_rt from "@std/internal/process.ms",
-	msstd_process_change_directory from "@std/internal/process.ms",
+	architecture_of, msstd_system_is_windows,
+	os_name_of from "@std/internal/process.ms",
+	invalid_input from "@std/internal/runtime/errors.ms",
+	has_nul from "@std/internal/text/ascii.ms",
 )
 
 // Captured exit status and standard output/error from a completed command.
@@ -147,17 +150,12 @@ fn Subprocess.wait(timeout &Duration?) Int! {
 // The child's peak resident set size in bytes, known once `wait` has returned its
 // exit status; 0 before that or when the host cannot report it.
 fn Subprocess.max_resident_bytes() UInt {
-	return (
-		proc_abi.msstd_process_subprocess_get(
-			self.raw, proc_rt.SUBPROCESS_MAX_RESIDENT
-		).to_uint64()
-		or 0
-	)
+	return proc_abi.msstd_process_subprocess_get(self.raw, 4).to_uint64() or 0
 }
 
 // The operating system id of the child, which `kill` and `send_signal` accept.
 fn Subprocess.pid() Int {
-	return proc_abi.msstd_process_subprocess_get(self.raw, proc_rt.SUBPROCESS_PID)
+	return proc_abi.msstd_process_subprocess_get(self.raw, 3)
 }
 
 // Sends `signal` to the child's process group, or its job object on Windows, and does
@@ -294,7 +292,7 @@ print(output.exit_code)
 export fn run(
 	program &String, arguments &List[String] = [], options &RunOptions = RunOptions()
 ) Promise[CommandOutput] {
-	spec := proc_rt.CommandSpec(
+	spec := CommandSpec(
 		program: program.clone(), arguments: arguments.clone(),
 		cwd: options.cwd.clone(), env: options.env.clone()
 	)
@@ -302,7 +300,7 @@ export fn run(
 	max_output := options.max_output_bytes
 	timeout := options.timeout.clone()
 	return promise(
-		() => proc_rt.msstd_process_command_run(spec, input, max_output, timeout),
+		() => command_run(spec, input, max_output, timeout),
 		options: PromiseOptions(placement: Placement.Here)
 	)
 }
@@ -320,15 +318,29 @@ export fn spawn(
 	program &String, arguments &List[String] = [],
 	options &SpawnOptions = SpawnOptions()
 ) Subprocess! {
-	spec := proc_rt.CommandSpec(
-		program: program.clone(), arguments: arguments.clone(),
-		cwd: options.cwd.clone(), env: options.env.clone()
-	)
-	return ok(Subprocess(
-		raw: proc_rt.msstd_process_command_spawn(
-			spec, options.stdin, options.stdout, options.stderr
-		)?
-	))
+	if not command_inputs_valid(program, arguments, options.cwd, options.env) {
+		return error(invalid_input())
+	}
+
+	raw := enrich_start_error(
+		proc_abi.msstd_process_command_spawn_raw(
+			program,
+			arguments,
+			options.stdin,
+			options.stdout,
+			options.stderr,
+			options.cwd,
+			not options.env.is_empty(),
+			if options.env.is_empty() {
+				List[String]()
+			} else {
+				build_command_env(options.env, true)
+			}
+		),
+		program,
+		options.cwd,
+	)?
+	return ok(Subprocess(raw: raw))
 }
 
 /*
@@ -364,7 +376,8 @@ export fn title() String! {
 // and macOS a title longer than the program's original command line is cut to fit.
 // ms: effect std.process.write
 export fn set_title(title &String) Void! {
-	return proc_rt.msstd_process_set_title(title)
+	if has_nul(title) or title.contains("\n") { return error(invalid_input()) }
+	return proc_abi.ms_host_set_title(title)
 }
 
 // Replaces the supplementary group list with the groups of `username` from the account
@@ -373,7 +386,20 @@ export fn set_title(title &String) Void! {
 // EACCES.
 // ms: effect std.process.write
 export fn initialize_groups(username &String, gid UInt) Void! {
-	return proc_rt.msstd_process_initialize_groups(username, gid)
+	if gid > 2147483647 or username.is_empty() or has_nul(username) {
+		return error(invalid_input())
+	}
+
+	res := proc_abi.ms_os_user_groups(username)
+	if res.is_error() and res.err().kind == "ENOENT" {
+		return error(Error(f"user: unknown user {username}"))
+	}
+
+	var groups = [gid]
+	for g in res? {
+		if not groups.contains(g) { groups.append(g) }
+	}
+	return set_groups(groups)
 }
 
 // Replaces the running process image with `program` using exactly the given `arguments`
@@ -386,14 +412,39 @@ export fn initialize_groups(username &String, gid UInt) Void! {
 export fn replace(
 	program &String, arguments &List[String], environment &Map[String, String]
 ) Void! {
-	return proc_rt.msstd_process_replace(program, arguments, environment)
+	if msstd_system_is_windows() {
+		return proc_abi.msstd_process_replace_raw(program, arguments, List[String]())
+	}
+	if not command_inputs_valid(program, arguments, null, environment) {
+		return error(invalid_input())
+	}
+
+	env_pairs := build_command_env(environment, false)
+	return enrich_start_error(
+		proc_abi.msstd_process_replace_raw(program, arguments, env_pairs), program, null
+	)
 }
 
 // Returns the process id, parent id, executable path, arguments, platform, and real and
 // effective user and group ids. Text that is not valid UTF-8 returns ENOTSUP.
 // ms: effect std.process.read
 export fn process_info() ProcessInfo! {
-	return proc_rt.msstd_process_info()
+	var pid = 0
+	var parent_pid = 0
+	exe := proc_abi.ms_host_executable_and_pids(pid, parent_pid)?
+	bits := proc_abi.msstd_sys_platform_bits()
+	arguments := proc_abi.ms_host_args(0)
+	var uid = 0
+	var gid = 0
+	var effective_uid = 0
+	var effective_gid = 0
+	proc_abi.ms_os_credentials(uid, gid, effective_uid, effective_gid)
+	return ok(ProcessInfo(
+		pid: pid, parent_pid: parent_pid, executable: exe, arguments: arguments,
+		os: os_name_of(bits), architecture: architecture_of(bits), uid: uid.to_uint64(),
+		gid: gid.to_uint64(), effective_uid: effective_uid.to_uint64(),
+		effective_gid: effective_gid.to_uint64()
+	))
 }
 
 // Sends `signal`, from 0 through 64, to process `pid`, a signed 32-bit id; other values
@@ -435,6 +486,8 @@ export fn resource_usage() ResourceUsage! {
 // EINVAL. Identity changes require OS permission and are ENOTSUP on Windows.
 // ms: effect std.process.write
 export fn set_identity(kind IdentityKind, id UInt) Void! {
+	if id > 2147483647 { return error(invalid_input()) }
+
 	code := match kind {
 		Uid => 0
 		Gid => 1
@@ -442,7 +495,7 @@ export fn set_identity(kind IdentityKind, id UInt) Void! {
 		Egid => 3
 	}
 
-	return proc_rt.msstd_process_set_identity(code, id)
+	return proc_abi.ms_os_set_identity(code, id.to_uint32_wrapping())
 }
 
 // Replaces the supplementary group list with the given numeric ids, each 0 through
@@ -450,7 +503,10 @@ export fn set_identity(kind IdentityKind, id UInt) Void! {
 // returns EACCES, and Windows returns ENOTSUP.
 // ms: effect std.process.write
 export fn set_groups(groups &List[UInt]) Void! {
-	return proc_rt.msstd_process_set_groups(groups)
+	for g in groups {
+		if g > 2147483647 { return error(invalid_input()) }
+	}
+	return proc_abi.ms_os_set_groups(groups)
 }
 
 // Returns the scheduling priority of process `pid` (0 means the calling process) as a
@@ -459,7 +515,8 @@ export fn set_groups(groups &List[UInt]) Void! {
 // platforms without priorities return ENOTSUP.
 // ms: effect std.process.read
 export fn get_priority(pid Int) Int! {
-	return proc_rt.msstd_system_get_priority(pid)
+	if pid < 0 or pid > 2147483647 { return error(invalid_input()) }
+	return proc_abi.ms_host_priority(pid)
 }
 
 // Sets the scheduling priority of process `pid` (0 means the calling process) to a
@@ -468,7 +525,10 @@ export fn get_priority(pid Int) Int! {
 // Windows maps the range to native priority classes.
 // ms: effect std.process.write
 export fn set_priority(pid, priority Int) Void! {
-	return proc_rt.msstd_system_set_priority(pid, priority)
+	if pid < 0 or pid > 2147483647 or priority < -20 or priority > 19 {
+		return error(invalid_input())
+	}
+	return proc_abi.ms_host_set_priority(pid, priority)
 }
 
 // The portable number the natives take for `signal`.
@@ -506,7 +566,10 @@ export fn working_directory() String! {
 // a denied path returns EACCES.
 // ms: effect std.process.write
 export fn change_directory(path &PathLike) Void! {
-	return msstd_process_change_directory(path.path_text())
+	text := path.path_text()
+	if text.is_empty() or has_nul(text) { return error(invalid_input()) }
+
+	return proc_abi.ms_host_chdir(text)
 }
 
 /*
@@ -594,4 +657,117 @@ fn runnable(path &String, windows Bool) Bool {
 	if windows { return true }
 
 	return access(path, 1).is_ok()
+}
+
+type CommandSpec {
+	program String
+	arguments List[String]
+	env Map[String, String]
+	cwd String?
+}
+
+fn env_valid(env &Map[String, String]) Bool {
+	for entry in env {
+		if entry.key.is_empty() or entry.key.contains("=") { return false }
+		if has_nul(entry.key) or has_nul(entry.value) { return false }
+	}
+
+	return true
+}
+
+fn command_inputs_valid(
+	program &String, arguments &List[String], cwd &String?, env &Map[String, String]
+) Bool {
+	if (
+		program.is_empty() or has_nul(program)
+		or arguments.any(argument => has_nul(argument))
+	) {
+		return false
+	}
+	if not env_valid(env) { return false }
+
+	dir := cwd
+	return dir == null or not (dir.is_empty() or has_nul(dir))
+}
+
+fn inherited_pairs(env &Map[String, String]) List[String] {
+	var pairs List[String] = []
+	win := msstd_system_is_windows()
+	var overridden = Map[String, Bool]()
+	overridden.reserve(env.length())
+
+	for entry in env {
+		key := if win { entry.key.upper() } else { entry.key.clone() }
+		overridden[key] = true
+	}
+
+	inherited := proc_abi.msstd_process_environment_map()
+	if inherited.is_error() { return pairs }
+
+	for entry in inherited.get() {
+		k := if win { entry.key.upper() } else { entry.key.clone() }
+		if not overridden.contains(k) { pairs.append(f"{entry.key}={entry.value}") }
+	}
+
+	return pairs
+}
+
+fn build_command_env(env &Map[String, String], inherit Bool) List[String] {
+	var pairs List[String] = if inherit { inherited_pairs(env) } else { [] }
+	for entry in env {
+		pairs.append(f"{entry.key}={entry.value}")
+	}
+	return pairs
+}
+
+fn enrich_start_error[T](res T!, program &String, cwd &String?) T! {
+	if res.is_ok() { return res }
+
+	err := res.err()
+	kind := err.kind.clone() or ""
+	if kind != "ENOENT" and kind != "EACCES" { return res }
+
+	prefix := if kind == "ENOENT" { "not found" } else { "permission denied" }
+	dir := cwd
+	if dir != null and msstd_fs_stat_raw(dir.view_bytes(), true).is_error() {
+		return error(Error(f"{prefix}: working directory {dir}", kind: kind))
+	}
+
+	return error(Error(f"{prefix}: {program}", kind: kind))
+}
+
+fn command_run(
+	spec &CommandSpec, input &Bytes, max_output_bytes UInt?, timeout &Duration?
+) CommandOutput! {
+	if not command_inputs_valid(spec.program, spec.arguments, spec.cwd, spec.env) {
+		return error(invalid_input())
+	}
+
+	limit := max_output_bytes or 9223372036854775807
+	var timeout_ns = -1
+	t := timeout
+
+	if t != null {
+		timeout_ns = t.nanos
+		if timeout_ns < 0 { return error(invalid_input()) }
+	}
+
+	return enrich_start_error(
+		proc_abi.msstd_process_command_run_raw(
+			spec.program,
+			spec.arguments,
+			input,
+			limit,
+			timeout_ns,
+			spec.cwd,
+			not spec.env.is_empty(),
+			if spec.env.is_empty() {
+				List[String]()
+			} else {
+				build_command_env(spec.env, true)
+			}
+		),
+		spec.program,
+		spec.cwd,
+	)
 }

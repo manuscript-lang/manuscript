@@ -267,27 +267,6 @@ export fn fs_read_link(path &Bytes) Bytes! {
 	return ms_fs_path_resolve(path, PATH_READLINK)
 }
 
-// The lines of `text` with `\n` or `\r\n` removed; an unterminated last line keeps a
-// trailing `\r`.
-export fn fs_split_lines(text &String) List[String] {
-	raw := text.view_bytes()
-	var out = List[String]()
-	var start UInt = 0
-
-	while start < raw.length() {
-		nl := raw.index_of_byte(10, start)
-		i := nl or raw.length()
-		var end = i
-		if nl != null and end > start and raw[end - 1] == b'\r' {
-			end -= 1
-		}
-		out.append(text.view(start, end).clone())
-		start = i + 1
-	}
-
-	return out
-}
-
 type WatchSource {
 	raw Ptr[FsWatcher]?
 }

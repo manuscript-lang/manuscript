@@ -20,19 +20,19 @@ export enum EscapeMode {
 	Zone
 	UserInfo
 	Query
+	Component
 	Fragment
 }
 
 // The punctuation `mode` leaves as it is. Letters, digits and `-._~` are never
-// escaped; the query mode escapes everything else.
+// escaped; query and component modes escape everything else.
 fn safe_punctuation(mode EscapeMode) String {
 	return match mode {
 		Path => "$&+=,/:;@"
 		Segment => "$&+=:@"
-		Host => "!\"$&'()*+,:;<=>[]"
-		Zone => "!\"$&'()*+,:;<=>[]"
+		Host | Zone => "!\"$&'()*+,:;<=>[]"
 		UserInfo => "$&+=,;"
-		Query => ""
+		Query | Component => ""
 		Fragment => "!$&()*+,/:;=?@"
 	}
 }
@@ -175,12 +175,8 @@ export fn unescape(text &Bytes, mode EscapeMode) Bytes? {
 
 // The bytes `data[start..stop]`.
 export fn sub(data &Bytes, start, stop UInt) Bytes {
-	if start > stop or stop > data.length() { return empty() }
+	if start > stop or stop > data.length() { return Bytes() }
 	return data.view(start, stop).clone()
-}
-
-export fn empty() Bytes {
-	return "".to_bytes()
 }
 
 // The index of the last `byte` in `data`, or null.

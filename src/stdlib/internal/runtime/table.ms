@@ -187,21 +187,6 @@ fn Table[E].slot_count() UInt {
 	return self.used
 }
 
-// Returns the index bitmask (0 when empty).
-fn Table[E].index_mask() UInt {
-	return self.mask
-}
-
-// Reports whether the table has an index allocated.
-fn Table[E].has_index() Bool {
-	return self.index != null
-}
-
-// Reads the index word at `pos` (bounds-checked against `mask + 1`).
-fn Table[E].bucket_at(pos UInt) UInt64 {
-	return buf_view_at[UInt64](self.index, self.mask + 1, pos)
-}
-
 // Reports whether entry slot `at` is currently live.
 fn Table[E].is_live(at UInt) Bool {
 	if at >= self.used { return false }

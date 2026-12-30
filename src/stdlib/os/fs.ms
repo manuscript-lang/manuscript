@@ -364,7 +364,7 @@ fn FileHandle.read_lines(max_bytes, max_lines UInt?) List[String]! {
 		if total > max_lines { return error(limit_exceeded()) }
 	}
 
-	return ok(fs_rt.fs_split_lines(text))
+	return ok(text.lines().map(line => line.clone()))
 }
 
 type FileSource {

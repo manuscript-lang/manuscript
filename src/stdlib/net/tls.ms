@@ -2,7 +2,7 @@
 
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
-	base64_decode from "@std/data/encoding.ms",
+	base64_decode, hex_encode from "@std/data/encoding.ms",
 	Timestamp from "@std/time.ms",
 	is_ascii_alnum from "@std/unicode.ms",
 
@@ -77,11 +77,11 @@ export type TlsOptions {
 // ---- Certificate parsing & verification ----
 
 fn describe_der(der Bytes) CertificateInfo? {
-	info := cert_describe(der)
+	info := ms_cert_describe(der)
 	if info == null { return null }
 
 	return CertificateInfo(
-		subject: info.subject.clone(), issuer: info.issuer.clone(),
+		subject: dn_text(info.subject), issuer: dn_text(info.issuer),
 		dns_names: info.dns_names.clone(),
 		not_before: Timestamp(seconds: info.not_before, nanos: 0),
 		not_after: Timestamp(seconds: info.not_after, nanos: 0), der: der
@@ -256,17 +256,11 @@ fn append_unknown_attribute(var out &BytesBuilder, extra &DnExtra) Void {
 	var header = BytesBuilder()
 	header.append((if is_plain_text(val) { 0x13 } else { 0x0c }).to_uint8_wrapping())
 	append_der_length(header, n)
-
-	hbytes := header.build()
 	out.append_bytes(extra.oid.view_bytes())
 	out.append(b'=')
 	out.append(b'#')
-	for i in 0..hbytes.length() {
-		out.append_bytes(hbytes.get(i).to_hex().pad_start(2, "0").view_bytes())
-	}
-	for i in 0..n {
-		out.append_bytes(val.get(i).to_hex().pad_start(2, "0").view_bytes())
-	}
+	out.append_bytes(hex_encode(header.build()).view_bytes())
+	out.append_bytes(hex_encode(val).view_bytes())
 }
 
 // The label of each attribute type that may repeat, in RFC 2253 order.
@@ -347,25 +341,6 @@ fn dn_text(entries &List[MsDnEntry]) String {
 	}
 
 	return out.drain().decode_utf8() or ""
-}
-
-// The identity and validity (seconds since the epoch) of a DER certificate.
-type CertParts {
-	subject, issuer String
-	dns_names List[String]
-	not_before, not_after Int
-}
-
-// The parsed fields of the DER certificate `der`; null when it is not one.
-fn cert_describe(der &Bytes) CertParts? {
-	info := ms_cert_describe(der)
-	if info == null { return null }
-
-	return CertParts(
-		subject: dn_text(info.subject), issuer: dn_text(info.issuer),
-		dns_names: info.dns_names.clone(), not_before: info.not_before,
-		not_after: info.not_after
-	)
 }
 
 // Verifies the PEM `chain_pem` for `server_name` against `roots_pem` (empty: the system

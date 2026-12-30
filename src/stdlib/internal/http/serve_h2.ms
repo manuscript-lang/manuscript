@@ -16,7 +16,7 @@ import (
 	msrt_shield_exit from "@std/internal/abi/runtime.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	H2Session, MsH2Event, MsH2Field, ServeConn from "@std/internal/abi/types.ms",
-	header_eq_ci_range, header_valid_name_range,
+	header_eq_ci, header_valid_name_range,
 	header_valid_value_range from "@std/internal/http/headers.ms",
 	CONN_IS_CLOSING, CONN_MAX_BODY, CONN_MAX_HEADER, CONN_SET_H2_ACTIVE_STREAMS,
 	CONN_TIMEOUT_NS, CONN_UNREAD_LEN, H2Conn, H2Stream, ServeEx, admission_problem,
@@ -122,7 +122,7 @@ fn var H2Head.regular(hold nb, vb &Bytes, max_body Int) Void {
 		return
 	}
 
-	if header_eq_ci_range(nb, 0, nb.length(), "content-length".view_bytes()) {
+	if header_eq_ci(nb, "content-length") {
 		self.content_length(vb, max_body)
 		if self.status != 0 { return }
 	}
@@ -141,13 +141,6 @@ fn var H2Head.field(hold nb, vb &Bytes, max_body Int) Void {
 	}
 }
 
-fn is_connection_header(hold nb &Bytes) Bool {
-	for name in CONNECTION_HEADERS {
-		if header_eq_ci_range(nb, 0, nb.length(), name.view_bytes()) { return true }
-	}
-	return false
-}
-
 fn regular_field_problem(hold nb, vb &Bytes) String {
 	nlen := nb.length()
 	if (
@@ -156,14 +149,10 @@ fn regular_field_problem(hold nb, vb &Bytes) String {
 	) {
 		return "invalid HTTP/2 header"
 	}
-	if CONNECTION_HEADERS.any(
-		name => header_eq_ci_range(nb, 0, nlen, name.view_bytes())
-	) {
+	if CONNECTION_HEADERS.any(name => header_eq_ci(nb, name)) {
 		return "forbidden connection header in HTTP/2"
 	}
-
-	is_te := header_eq_ci_range(nb, 0, nlen, "te".view_bytes())
-	if is_te and not header_eq_ci_range(vb, 0, vb.length(), "trailers".view_bytes()) {
+	if header_eq_ci(nb, "te") and not header_eq_ci(vb, "trailers") {
 		return "invalid TE header in HTTP/2"
 	}
 

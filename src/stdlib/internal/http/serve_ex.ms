@@ -6,19 +6,20 @@ import (
 	HttpHeaders, headers from "@std/net/http.ms",
 
 	msrt_bytes_from_ptr from "@std/internal/abi/c.ms",
-	ms_net_handle_free, ms_serve_int_to_ptr, ms_serve_rt_conn_consume,
-	ms_serve_rt_conn_get, ms_serve_rt_conn_write_ptr, msstd_net_handle_close,
-	msstd_serve_rt_conn_hijack, msstd_serve_rt_conn_take_hijacked,
+	ms_serve_int_to_ptr, ms_serve_rt_conn_consume, ms_serve_rt_conn_get,
+	ms_serve_rt_conn_write_ptr, msstd_serve_rt_conn_hijack,
+	msstd_serve_rt_conn_take_hijacked,
 	msstd_serve_rt_conn_unread from "@std/internal/abi/net.ms",
 	MS_STATUS_OK from "@std/internal/abi/status.ms",
 	NetHandle from "@std/internal/abi/types.ms",
 	H1_BODY_NONE from "@std/internal/http/h1_body.ms",
 	h1_method_name from "@std/internal/http/h1_parse.ms",
-	head_first_line, head_line, header_canonical_name, header_eq_ci_range,
+	head_first_line, head_line, header_canonical_name, header_eq_ci,
 	header_valid_value_range from "@std/internal/http/headers.ms",
 	CONN_UNREAD_LEN, ServeEx, body_allowed, ex_slot_from_addr, ex_view,
 	status_to_error from "@std/internal/http/serve.ms",
-	flush_h1_first, read_h1_body, write_h1_body from "@std/internal/http/serve_h1.ms",
+	close_hijacked, flush_h1_first, read_h1_body,
+	write_h1_body from "@std/internal/http/serve_h1.ms",
 	flush_h2_first, read_h2_body,
 	write_h2_body from "@std/internal/http/serve_h2_io.ms",
 	http_detect_content_type from "@std/internal/http/wire.ms",
@@ -27,11 +28,10 @@ import (
 	ptr_ref from "@std/internal/runtime/mem.ms",
 )
 
-fn is_reserved_header_name(hold bv &Bytes, off, n UInt) Bool {
+fn is_reserved_header_name(hold bv &Bytes) Bool {
 	return (
-		header_eq_ci_range(bv, off, n, "Content-Length".view_bytes())
-		or header_eq_ci_range(bv, off, n, "Transfer-Encoding".view_bytes())
-		or header_eq_ci_range(bv, off, n, "Connection".view_bytes())
+		header_eq_ci(bv, "Content-Length") or header_eq_ci(bv, "Transfer-Encoding")
+		or header_eq_ci(bv, "Connection")
 	)
 }
 
@@ -42,7 +42,7 @@ fn check_response_headers(hold hdrs &HttpHeaders, limit UInt) Int {
 
 	for name in hdrs.names() {
 		nb := name.view_bytes()
-		if is_reserved_header_name(nb, 0, nb.length()) { return 1 }
+		if is_reserved_header_name(nb) { return 1 }
 
 		for value in hdrs.get_all_bytes(name) or [] {
 			bytes += nb.length() + value.length() + 4
@@ -148,14 +148,7 @@ export fn serve_exchange_close(addr Int) Void {
 	ex.response_closed = true
 
 	rc := ex.rt_conn
-	if rc == null { return }
-
-	hc := msstd_serve_rt_conn_take_hijacked(rc)
-
-	if hc != null {
-		msstd_net_handle_close(hc)
-		ms_net_handle_free(hc)
-	}
+	if rc != null { close_hijacked(rc) }
 }
 
 export fn serve_exchange_upgrade_flags(addr Int) Int {

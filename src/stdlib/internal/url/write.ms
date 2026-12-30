@@ -4,8 +4,8 @@ import (
 	is_ascii_alnum from "@std/unicode.ms",
 
 	ascii_letter, ascii_lower_bytes from "@std/internal/text/ascii.ms",
-	EscapeMode, dot_count_range, empty, escape, is_star, last_index, lower_host,
-	read_path, read_url, starts_with, sub, unescape, valid_encoded,
+	EscapeMode, dot_count_range, escape, is_star, last_index, lower_host, read_path,
+	read_url, starts_with, sub, unescape, valid_encoded,
 	valid_query from "@std/internal/url/read.ms",
 )
 
@@ -125,7 +125,7 @@ fn scheme_byte(c Int) Bool {
 	return is_ascii_alnum(c) or c == 43 or c == 45 or c == 46
 }
 
-export fn name_byte(c Int) Bool {
+fn name_byte(c Int) Bool {
 	return is_ascii_alnum(c) or c == 45 or c == 46 or c == 95 or c == 126
 }
 
@@ -263,7 +263,7 @@ fn dot_segments(full &Bytes) Segments {
 // Joins paths: `base` and `reference` are escaped paths.
 fn resolve_path(base, reference &Bytes) Bytes {
 	full := joined_path(base, reference)
-	if full.is_empty() { return empty() }
+	if full.is_empty() { return Bytes() }
 
 	segments := dot_segments(full)
 	starts := segments.starts
@@ -308,7 +308,7 @@ fn resolve_relative(base, r &Url, var url &Url) Bytes? {
 // `url`.
 fn reference_path(base, r &Url, var url &Url) Bytes? {
 	if not r.scheme.is_empty() or not r.host.is_empty() or r.port != null {
-		return resolve_path(r.path.view_bytes(), empty())
+		return resolve_path(r.path.view_bytes(), Bytes())
 	}
 	return resolve_relative(base, r, url)
 }

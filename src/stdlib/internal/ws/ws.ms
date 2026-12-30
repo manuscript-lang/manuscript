@@ -544,26 +544,6 @@ fn checked_url(url &String, options &WsDialOptions) ParsedWsUrl? {
 	return ws_parse_url(url)
 }
 
-fn has_head_end(data &Bytes, from UInt) Bool {
-	if data.length() < 4 { return false }
-
-	stop := data.length() - 3
-	var i = from
-
-	while i < stop {
-		if (
-			data[i] == b'\r' and data[i + 1] == b'\n' and data[i + 2] == b'\r'
-			and data[i + 3] == b'\n'
-		) {
-			return true
-		}
-
-		i += 1
-	}
-
-	return false
-}
-
 // The server's response head, read from `conn`.
 fn read_response_head(conn Ptr[NetHandle]?, start UInt, budget Int?) ResponseHead! {
 	var buf = BytesBuilder()
@@ -574,7 +554,7 @@ fn read_response_head(conn Ptr[NetHandle]?, start UInt, budget Int?) ResponseHea
 
 		if (
 			buf.length() > WS_HEAD_LIMIT
-			or has_head_end(buf.view(0, buf.length()), from)
+			or buf.view(from, buf.length()).index_of("\r\n\r\n".view_bytes()) != null
 		) {
 			head := ws_parse_response_head(buf.view(0, buf.length()), WS_HEAD_LIMIT)?
 			if head != null { return ok(head) }

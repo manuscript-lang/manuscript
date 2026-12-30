@@ -69,15 +69,15 @@ fn split_time(sec, ns Int) Timestamp {
 }
 
 fn kind_of_mode(mode UInt) FileKind {
-	fmt := mode / 4096
-	if fmt == 4 { return FileKind.Directory }
-	if fmt == 10 { return FileKind.Symlink }
-	if fmt == 1 { return FileKind.Fifo }
-	if fmt == 12 { return FileKind.Socket }
-	if fmt == 6 { return FileKind.BlockDevice }
-	if fmt == 2 { return FileKind.CharDevice }
-
-	return FileKind.File
+	return match mode / 4096 {
+		4 => FileKind.Directory
+		10 => FileKind.Symlink
+		1 => FileKind.Fifo
+		12 => FileKind.Socket
+		6 => FileKind.BlockDevice
+		2 => FileKind.CharDevice
+		_ => FileKind.File
+	}
 }
 
 fn fs_build_file_info(name String, raw &MsFsStatRaw) FileInfo {
@@ -163,7 +163,7 @@ export fn scan_directory_entries(
 	if st.is_error() {
 		return error(wrap_fs_error(st.err(), path))
 	}
-	if st.get().mode / 4096 != 4 {
+	if not is_dir_mode(st.get().mode) {
 		return error(wrap_fs_error(invalid_input(), path))
 	}
 
@@ -182,21 +182,15 @@ export fn scan_directory_entries(
 // Owner-only access (0700) for directories made on the caller's behalf.
 PRIVATE_DIR_MODE Int := 448
 
-fn empty_bytes() Bytes {
-	return Bytes([])
-}
-
 fn is_dir_at(path &Bytes) Bool {
 	st := msstd_fs_stat_raw(path, true)
-	if info := st { return info.mode / 4096 == 4 }
+	if info := st { return is_dir_mode(info.mode) }
 
 	return false
 }
 
 fn mkdir_one(path &Bytes) Void! {
-	return msstd_fs_path_op(
-		PATH_OP_MKDIR, path, empty_bytes(), PRIVATE_DIR_MODE, 0, false
-	)
+	return msstd_fs_path_op(PATH_OP_MKDIR, path, Bytes(), PRIVATE_DIR_MODE, 0, false)
 }
 
 fn mkdir_recursive(path &Bytes, depth UInt) Void! {
@@ -308,7 +302,7 @@ fn removal_target(given &Bytes) Bytes! {
 }
 
 fn remove_leaf(path &Bytes) Void! {
-	return msstd_fs_path_op(PATH_OP_REMOVE, path, empty_bytes(), 0, 0, false)
+	return msstd_fs_path_op(PATH_OP_REMOVE, path, Bytes(), 0, 0, false)
 }
 
 fn remove_child(child &Bytes, depth UInt) Void! {
@@ -377,7 +371,7 @@ export fn fs_create_link(path, target &Bytes) Void! {
 
 export fn fs_chmod(path &Bytes, mode UInt, follow Bool) Void! {
 	return msstd_fs_path_op(
-		PATH_OP_CHMOD, path, empty_bytes(), mode.to_int() or -1, 0, follow
+		PATH_OP_CHMOD, path, Bytes(), mode.to_int() or -1, 0, follow
 	).map_error(e => wrap_fs_error(e, lossy_utf8(path)))
 }
 
@@ -506,7 +500,7 @@ export fn fs_file_write_vectors(
 ) Void! {
 	if buffers.is_empty() {
 		at := offset or 0
-		return msstd_fs_file_write(file, at, empty_bytes(), offset != null)
+		return msstd_fs_file_write(file, at, Bytes(), offset != null)
 	}
 
 	var cur = offset

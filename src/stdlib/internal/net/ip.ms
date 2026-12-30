@@ -302,34 +302,15 @@ export fn join_host_port(host &String, port Int) String {
 }
 
 fn ip_mask(ip &ParsedIp, bits Int) ParsedIp {
-	var size UInt = 4
-	if ip.v6 { size = 16 }
-
+	size UInt := if ip.v6 { 16 } else { 4 }
 	var out = BytesBuilder()
 	out.reserve(size)
 
 	for i in 0..size {
 		start_bit := (8 * i).to_int() or 0
-		var keep = 0
-
-		if bits >= start_bit + 8 {
-			keep = 8
-		} else if bits > start_bit {
-			keep = bits - start_bit
-		}
-
-		orig := ip.bytes.get(i).to_int()
-		var masked = 0
-
-		if keep == 8 {
-			masked = orig
-		} else if keep > 0 {
-			var step = 1
-			for bit_idx in 0..(8 - keep) { step *= 2 }
-			masked = orig - (orig % step)
-		}
-
-		out.append(masked.to_uint8_wrapping())
+		keep := (bits - start_bit).clamp(0, 8)
+		mask := if keep == 0 { 0 } else { (0xFF << (8 - keep)) & 0xFF }
+		out.append((ip.bytes.get(i).to_int() & mask).to_uint8_wrapping())
 	}
 
 	return ParsedIp(v6: ip.v6, bytes: out.build())
@@ -358,31 +339,20 @@ type IpWords {
 }
 
 export fn ip_pack_u64(raw &Bytes) IpWords {
-	var hi UInt64 = 0
-	var lo UInt64 = 0
-	n := raw.length().to_int() or 0
-
-	for i in 0..n {
-		b := raw.get(i.to_uint64() or 0).to_uint64()
-
-		if i < 8 {
-			hi = hi | (b << (56 - i * 8))
-		} else if i < 16 {
-			lo = lo | (b << (56 - (i - 8) * 8))
-		}
+	if raw.length() >= 16 {
+		return IpWords(hi: raw.uint64_be(0).get_or(0), lo: raw.uint64_be(8).get_or(0))
 	}
-
-	return IpWords(hi: hi, lo: lo)
+	return IpWords(hi: raw.uint32_be(0).get_or(0).to_uint64() << 32, lo: 0)
 }
 
 fn ip_unpack_u64(v6 Bool, hi, lo UInt64) ParsedIp {
 	var out = BytesBuilder()
-	count := if v6 { 16 } else { 4 }
 
-	for i in 0..count {
-		w := if i < 8 { hi } else { lo }
-		shift := 56 - (i % 8) * 8
-		out.append(((w >> shift) & 255).to_uint8_wrapping())
+	if v6 {
+		out.append_uint64_be(hi)
+		out.append_uint64_be(lo)
+	} else {
+		out.append_uint32_be((hi >> 32).to_uint32_wrapping())
 	}
 
 	return ParsedIp(v6: v6, bytes: out.build())
