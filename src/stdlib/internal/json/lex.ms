@@ -2,7 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 
 	ascii_json_space, first_string_special,
-	hex_value from "@std/internal/text/ascii.ms",
+	parse_hex_digits from "@std/internal/text/ascii.ms",
 	append_utf8 from "@std/internal/text/utf8.ms",
 )
 
@@ -19,24 +19,6 @@ type UPair {
 	cp Int
 }
 
-// The value of the four hex digits at `at`, or null when they are not all there.
-fn parse_hex4(raw &Bytes, n, at UInt) Int? {
-	if at + 4 > n { return null }
-
-	var v = 0
-	var i = at
-
-	while i < at + 4 {
-		d := hex_value(raw[i])
-		if d < 0 { return null }
-
-		v = (v << 4) | d
-		i += 1
-	}
-
-	return v
-}
-
 // The low half of a surrogate pair that must follow the high half ending at `pos`, or
 // null.
 fn low_surrogate(raw &Bytes, n, pos UInt) Int? {
@@ -44,7 +26,7 @@ fn low_surrogate(raw &Bytes, n, pos UInt) Int? {
 		return null
 	}
 
-	lo := parse_hex4(raw, n, pos + 3)
+	lo := parse_hex_digits(raw, pos + 3, 4)
 	if lo == null or lo < 0xDC00 or lo > 0xDFFF { return null }
 
 	return lo
@@ -53,7 +35,7 @@ fn low_surrogate(raw &Bytes, n, pos UInt) Int? {
 // Decodes the `\u` escape whose `u` is at `u_pos`; `pos` is its last byte. Null when
 // invalid.
 fn decode_u_pair(raw &Bytes, n, u_pos UInt) UPair? {
-	u := parse_hex4(raw, n, u_pos + 1)
+	u := parse_hex_digits(raw, u_pos + 1, 4)
 	if u == null or (u >= 0xDC00 and u <= 0xDFFF) { return null }
 
 	pos := u_pos + 4

@@ -100,10 +100,7 @@ fn var ByteScanner.skip_while(predicate fn(UInt8) Bool) UInt {
 // slice with no copy.
 fn var ByteScanner.take_while(predicate fn(UInt8) Bool) &Bytes {
 	start := self.pos
-	n := self.src.length()
-	while self.pos < n and predicate(self.src[self.pos]) {
-		self.pos += 1
-	}
+	void self.skip_while(predicate)
 	return self.src.view(start, self.pos)
 }
 
@@ -264,14 +261,8 @@ fn var TextScanner.skip_while(predicate fn(UInt8) Bool) UInt {
 // `&String` view with no copy.
 fn var TextScanner.take_while(predicate fn(UInt8) Bool) &String {
 	start := self.pos
-	var pos = start
-	bytes := self.src.view_bytes()
-	n := bytes.length()
-	while pos < n and predicate(bytes[pos]) {
-		pos += 1
-	}
-	self.pos = pos
-	return self.src.view(start, pos)
+	void self.skip_while(predicate)
+	return self.src.view(start, self.pos)
 }
 
 // Advances up to (but not consuming) the next occurrence of ASCII `target`, or to EOF,

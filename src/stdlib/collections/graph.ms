@@ -73,10 +73,7 @@ fn build_adj(count UInt, edges fn(UInt32) List[UInt32]) List[List[UInt32]] {
 }
 
 fn compute_indegrees(count UInt, adj &List[List[UInt32]]) List[UInt32] {
-	var indegree = List[UInt32](reserve: count)
-	for _i in 0..count {
-		indegree.append(0)
-	}
+	var indegree List[UInt32] = [0].repeated(count)
 
 	for ns in adj {
 		for v in ns {
@@ -128,21 +125,10 @@ fn drain_topo(
 }
 
 fn new_tarjan(count UInt) TarjanState {
-	var disc = List[UInt32](reserve: count)
-	var low = List[UInt32](reserve: count)
-	var on_stack = List[Bool](reserve: count)
-	var edge_at = List[UInt](reserve: count)
-
-	for _i in 0..count {
-		disc.append(UNVISITED)
-		low.append(UNVISITED)
-		on_stack.append(false)
-		edge_at.append(0)
-	}
-
 	return TarjanState(
-		disc: disc, low: low, on_stack: on_stack, edge_at: edge_at, timer: 0, stack: [],
-		call_stack: [], components: []
+		disc: [UNVISITED].repeated(count), low: [UNVISITED].repeated(count),
+		on_stack: [false].repeated(count), edge_at: [0].repeated(count), timer: 0,
+		stack: [], call_stack: [], components: []
 	)
 }
 
@@ -272,15 +258,7 @@ fn search_cycle_from(
 fn find_cycle(
 	count UInt, adj &List[List[UInt32]], indegree &List[UInt32]
 ) List[UInt32] {
-	var color = List[UInt8](reserve: count)
-	var edge_at = List[UInt](reserve: count)
-
-	for _i in 0..count {
-		color.append(0)
-		edge_at.append(0)
-	}
-
-	var state = CycleState(color: color, edge_at: edge_at)
+	var state = CycleState(color: [0].repeated(count), edge_at: [0].repeated(count))
 
 	for start in 0..count {
 		if indegree[start] == 0 or state.color[start] != 0 { continue }

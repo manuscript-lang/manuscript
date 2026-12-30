@@ -65,13 +65,6 @@ fn var ByteCursor.eat(b UInt8) Bool {
 	return true
 }
 
-fn var ByteCursor.skip_ascii_space() Void {
-	n := self.raw.length()
-	while self.at < n and ascii_space(self.raw[self.at]) {
-		self.at += 1
-	}
-}
-
 fn var ByteCursor.skip_blanks() Void {
 	n := self.raw.length()
 
@@ -145,6 +138,30 @@ export fn hex_value(c UInt8) Int {
 	if c >= b'a' and c <= b'f' { return (c - b'a').to_int() + 10 }
 
 	return -1
+}
+
+// The value of `count` hex digits at `at`, or null when fewer remain or any is not hex.
+export fn parse_hex_digits(raw &Bytes, at, count UInt) Int? {
+	if at + count > raw.length() { return null }
+
+	var value = 0
+
+	for i in at..(at + count) {
+		digit := hex_value(raw[i])
+		if digit < 0 { return null }
+
+		value = (value << 4) | digit
+	}
+
+	return value
+}
+
+// Whether `raw` has `target` starting at `pos`.
+export fn bytes_match_at(raw &Bytes, pos UInt, target &Bytes) Bool {
+	return (
+		pos + target.length() <= raw.length()
+		and raw.view(pos, pos + target.length()) == target
+	)
 }
 
 // The lowercase hex digit for `v` in 0..16.

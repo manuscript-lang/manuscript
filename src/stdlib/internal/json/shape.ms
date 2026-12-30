@@ -7,7 +7,7 @@ import (
 	CChar, ConstPtr, Ptr, const_pointer_to, list_ptr, pointer_to from "@std/c.ms",
 
 	memcpy, memset, ms_alloc_zeroed from "@std/internal/abi/c.ms",
-	msstd_bigint_parse_dec, msstd_decimal_parse_slot,
+	ms_os_parse_f32, msstd_bigint_parse_dec, msstd_decimal_parse_slot,
 	msstd_sh_set_str from "@std/internal/abi/data.ms",
 	msrt_shared_free_shell from "@std/internal/abi/runtime.ms",
 	cidr_parse, ip_normalize, ip_pack_u64, ip_parse from "@std/internal/net/ip.ms",
@@ -588,4 +588,36 @@ export fn jr_decode_num(kind Int, text &String, slot Ptr[Void]) Bool {
 	}
 
 	return false
+}
+
+// Whether `v` fits an integer `size` bytes wide (unsigned when `kind` is `SH_UINT`).
+export fn jr_int_fits(kind Int, size UInt, v Int) Bool {
+	if size >= 8 { return true }
+
+	bits := (size * 8).to_int() or 64
+	if kind == SH_UINT { return v >= 0 and v < (1 << bits) }
+
+	half := 1 << (bits - 1)
+	return v >= -half and v < half
+}
+
+// Parses `text` (already validated by `valid_float_text`) as a finite 32- or 64-bit
+// float and writes it into `slot`.
+// ms: allow MSL143 the shape walker reads erased memory by byte offset
+export fn jr_write_float(size UInt, text &String, slot Ptr[Void]) Bool {
+	if size == 4 {
+		fv := ms_os_parse_f32(text)
+		if not fv.is_finite() { return false }
+
+		var x = fv
+		void memcpy(slot, const_pointer_to(x), 4)
+		return true
+	}
+
+	dv := text.parse_float()
+	if dv == null or not dv.is_finite() { return false }
+
+	var x = dv
+	void memcpy(slot, const_pointer_to(x), 8)
+	return true
 }

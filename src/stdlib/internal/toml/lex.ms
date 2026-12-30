@@ -3,9 +3,9 @@ import (
 	TomlValue from "@std/data/toml.ms",
 	infinity, nan, parse_int from "@std/math/math.ms",
 	from_scalars from "@std/string.ms",
-	is_ascii_alnum, is_digit, is_hex_digit from "@std/unicode.ms",
+	is_ascii_alnum, is_digit from "@std/unicode.ms",
 
-	byte_at from "@std/internal/text/ascii.ms",
+	byte_at, parse_hex_digits from "@std/internal/text/ascii.ms",
 	place_of from "@std/internal/text/utf8.ms",
 	days_in_month from "@std/internal/time/time.ms",
 )
@@ -180,16 +180,11 @@ fn skip_line_continuation(var lex &Lexer) Void! {
 }
 
 fn unicode_escape(var lex &Lexer, count UInt) String! {
-	digits_start := lex.pos
-	for ignored in 0..count {
-		if not is_hex_digit(advance(lex)) {
-			return error(invalid(lex, "invalid Unicode escape"))
-		}
-	}
+	code := parse_hex_digits(lex.data, lex.pos, count)
+	if code == null { return error(invalid(lex, "invalid Unicode escape")) }
 
-	parsed := parse_int(slice_text(lex, digits_start, lex.pos), 16)
-	if parsed.is_error() { return error(invalid(lex, "invalid Unicode escape")) }
-	if text := from_scalars([parsed.get()]) { return ok(text) }
+	lex.pos += count
+	if text := from_scalars([code]) { return ok(text) }
 
 	return error(invalid(lex, "invalid Unicode scalar"))
 }

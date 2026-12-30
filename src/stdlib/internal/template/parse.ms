@@ -2,7 +2,8 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	JsonValue from "@std/data/json.ms",
 
-	find_action_close, is_blank_byte from "@std/internal/template/value.ms",
+	find_action_close from "@std/internal/template/value.ms",
+	ascii_digit, ascii_json_space from "@std/internal/text/ascii.ms",
 )
 
 // Template errors. Each message names the line, path, filter or partial but never
@@ -137,12 +138,13 @@ type Trimmed {
 fn trim_markers(raw &String) Trimmed {
 	var body = raw.clone()
 	rb := raw.view_bytes()
-	before := body.starts_with("-") and (rb.length() == 1 or is_blank_byte(rb[1]))
+	before := body.starts_with("-") and (rb.length() == 1 or ascii_json_space(rb[1]))
 	if before { body = body.slice(1, body.length()) }
 
 	bb := body.view_bytes()
 	after := (
-		body.ends_with("-") and (bb.length() == 1 or is_blank_byte(bb[bb.length() - 2]))
+		body.ends_with("-")
+		and (bb.length() == 1 or ascii_json_space(bb[bb.length() - 2]))
 	)
 	if after { body = body.slice(0, body.length() - 1) }
 	return Trimmed(body: body, before: before, after: after)
@@ -200,10 +202,6 @@ fn tokenize(source &String) List[Token]! {
 
 fn is_word_start(b UInt8) Bool {
 	return b == b'_' or (b >= b'a' and b <= b'z') or (b >= b'A' and b <= b'Z')
-}
-
-fn is_digit(b UInt8) Bool {
-	return b >= b'0' and b <= b'9'
 }
 
 // A token and the byte offset after it.
@@ -280,7 +278,7 @@ fn valid_number(raw &Bytes, start, end UInt) Bool {
 		if raw[i] != b'.' { continue }
 
 		dots += 1
-		if dots > 1 or i == digits or i + 1 >= end or not is_digit(raw[i + 1]) {
+		if dots > 1 or i == digits or i + 1 >= end or not ascii_digit(raw[i + 1]) {
 			return false
 		}
 	}
@@ -294,7 +292,9 @@ fn lex_span(text &String, raw &Bytes, start UInt, kind TokKind) Lexed {
 
 	while i < raw.length() {
 		b := raw[i]
-		if not (is_digit(b) or b == b'.' or (kind != TokKind.Num and is_word_start(b))) {
+		if not (
+			ascii_digit(b) or b == b'.' or (kind != TokKind.Num and is_word_start(b))
+		) {
 			break
 		}
 
@@ -310,8 +310,8 @@ fn lex_token(text &String, raw &Bytes, i, line UInt) Lexed! {
 	if raw[i] == b'"' { return lex_string(raw, i, line) }
 
 	if (
-		is_digit(raw[i])
-		or (raw[i] == b'-' and i + 1 < raw.length() and is_digit(raw[i + 1]))
+		ascii_digit(raw[i])
+		or (raw[i] == b'-' and i + 1 < raw.length() and ascii_digit(raw[i + 1]))
 	) {
 		lexed := lex_span(text, raw, i, TokKind.Num)
 		if not valid_number(raw, i, lexed.next) {
@@ -332,7 +332,7 @@ export fn lex(text &String, line UInt) List[Tok]! {
 	var i UInt = 0
 
 	while i < raw.length() {
-		if is_blank_byte(raw[i]) {
+		if ascii_json_space(raw[i]) {
 			i += 1
 			continue
 		}
@@ -599,7 +599,7 @@ fn valid_loop_name(name &String) Bool {
 	var i UInt = 1
 
 	while i < bytes.length() {
-		if not (is_word_start(bytes[i]) or is_digit(bytes[i])) { return false }
+		if not (is_word_start(bytes[i]) or ascii_digit(bytes[i])) { return false }
 
 		i += 1
 	}
@@ -738,8 +738,7 @@ fn word_end(text &String) UInt {
 	var i UInt = 0
 
 	while i < bytes.length() {
-		ch := bytes.get(i)
-		if ch == b' ' or ch == b'\t' or ch == b'\n' or ch == b'\r' { return i }
+		if ascii_json_space(bytes.get(i)) { return i }
 
 		i += 1
 	}

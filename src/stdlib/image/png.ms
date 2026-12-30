@@ -57,8 +57,7 @@ fn png_color_at(data &Bytes, body UInt) PngColor! {
 
 fn png_channels(color PngColor) UInt {
 	return match color {
-		Gray => 1
-		Indexed => 1
+		Gray | Indexed => 1
 		Rgb => 3
 		GrayAlpha => 2
 		Rgba => 4
@@ -251,13 +250,15 @@ fn png_chunk_step(var info &PngInfo, data &Bytes, at UInt, max_pixels UInt?) UIn
 	return ok(chunk.body + length + 4)
 }
 
-// The bit depths allowed for `color`.
-fn png_depths(color PngColor) List[UInt] {
-	return match color {
-		Gray => [1, 2, 4, 8, 16]
-		Indexed => [1, 2, 4, 8]
-		_ => [8, 16]
+// Whether `depth` is allowed for `color`.
+fn png_depth_valid(color PngColor, depth UInt) Bool {
+	if depth == 8 { return true }
+	if depth == 16 { return color != PngColor.Indexed }
+	if depth == 1 or depth == 2 or depth == 4 {
+		return color == PngColor.Gray or color == PngColor.Indexed
 	}
+
+	return false
 }
 
 // Checks that the chunks of `info` form a complete, consistent image.
@@ -265,7 +266,7 @@ fn png_check(info &PngInfo) Void! {
 	if not info.have_end or not info.idat_seen {
 		return error(bad("truncated PNG: missing IDAT or IEND"))
 	}
-	if not png_depths(info.color).contains(info.depth) {
+	if not png_depth_valid(info.color, info.depth) {
 		return error(bad(f"PNG color type cannot have bit depth {info.depth}"))
 	}
 	if info.color == PngColor.Indexed and info.palette.is_empty() {
@@ -297,8 +298,7 @@ fn png_read(data &Bytes, max_pixels UInt?) PngInfo! {
 fn png_out_channels(color PngColor, keyed Bool) UInt {
 	return match color {
 		Gray => if keyed { 2 } else { 1 }
-		Rgb => if keyed { 4 } else { 3 }
-		Indexed => if keyed { 4 } else { 3 }
+		Rgb | Indexed => if keyed { 4 } else { 3 }
 		GrayAlpha => 2
 		Rgba => 4
 	}

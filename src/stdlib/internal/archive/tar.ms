@@ -97,12 +97,7 @@ fn body_size_of(item &TarItem) UInt {
 
 export fn is_header_only(kind TarType) Bool {
 	return match kind {
-		Link => true
-		Symlink => true
-		Char => true
-		Block => true
-		Dir => true
-		Fifo => true
+		Link | Symlink | Char | Block | Dir | Fifo => true
 		_ => false
 	}
 }

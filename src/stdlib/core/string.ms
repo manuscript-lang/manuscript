@@ -49,18 +49,15 @@ fn hold String.cut_suffix(suffix &String) &String? {
 	return null
 }
 
-TRUE_WORDS List[String] := ["true", "t", "1", "yes", "on"]
-FALSE_WORDS List[String] := ["false", "f", "0", "no", "off"]
-
 // Parses a boolean after trimming whitespace and ignoring case. `true`, `t`, `1`,
 // `yes` and `on` give true; `false`, `f`, `0`, `no` and `off` give false. Anything
 // else is `null`.
 fn String.parse_bool() Bool? {
-	word := self.trim().lower()
-	if TRUE_WORDS.contains(word) { return true }
-	if FALSE_WORDS.contains(word) { return false }
-
-	return null
+	return match self.trim().lower() {
+		"true" | "t" | "1" | "yes" | "on" => true
+		"false" | "f" | "0" | "no" | "off" => false
+		_ => null
+	}
 }
 
 // The text before and after the first (or last) separator, as returned by
@@ -378,37 +375,31 @@ fn title_word(word &String) String {
 // Whether the scalar is one of the Greek titlecase letters (ᾈ to ᾏ, ᾘ to ᾟ, ᾨ to ᾯ, ᾼ,
 // ῌ, ῼ).
 fn greek_titlecase(code Int) Bool {
-	return (
-		(code >= 0x1F88 and code <= 0x1F8F) or (code >= 0x1F98 and code <= 0x1F9F)
-		or (code >= 0x1FA8 and code <= 0x1FAF) or code == 0x1FBC or code == 0x1FCC
-		or code == 0x1FFC
-	)
+	return match code {
+		0x1F88..=0x1F8F | 0x1F98..=0x1F9F | 0x1FA8..=0x1FAF | 0x1FBC | 0x1FCC | 0x1FFC => true
+		_ => false
+	}
 }
 
 // Whether the scalar is a Greek letter whose uppercase ends in capital iota but whose
 // titlecase ends in U+0345 (ᾲ ᾴ ᾷ ῂ ῄ ῇ ῲ ῴ ῷ).
 fn greek_iota_tail(code Int) Bool {
-	return (
-		code == 0x1FB2 or code == 0x1FB4 or code == 0x1FB7 or code == 0x1FC2
-		or code == 0x1FC4 or code == 0x1FC7 or code == 0x1FF2 or code == 0x1FF4
-		or code == 0x1FF7
-	)
+	return match code {
+		0x1FB2 | 0x1FB4 | 0x1FB7 | 0x1FC2 | 0x1FC4 | 0x1FC7 | 0x1FF2 | 0x1FF4 | 0x1FF7 => true
+		_ => false
+	}
 }
 
 // The Greek titlecase letter of a lowercase letter with ypogegrammeni (ᾀ gives ᾈ), or
 // 0.
 fn greek_titlecase_of(code Int) Int {
-	if (
-		(code >= 0x1F80 and code <= 0x1F87) or (code >= 0x1F90 and code <= 0x1F97)
-		or (code >= 0x1FA0 and code <= 0x1FA7)
-	) {
-		return code + 8
+	return match code {
+		0x1F80..=0x1F87 | 0x1F90..=0x1F97 | 0x1FA0..=0x1FA7 => code + 8
+		0x1FB3 => 0x1FBC
+		0x1FC3 => 0x1FCC
+		0x1FF3 => 0x1FFC
+		_ => 0
 	}
-	if code == 0x1FB3 { return 0x1FBC }
-	if code == 0x1FC3 { return 0x1FCC }
-	if code == 0x1FF3 { return 0x1FFC }
-
-	return 0
 }
 
 // The titlecase mapping of one scalar: the four digraph families map to their

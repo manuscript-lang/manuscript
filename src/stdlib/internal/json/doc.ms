@@ -14,7 +14,7 @@ import (
 	JSON_DEPTH_CEILING from "@std/internal/json/shape.ms",
 	byte_at, first_escape_candidate, hex4, hex_lower_char, is_line_separator,
 	short_escape from "@std/internal/text/ascii.ms",
-	utf8_width from "@std/internal/text/utf8.ms",
+	place_of, utf8_width from "@std/internal/text/utf8.ms",
 )
 
 // Parses JSON text directly into `JsonValue` with an explicit frame stack, and reports
@@ -226,34 +226,17 @@ fn scan_doc(text &String, raw &Bytes, var ps &ParseState) Int {
 	}
 }
 
-fn is_continuation(raw &Bytes, i UInt) Bool {
-	return (raw.get(i) & 0xC0) == 0x80
-}
-
 // A 1-based line and column (counted in characters) for byte offset `at`.
 fn line_column(raw &Bytes, at UInt) String {
-	var nl UInt = 0
-	var ls UInt = 0
-
-	for i in 0..at {
-		if raw.get(i) == b'\n' {
-			nl += 1
-			ls = i + 1
-		}
-	}
-
-	var col UInt = 1
-	for j in ls..at {
-		if not is_continuation(raw, j) { col += 1 }
-	}
-	return f"line {nl + 1}, column {col}"
+	p := place_of(raw, at)
+	return f"line {p.line}, column {p.column}"
 }
 
 // `stop_at` clamped to the input, moved back to the start of the character it is inside.
 fn char_start(raw &Bytes, stop_at UInt) UInt {
 	n := raw.length()
 	var at = stop_at.min(n)
-	while at > 0 and at < n and is_continuation(raw, at) {
+	while at > 0 and at < n and (raw.get(at) & 0xC0) == 0x80 {
 		at -= 1
 	}
 	return at

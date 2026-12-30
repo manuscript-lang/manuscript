@@ -112,8 +112,8 @@ export fn is_mark(scalar Int) Bool {
 }
 
 fn is_ascii_symbol(scalar Int) Bool {
-	return (
-		scalar == 36 or scalar == 43 or (scalar >= 60 and scalar <= 62) or scalar == 94
-		or scalar == 96 or scalar == 124 or scalar == 126
-	)
+	return match scalar {
+		36 | 43 | 60..=62 | 94 | 96 | 124 | 126 => true
+		_ => false
+	}
 }
