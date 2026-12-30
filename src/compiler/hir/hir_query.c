@@ -4,20 +4,10 @@
 #include "compiler/check/methods.h"
 #include "compiler/check/properties.h"
 #include "compiler/syntax/walk.h"
-#include <stdarg.h>
 #include <string.h>
 
 static bool type_ref_named(const MsCheckProgram *p, const MsTypeRef *t, const char *name) {
   return t != NULL && t->kind == MS_TYPE_NAMED && ms_span_is_text(ms_names_span(p->names, t->name), name);
-}
-
-bool hir_type_ref_has_ref(const MsTypeRef *t) {
-  if (t == NULL) return false;
-  if (t->is_ref) return true;
-  for (uint32_t i = 0; t->kind == MS_TYPE_NAMED && i < t->args.len; i++) {
-    if (hir_type_ref_has_ref(t->args.ptr[i])) return true;
-  }
-  return false;
 }
 
 static const MsSymbol *decl_symbol(const MsCheckProgram *p, uint32_t mod, MsNode node) {
@@ -104,7 +94,7 @@ bool hir_declared_ref_result(const MsCheckProgram *p, const MsRef *callee) {
 
 bool hir_declared_view_result(const MsCheckProgram *p, const MsRef *callee) {
   const MsFunc *d = hir_find_func(p, callee);
-  return d != NULL && hir_type_ref_has_ref(d->result);
+  return d != NULL && ms_type_ref_has_ref(d->result);
 }
 
 bool hir_written_ok_is_ref(const MsCheckProgram *p, const MsTypeRef *res) {
@@ -252,7 +242,7 @@ uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, b
       if ((ps[i].flags & MS_PARAM_HOLD) != 0) { *has_hold_param = true; mask |= UINT64_C(1) << i; }
     }
     if (fn->lambda_result != NULL && !fn->lambda_result->is_ref) *ret_wrapped = true;
-    if (ms_ty_result_ref(&prog->types, fty) || hir_type_ref_has_ref(fn->lambda_result)) *has_ref_result = true;
+    if (ms_ty_result_ref(&prog->types, fty) || ms_type_ref_has_ref(fn->lambda_result)) *has_ref_result = true;
     return mask;
   }
   const MsMethodEntry *m = ms_check_method_at(prog, fn->module, fn->node);
@@ -281,7 +271,7 @@ uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, b
   }
   if (f->result != NULL && !f->result->is_ref) *ret_wrapped = true;
   if (ret_place != NULL) *ret_place = hir_place_result(prog, fn->module, fn->node, f) != HIR_PLACE_NONE;
-  if (hir_type_ref_has_ref(f->result)) {
+  if (ms_type_ref_has_ref(f->result)) {
     *has_ref_result = true;
     if (me != NULL && mask == 0) mask |= UINT64_C(1);
   }
@@ -310,15 +300,6 @@ bool hir_is_copy_ty(MsCheckProgram *prog, MsTy ty) {
   return !hir_ty_needs_clone(prog, ty);
 }
 
-void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...) {
-  MsStrBuild text = ms_strbuild_new();
-  va_list ap;
-  va_start(ap, fmt);
-  ms_check_appendf_va(prog, &text, NULL, fmt, &ap);
-  va_end(ap);
-  ms_check_report(prog, mod, pos, code, ms_strbuild_finish(&text));
-}
-
 bool hir_var_is_view_only(const HirFunc *fn, HirLocal dr, const uint8_t *borrowed) {
   const size_t np = fn->places.len;
   for (size_t bi = 0; bi < fn->blocks.len; bi++) {
@@ -333,18 +314,6 @@ bool hir_var_is_view_only(const HirFunc *fn, HirLocal dr, const uint8_t *borrowe
     }
   }
   return true;
-}
-
-bool hir_local_has_inner_drop(const HirFunc *fn, HirLocal loc) {
-  for (size_t bi = 0; bi < fn->blocks.len; bi++) {
-    const HirBlockData *bb = &fn->blocks.ptr[bi];
-    if (bb->term.kind == HT_RETURN) continue;
-    for (size_t si = 0; si < bb->stmts.len; si++) {
-      const HirStmt s = bb->stmts.ptr[si];
-      if (s.kind == HS_DROP && s.dst < fn->places.len && fn->places.ptr[s.dst].root == loc) return true;
-    }
-  }
-  return false;
 }
 
 void hir_add_op_live(const HirFunc *fn, HirOperand op, const uint32_t *slot, uint64_t *bits) {
@@ -895,12 +864,11 @@ uint8_t hir_str_iter_match(const MsCheckProgram *prog, const MsFacts *facts, con
 }
 
 MS_LIST_DEFINE(HirDefList, hir_def_list, const MsDef *)
-MS_LIST_DEFINE(HirTyStack, hir_ty_stack, MsTy)
 
 static bool hir_def_visit_ty(const MsCheckProgram *prog, MsTy root_ty, const MsDef *target, HirDefList *seen,
-                             HirDefList *work, HirTyStack *tstack) {
+                             HirDefList *work, MsTyList *tstack) {
   tstack->len = 0;
-  if (root_ty != MS_TY_NONE) hir_ty_stack_push(tstack, root_ty);
+  if (root_ty != MS_TY_NONE) ms_ty_list_push(tstack, root_ty);
   while (tstack->len > 0) {
     const MsTy ty = ms_ty_unref(&prog->types, tstack->ptr[--tstack->len]);
     if (ty == MS_TY_NONE) continue;
@@ -916,13 +884,13 @@ static bool hir_def_visit_ty(const MsCheckProgram *prog, MsTy root_ty, const MsD
     }
     const size_t argc = ms_ty_arg_count(&prog->types, ty);
     const MsTy *args = argc > 0 ? ms_ty_args(&prog->types, ty) : NULL;
-    for (size_t i = 0; i < argc; i++) hir_ty_stack_push(tstack, args[i]);
+    for (size_t i = 0; i < argc; i++) ms_ty_list_push(tstack, args[i]);
   }
   return false;
 }
 
 static bool hir_def_walk_work(const MsCheckProgram *prog, const MsDef *target, HirDefList *seen, HirDefList *work,
-                              HirTyStack *tstack) {
+                              MsTyList *tstack) {
   while (work->len > 0) {
     const MsDef *cur = work->ptr[--work->len];
     for (uint32_t i = 0; i < cur->fields.len; i++) {
@@ -941,10 +909,10 @@ static bool hir_def_walk_work(const MsCheckProgram *prog, const MsDef *target, H
 bool hir_ty_references_def(const MsCheckProgram *prog, MsTy ty, const MsDef *target) {
   if (prog == NULL || ty == MS_TY_NONE || target == NULL) return false;
   HirDefList seen = {0}, work = {0};
-  HirTyStack tstack = {0};
+  MsTyList tstack = {0};
   const bool rec = hir_def_visit_ty(prog, ty, target, &seen, &work, &tstack) ||
                    hir_def_walk_work(prog, target, &seen, &work, &tstack);
-  hir_ty_stack_free(&tstack);
+  ms_ty_list_free(&tstack);
   hir_def_list_free(&work);
   hir_def_list_free(&seen);
   return rec;
@@ -953,10 +921,10 @@ bool hir_ty_references_def(const MsCheckProgram *prog, MsTy ty, const MsDef *tar
 bool hir_def_is_self_recursive(const MsCheckProgram *prog, const MsDef *def) {
   if (prog == NULL || def == NULL) return false;
   HirDefList seen = {0}, work = {0};
-  HirTyStack tstack = {0};
+  MsTyList tstack = {0};
   hir_def_list_push(&work, def);
   const bool rec = hir_def_walk_work(prog, def, &seen, &work, &tstack);
-  hir_ty_stack_free(&tstack);
+  ms_ty_list_free(&tstack);
   hir_def_list_free(&work);
   hir_def_list_free(&seen);
   return rec;
@@ -972,11 +940,6 @@ bool hir_place_index_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc)
   return false;
 }
 
-bool hir_place_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc) {
-  if (pid == HIR_NO_PLACE || pid >= fn->places.len) return false;
-  return fn->places.ptr[pid].root == loc || hir_place_index_uses_local(fn, pid, loc);
-}
-
 static bool hir_place_has_proj(const HirFunc *fn, HirPlaceId pid) {
   return pid != HIR_NO_PLACE && pid < fn->places.len && fn->places.ptr[pid].proj_len > 0;
 }
@@ -985,7 +948,7 @@ bool hir_stmt_may_unwind(const HirFunc *fn, const HirStmt *s) {
   if (s->kind == HS_DROP) return true;
   if (s->kind != HS_ASSIGN) return false;
   switch ((HirRvalueKind)s->rvalue.kind) {
-  case HRV_BINARY: case HRV_UNARY: case HRV_MAKE_TEXT: case HRV_CONVERT: case HRV_MAKE_LIST: case HRV_MAKE_CLOSURE:
+  case HRV_BINARY: case HRV_UNARY: case HRV_MAKE_TEXT: case HRV_MAKE_LIST: case HRV_MAKE_CLOSURE:
   case HRV_MAKE_MAP: case HRV_REF: case HRV_PROBE: case HRV_ITER_INIT: case HRV_ITER_NEXT: case HRV_USE: return true;
   default: break;
   }

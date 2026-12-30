@@ -587,7 +587,7 @@ MirValue hl_load_operand(HirLowerCtx *hl, HirOperand op, bool want_owned, MirTy 
   bool proj_borrowed = false;
   for (uint32_t k = 0; k < p.proj_len && !proj_borrowed; k++) {
     const HirProjKind pk = hl->hfn->projs.ptr[p.proj_at + k].kind;
-    proj_borrowed = pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF ||
+    proj_borrowed = pk == HP_INDEX || pk == HP_CONST_INDEX ||
                     (pk == HP_SET_FIELD && !(op.mode == HIR_MOVE && (rfl & HIR_LF_VAR) != 0));
   }
   const bool case_borrowed = hl_place_case_borrowed(hl, p);

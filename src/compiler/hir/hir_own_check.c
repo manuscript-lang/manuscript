@@ -7,21 +7,14 @@
 #define own_reportf(prog, mod, pos, ...) hir_reportf((prog), (mod), (pos), MS_CHECK_TYPE, __VA_ARGS__)
 #define is_look_or_ref hir_is_look_or_ref
 #define is_copy_ty hir_is_copy_ty
+#define bit_get hir_live_bit
+#define bit_set hir_bit_set
+#define os_has hir_os_has
+#define os_set hir_os_set
 typedef HirOwnState OwnState;
 
-static bool bit_get(const uint64_t *bits, HirLocal l) { return ((bits[l / 64] >> (l % 64)) & 1u) != 0; }
-static bool bit_set(uint64_t *bits, HirLocal l) {
-  const uint64_t m = UINT64_C(1) << (l % 64);
-  if ((bits[l / 64] & m) != 0) return false;
-  return (bits[l / 64] |= m), true;
-}
 static uint64_t *ensure_orig_row(OwnState *st, HirLocal dst) {
   return st->orig_locals[dst] != NULL ? st->orig_locals[dst] : (st->orig_locals[dst] = MS_ARENA_NEW_ARRAY(st->arena, uint64_t, st->nw));
-}
-static bool os_has(const OwnState *st, HirLocal l, uint8_t bit) { return (st->f[l] & bit) != 0; }
-static bool os_set(OwnState *st, HirLocal l, uint8_t bit) {
-  if ((st->f[l] & bit) != 0) return false;
-  return (st->f[l] |= bit), true;
 }
 static bool set_imm(OwnState *st, HirLocal dst, HirLocal loc) {
   if (!os_set(st, dst, OS_ORIG_IMM)) return false;
@@ -250,18 +243,9 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
                                     NULL);
             changed |= merge_alias_place(&st, fn, dr, s.rvalue.a.place);
           }
-        } else if ((s.rvalue.kind == HRV_CONVERT || s.rvalue.kind == HRV_PROBE) && s.rvalue.a.place < np) {
+        } else if (s.rvalue.kind == HRV_PROBE && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
-          if (s.rvalue.kind == HRV_CONVERT && os_has(&st, sr, OS_CONST_LIT) && (df & HIR_LF_VAR) == 0)
-            changed |= os_set(&st, dr, OS_CONST_LIT);
-          if (s.rvalue.kind == HRV_CONVERT && ret_null_or_err[sr] != 0 && ret_null_or_err[dr] == 0) {
-            ret_null_or_err[dr] = 1;
-            changed = true;
-          }
-          const bool ref_conv = (s.rvalue.kind == HRV_PROBE && (df & HIR_LF_BY_REF) != 0) ||
-                                (s.rvalue.kind == HRV_CONVERT &&
-                                 (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_REF) != NULL ||
-                                  (ms_facts_conversion_of(facts, s.rvalue.a.ast, MS_CONV_INTERFACE_VIEW) != NULL && s.rvalue.a.mode != HIR_MOVE)));
+          const bool ref_conv = (df & HIR_LF_BY_REF) != 0;
           if ((os_has(&st, sr, OS_BORROWED) || ref_conv) && !dcopy) changed |= os_set(&st, dr, OS_BORROWED);
           if ((!dcopy || (has_ref_result && (df & HIR_LF_TEMP) != 0)) && (os_has(&st, sr, OS_BORROWED) || os_has(&st, sr, OS_CARRIES) || ref_conv)) {
             changed |= merge_origin(prog, &st, fn, dr, sr, ref_conv && !is_pure_carrier(prog, &st, fn, sr), NULL);
@@ -286,8 +270,10 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
           if (os_has(&st, sr, OS_BORROWED) && !dcopy) { changed |= os_set(&st, dr, OS_BORROWED); changed |= merge_origin(prog, &st, fn, dr, sr, false, NULL); }
         } else if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
-          const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b}, *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
-          for (uint32_t k = 0, nops = ops == mops ? 2u : s.rvalue.nargs; k < nops; k++) {
+          HirOperand mops[2];
+          const HirOperand *ops;
+          const uint32_t nops = hir_rv_elem_ops(&s.rvalue, mops, &ops);
+          for (uint32_t k = 0; k < nops; k++) {
             if (ops[k].place >= np) continue;
             const HirLocal sr = fn->places.ptr[ops[k].place].root;
             if (is_look_or_ref(prog, dty) && (os_has(&st, sr, OS_CARRIES) || ops[k].mode == HIR_BORROW))
@@ -552,8 +538,10 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
 
       if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
         const bool is_look_list = is_look_or_ref(prog, dp.ty);
-        const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b}, *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
-        for (uint32_t k = 0, nops = ops == mops ? 2u : s.rvalue.nargs; k < nops; k++) {
+        HirOperand mops[2];
+        const HirOperand *ops;
+        const uint32_t nops = hir_rv_elem_ops(&s.rvalue, mops, &ops);
+        for (uint32_t k = 0; k < nops; k++) {
           if (!is_look_list) check_move_of_borrowed(prog, fn, &st, ops[k], s.pos, reported_move);
           if (ops[k].place < np) {
             const HirPlace ap = fn->places.ptr[ops[k].place];

@@ -1,11 +1,7 @@
 /* compiler/check/meta.c: compile-time type introspection (@std/meta.ms) refinement, loops, and escape checks. */
 #include "compiler/check/check_internal.h"
 
-bool body_is_meta_module(const Body *body) {
-  return ms_check_name_is(body->program, body->program->modules.ptr[body->module].id, "@std/meta.ms");
-}
-
-bool ms_check_is_meta_module(const MsCheckProgram *program, uint32_t module) {
+static bool is_meta_module(const MsCheckProgram *program, uint32_t module) {
   return module < program->modules.len && ms_check_name_is(program, program->modules.ptr[module].id, "@std/meta.ms");
 }
 
@@ -212,7 +208,7 @@ MsTy body_meta_for_enter(Body *body, const MsStmt *stmt, MsTy iterable) {
 /* ---- call & construction validation + escape checks ---- */
 
 void body_check_meta_construct(Body *body, MsPos pos, MsTy ty) {
-  if (body->quiet || body_is_meta_module(body) || ty == MS_TY_NONE) return;
+  if (body->quiet || is_meta_module(body->program, body->module) || ty == MS_TY_NONE) return;
   const MsBuiltin b = ms_ty_builtin(&body->program->types, ty);
   if (ms_builtin_is_meta_comptime(b) || ms_builtin_is_meta_partial(b) || b == MS_BUILTIN_CasePayload) {
     body_reportf(body, pos, MS_CHECK_TYPE, "%T cannot be constructed directly; obtain it from type_of[T](), rec.partial(), or c.partial()", ty);
@@ -220,7 +216,7 @@ void body_check_meta_construct(Body *body, MsPos pos, MsTy ty) {
 }
 
 void body_check_meta_call(Body *body, const MsExpr *call, const Target *tgt, const MsTy *bound, size_t nvars) {
-  if (body->quiet || body_is_meta_module(body) || tgt->ref.kind != MS_REF_NATIVE || tgt->ref.owner == MS_TY_NONE ||
+  if (body->quiet || is_meta_module(body->program, body->module) || tgt->ref.kind != MS_REF_NATIVE || tgt->ref.owner == MS_TY_NONE ||
       !ms_ty_is(&body->program->types, tgt->ref.owner, MS_BUILTIN_TypeInfo) || call->u.call.callee == NULL) return;
   const MsExpr *m = call->u.call.callee->kind == MS_E_APPLY ? call->u.call.callee->u.apply.left : call->u.call.callee;
   if (m != NULL && m->kind == MS_E_MEMBER && ms_check_name_is(body->program, m->u.member.name, "implements") &&
@@ -247,7 +243,7 @@ static void check_meta_fn_sig(Body *body, MsTy fn_ty, MsPos decl_pos, MsParams p
 }
 
 void body_check_meta_escape_decl(Body *body, const MsDecl *decl) {
-  if (body->quiet || body_is_meta_module(body)) return;
+  if (body->quiet || is_meta_module(body->program, body->module)) return;
   const MsSymbolId sid = ms_check_decl_symbol(body->program, body->module, decl->id);
   const MsSymbol *sym = sid != 0 ? &body->program->symbols.ptr[sid] : NULL;
   if (sym == NULL || sym->ty == MS_TY_NONE) return;
@@ -268,21 +264,27 @@ void body_check_meta_escape_decl(Body *body, const MsDecl *decl) {
 }
 
 void body_check_meta_escape_method(Body *body, const MsMethod *method) {
-  if (body->quiet || body_is_meta_module(body)) return;
+  if (body->quiet || is_meta_module(body->program, body->module)) return;
   const MsMethodEntry *e = ms_check_method_at(body->program, body->module, method->id);
   if (e != NULL) check_meta_fn_sig(body, e->ty, method->pos, method->func.params, "passed to a method", "returned from a method");
 }
 
-void body_check_meta_container(Body *body, MsPos pos, MsTy ty) {
-  if (body->quiet || body_is_meta_module(body) || ty == MS_TY_NONE) return;
-  const MsTyTable *t = &body->program->types;
+void ms_check_meta_container_at(MsCheckProgram *program, uint32_t module, MsPos pos, MsTy ty) {
+  if (is_meta_module(program, module) || ty == MS_TY_NONE) return;
+  const MsTyTable *t = &program->types;
   const MsBuiltin outer = ms_ty_builtin(t, ty);
   if (ms_builtin_is_meta_comptime(outer) || ms_builtin_is_meta_partial(outer) || outer == MS_BUILTIN_CasePayload || outer == MS_BUILTIN_Ref) return;
   if (outer == MS_BUILTIN_Nullable && ms_ty_arg_count(t, ty) == 1 && ms_ty_is(t, ms_ty_unref(t, ms_ty_args(t, ty)[0]), MS_BUILTIN_CasePayload)) return;
   for (size_t i = 0; i < ms_ty_arg_count(t, ty); i++) {
     if (ms_ty_contains_meta_non_escapable(t, ms_ty_args(t, ty)[i])) {
-      body_reportf(body, pos, MS_CHECK_TYPE, "compile-time meta type %T cannot be stored in %T; extract plain values like String or UInt instead", ms_ty_args(t, ty)[i], ty);
+      ms_check_reportf(program, module, pos, MS_CHECK_TYPE,
+                       "compile-time meta type %T cannot be stored in %T; extract plain values like String or UInt instead",
+                       ms_ty_args(t, ty)[i], ty);
       return;
     }
   }
+}
+
+void body_check_meta_container(Body *body, MsPos pos, MsTy ty) {
+  if (!body->quiet) ms_check_meta_container_at(body->program, body->module, pos, ty);
 }

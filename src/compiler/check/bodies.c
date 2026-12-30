@@ -353,7 +353,7 @@ static void function_decl(Body *body, const MsSymbol *sym) {
   body->result = ms_ty_result(&body->program->types, sym->ty);
   declare_params(body, func->params, sym->ty, 0); body_statements(body, func->body);
   body_scope_reset(body, scope); body_narrow_reset(body, narrow);
-  if (!body->quiet) ms_check_fallthrough_body(body->program, body->module, func, sym->decl->pos, body->result);
+  if (!body->quiet && !func->external) ms_check_fallthrough_stmts(body->program, body->module, func->body, sym->decl->pos, body->result);
   resolver_leave(body, mark);
 }
 
@@ -367,7 +367,7 @@ static void method_decl(Body *body, const MsMethod *method) {
   (void)body_declare(body, ms_check_intern(body->program, "self"), e->receiver, MS_REF_PARAM, method->mutating, method->id, method->pos);
   declare_params(body, method->func.params, e->ty, 1); body_statements(body, method->func.body);
   body_scope_reset(body, scope); body_narrow_reset(body, narrow);
-  if (!body->quiet) ms_check_fallthrough_body(body->program, body->module, &method->func, method->pos, body->result);
+  if (!body->quiet && !method->func.external) ms_check_fallthrough_stmts(body->program, body->module, method->func.body, method->pos, body->result);
   body->resolver.self = body->self_ty = MS_TY_NONE; resolver_leave(body, mark);
 }
 
@@ -608,9 +608,4 @@ void ms_check_fallthrough_stmts(MsCheckProgram *program, uint32_t module, MsStmt
   const MsFlow end = block_flow(&(FallCtx){program, &program->modules.ptr[module].facts}, stmts);
   if (!end.falls || end.unsure) return;
   ms_check_reportf(program, module, pos, MS_CODE(3000, 6), "reachable fallthrough in function returning %T; end every path with 'return <%T>' (or make the last branch return)", result, result);
-}
-
-void ms_check_fallthrough_body(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsPos pos, MsTy result) {
-  if (func->external) return;
-  ms_check_fallthrough_stmts(program, module, func->body, pos, result);
 }

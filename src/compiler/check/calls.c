@@ -346,17 +346,9 @@ static bool unify_argument(const MsTyTable *t, MsTy pat, MsTy act, const MsTy *v
   return inner != MS_TY_NONE && unify_commit(t, inner, act, vars, n, bound);
 }
 
-static bool ty_mentions_var(const MsTyTable *t, MsTy ty, MsTy var) {
-  if (!ms_ty_has_variable(t, ty)) return false;
-  if (ty == var) return true;
-  for (size_t i = 0; i < ms_ty_arg_count(t, ty); i++) if (ty_mentions_var(t, ms_ty_args(t, ty)[i], var)) return true;
-  for (size_t i = 0; i < ms_ty_param_count(t, ty); i++) if (ty_mentions_var(t, ms_ty_params(t, ty)[i].ty, var)) return true;
-  return ms_ty_kind(t, ty) == MS_TY_FUNCTION && ty_mentions_var(t, ms_ty_result(t, ty), var);
-}
-
 static bool var_param_mentions(const MsTyTable *t, MsTy callee, size_t nparams, MsTy var) {
   for (size_t i = 0; i < nparams; i++)
-    if ((ms_ty_params(t, callee)[i].flags & MS_PARAM_VAR) != 0 && ty_mentions_var(t, ms_ty_params(t, callee)[i].ty, var)) return true;
+    if ((ms_ty_params(t, callee)[i].flags & MS_PARAM_VAR) != 0 && ms_ty_mentions(t, ms_ty_params(t, callee)[i].ty, var)) return true;
   return false;
 }
 

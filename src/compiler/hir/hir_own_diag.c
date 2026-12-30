@@ -117,10 +117,9 @@ static void mark_escaping_func(MsCheckProgram *prog, HirProgram *hir, const HirF
       const HirStmt s = bb->stmts.ptr[si];
       if (s.kind != HS_ASSIGN) continue;
       if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
-        const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b};
-        const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
-        const uint32_t nops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? 2u : s.rvalue.nargs;
-        for (uint32_t i = 0; i < nops; i++) {
+        HirOperand mops[2];
+        const HirOperand *ops = NULL;
+        for (uint32_t i = 0, nops = hir_rv_elem_ops(&s.rvalue, mops, &ops); i < nops; i++) {
           if (ops[i].place < np) esc[fn->places.ptr[ops[i].place].root] = 1;
         }
       } else if (s.dst < np && fn->places.ptr[s.dst].proj_len > 0 && s.rvalue.a.place < np) {
@@ -156,7 +155,7 @@ static void mark_escaping_func(MsCheckProgram *prog, HirProgram *hir, const HirF
         if (s.kind != HS_ASSIGN || s.dst >= np) continue;
         const HirLocal dr = fn->places.ptr[s.dst].root;
         if (!esc[dr]) continue;
-        if ((s.rvalue.kind == HRV_USE || s.rvalue.kind == HRV_CONVERT) && s.rvalue.a.place < np) {
+        if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < np) {
           const HirLocal sr = fn->places.ptr[s.rvalue.a.place].root;
           if (!esc[sr]) { esc[sr] = 1; changed = true; }
         } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && s.rvalue.ref_id < hir->funcs.len) {
@@ -206,10 +205,9 @@ static void hir_mark_escaping_values(MsCheckProgram *prog, HirProgram *hir) {
 
 /* ---- 2. Result-borrow computation (replaces own/result_borrows.c) ---- */
 
-static uint64_t declared_result_mask(const MsCheckProgram *prog, const MsFunc *fn, const MsMethod *meth) {
+static uint64_t declared_result_mask(const MsFunc *fn, const MsMethod *meth) {
   uint64_t mask = 0;
-  const bool ref_res = hir_type_ref_has_ref(fn->result);
-  if (ref_res) {
+  if (ms_type_ref_has_ref(fn->result)) {
     mask |= HIR_RESULT_BORROWED;
     if (meth != NULL && meth->holding) mask |= UINT64_C(1);
     for (uint32_t i = 0; i < fn->params.len; i++) {
@@ -220,7 +218,6 @@ static uint64_t declared_result_mask(const MsCheckProgram *prog, const MsFunc *f
     }
     if (meth != NULL && (mask & ~HIR_RESULT_BORROWED) == 0) mask |= UINT64_C(1);
   }
-  (void)prog;
   return mask;
 }
 
@@ -232,13 +229,13 @@ static void seed_declared_result_borrows(MsCheckProgram *prog) {
     for (uint32_t i = 0; i < tree->ndecls; i++) {
       const MsDecl *d = tree->decls[i];
       if (d->kind == MS_D_FN && d->id < facts->node_count) {
-        facts->result_borrows[d->id] |= declared_result_mask(prog, &d->u.fn, NULL);
+        facts->result_borrows[d->id] |= declared_result_mask(&d->u.fn, NULL);
       } else if (d->kind == MS_D_IMPL || d->kind == MS_D_INTERFACE) {
         MsMethod *const *ms = d->kind == MS_D_IMPL ? d->u.impl.methods.ptr : d->u.iface.methods.ptr;
         const uint32_t n = d->kind == MS_D_IMPL ? d->u.impl.methods.len : d->u.iface.methods.len;
         for (uint32_t k = 0; k < n; k++) {
           if (ms[k]->id < facts->node_count) {
-            facts->result_borrows[ms[k]->id] |= declared_result_mask(prog, &ms[k]->func, ms[k]);
+            facts->result_borrows[ms[k]->id] |= declared_result_mask(&ms[k]->func, ms[k]);
           }
         }
       }
@@ -278,14 +275,13 @@ static void hir_compute_result_borrows(MsCheckProgram *prog, HirProgram *hir) {
             if (s.kind != HS_ASSIGN || s.dst >= np) continue;
             const HirLocal dr = fn->places.ptr[s.dst].root;
             uint64_t m = 0;
-            if ((s.rvalue.kind == HRV_USE || s.rvalue.kind == HRV_CONVERT || s.rvalue.kind == HRV_ADDR_OF ||
-                 s.rvalue.kind == HRV_PROBE) && s.rvalue.a.place < np) {
+            if ((s.rvalue.kind == HRV_USE || s.rvalue.kind == HRV_ADDR_OF || s.rvalue.kind == HRV_PROBE) &&
+                s.rvalue.a.place < np) {
               m = orig[fn->places.ptr[s.rvalue.a.place].root];
             } else if (s.rvalue.kind == HRV_MAKE_LIST || s.rvalue.kind == HRV_MAKE_MAP) {
-              const HirOperand mops[2] = {s.rvalue.a, s.rvalue.b};
-              const HirOperand *ops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? mops : s.rvalue.args;
-              const uint32_t nops = s.rvalue.kind == HRV_MAKE_MAP && s.rvalue.flag ? 2u : s.rvalue.nargs;
-              for (uint32_t k = 0; k < nops; k++) {
+              HirOperand mops[2];
+              const HirOperand *ops = NULL;
+              for (uint32_t k = 0, nops = hir_rv_elem_ops(&s.rvalue, mops, &ops); k < nops; k++) {
                 if (ops[k].place < np && ms_check_look_record(prog, fn->places.ptr[ops[k].place].ty)) {
                   m |= orig[fn->places.ptr[ops[k].place].root];
                 }
@@ -854,7 +850,7 @@ bool hir_place_can_implicit_move(const MsCheckProgram *prog, const HirFunc *fn, 
   bool has_case = false;
   for (uint32_t k = 0; k < p.proj_len; k++) {
     const uint8_t pk = fn->projs.ptr[p.proj_at + k].kind;
-    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_DEREF || pk == HP_SET_FIELD) return false;
+    if (pk == HP_INDEX || pk == HP_CONST_INDEX || pk == HP_SET_FIELD) return false;
     if (pk == HP_CASE) has_case = true;
   }
   if (has_case && p.ty != MS_TY_NONE && !ms_ty_is(&prog->types, fn->locals.ptr[p.root].ty, MS_BUILTIN_Nullable)) {

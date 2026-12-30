@@ -604,11 +604,6 @@ void ms_check_find_method(MsCheckProgram *program, MsTy receiver, MsName name, M
 
 /* ---- reachable method targets ---- */
 
-static const MsDef *target_contract_def(const MsCheckProgram *program, MsTy ty) {
-  const MsTyRow *row = ms_ty_row(&program->types, ty);
-  return row->kind == MS_TY_CONTRACT && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
-}
-
 typedef struct TargetVisit { MsTargetFn visit; void *ctx; } TargetVisit;
 static void visit_target(void *ctx, const MsMethodEntry *entry) { const TargetVisit *t = ctx; t->visit(t->ctx, entry->module, entry->source->id); }
 
@@ -672,7 +667,7 @@ static bool is_structural_op(const MsCheckProgram *program, MsName name) {
 }
 
 static void target_implementors(const MsCheckProgram *program, MsTy contract_ty, MsTy concrete, MsTargetFn visit, void *ctx) {
-  const MsDef *contract = target_contract_def(program, contract_ty);
+  const MsDef *contract = ms_check_contract_def(program, contract_ty);
   if (contract == NULL) return;
   for (size_t i = 0; i < contract->operations.len; i++) {
     const MsName op_name = contract->operations.ptr[i].name;

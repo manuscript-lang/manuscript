@@ -183,7 +183,7 @@ static bool uncalled_function(const Body *body, MsTy actual, MsTy expected) {
   const MsTy res = ms_ty_result(t, actual);
   return res == expected || (ms_builtin_is_int(ms_ty_builtin(t, res)) && ms_builtin_is_int(ms_ty_builtin(t, expected)));
 }
-bool body_expr_is_atomic(const MsExpr *e) {
+static bool body_expr_is_atomic(const MsExpr *e) {
   return e->kind == MS_E_NAME || e->kind == MS_E_MEMBER || e->kind == MS_E_CALL || e->kind == MS_E_INDEX ||
          e->kind == MS_E_APPLY || e->kind == MS_E_LIST || e->kind == MS_E_MAP;
 }
@@ -231,8 +231,6 @@ bool body_is_none_type(const Body *body, MsTy actual) {
 void body_report_uninferred_none(Body *body, MsPos pos) {
   if (!body->quiet) body_reportf(body, pos, MS_CODE(3080, 1), "cannot infer type of null");
 }
-
-bool body_is_assignable(Body *body, MsTy actual, MsTy expected) { return assignable(body, actual, expected); }
 
 static MsTy shared_inner_of(const MsTyTable *types, MsTy ty) {
   return ty != MS_TY_NONE && ms_ty_is(types, ty, MS_BUILTIN_Shared) && ms_ty_arg_count(types, ty) == 1
@@ -536,17 +534,7 @@ void body_report_unknown_binding(Body *body, MsPos pos, MsName name, bool allow_
   if (edit != NULL) ms_check_attach_fix(p, pos, end, ms_string_from_span(ms_span_of_text(edit)));
   else if (has_fix) ms_check_attach_fix(p, pos, end, ms_strbuild_finish(&fix_buf));
   else if (imp) {
-    const MsSpan src = p->modules.ptr[body->module].source;
-    size_t off = 0; uint32_t line = 1;
-    while (off + 1 < src.len && src.ptr[off] == '/' && src.ptr[off + 1] == '/') {
-      while (off < src.len && src.ptr[off] != '\n') off++;
-      off += off < src.len ? 1 : 0; line++;
-    }
-    MsPos at = (MsPos){0, 1, 1};
-    if (line > 1 && off < src.len && src.ptr[off] == '\n') {
-      while (off < src.len && src.ptr[off] == '\n') { off++; line++; }
-      at = (MsPos){.offset = (uint32_t)off, .line = line, .column = 1};
-    }
+    const MsPos at = ms_check_import_point(p->modules.ptr[body->module].source);
     ms_check_attach_fix(p, at, at, ms_strbuild_finish(&fix_buf));
   }
   ms_strbuild_free(&htext); ms_strbuild_free(&fix_buf); ms_strbuild_free(&mod_path);

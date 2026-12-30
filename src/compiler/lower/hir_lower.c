@@ -614,7 +614,7 @@ bool hl_lower_block(HirLowerCtx *hl, HirBlock bi) {
     mir_b_set_loc(b, (MirLoc){.file = b->func.loc.file, .line = s.pos.line, .col = s.pos.column});
     hl->cur_unwind_drops = s.unwind_drops; hl->cur_nunwind_drops = s.nunwind_drops;
     switch ((HirStmtKind)s.kind) {
-    case HS_STORAGE_LIVE: case HS_NOP: break;
+    case HS_STORAGE_LIVE: break;
     case HS_STORAGE_DEAD:
       if (s.flag_val && s.local < nlocals && vars[s.local] != MIR_NONE &&
           mir_needs_drop(cx->module, local_tys[s.local]) &&

@@ -319,7 +319,7 @@ static bool target_keeps_ref(Lower *cx, const LowerTarget *target, const LowerSu
   const MirTy ret = lower_type(cx, subst, ms_ty_result(&cx->program->types, target->ty));
   if (mir_ty_holds_ref(cx->module, ret)) return true;
   if (lower_target_place(cx, target) == HIR_PLACE_NONE && has_held_str_param(cx, subst, params, count) &&
-      ty_has_borrowed_bytes(cx->module, ret, hir_type_ref_has_ref(target->func->result)))
+      ty_has_borrowed_bytes(cx->module, ret, ms_type_ref_has_ref(target->func->result)))
     return true;
   for (uint32_t i = 0; i < count; i++) {
     if ((params[i].flags & MS_PARAM_VAR) != 0 && mir_ty_holds_ref(cx->module, lower_type(cx, subst, params[i].ty))) return true;

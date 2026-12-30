@@ -6,16 +6,6 @@ void body_resolve_type_args(Body *body, MsTypeRef *const *refs, uint32_t count, 
   for (uint32_t i = 0; i < count; i++) ms_ty_list_push(out, resolver_type(&body->resolver, refs[i]));
 }
 
-static void body_check_type_bounds(Body *body, MsPos pos, const MsTy *vars, const MsTy *args, size_t count) {
-  if (body->quiet) return;
-  for (size_t i = 0; i < count; i++) {
-    MsString why = ms_string_empty(); MsCode code = MS_CHECK_TYPE;
-    if (args[i] != MS_TY_NONE && !ms_ty_is_invalid(&body->program->types, args[i]) &&
-        !ms_check_bounds_hold_with(body->program, vars[i], args[i], vars, args, count, "use a type that implements it", &why, &code))
-      ms_check_report(body->program, body->module, pos, code, why);
-  }
-}
-
 bool body_resolve_head_args(Body *body, const MsExpr *applied, const MsSymbol *symbol, MsTyList *out) {
   body_resolve_type_args(body, applied->u.apply.types.ptr, applied->u.apply.types.len, out);
   const MsDef *def = body_def(body, symbol->ty);
@@ -24,7 +14,9 @@ bool body_resolve_head_args(Body *body, const MsExpr *applied, const MsSymbol *s
     if (!body->quiet) body_reportf(body, applied->pos, arity == 1 ? MS_CHECK_TYPE : MS_CODE(3000, 20), "%N takes %zu type %s, found %zu; remove the extra ones", applied->u.apply.left->u.sym, arity, arity == 1 ? "argument" : "arguments", out->len);
     return false;
   }
-  if (def != NULL && out->len == arity) body_check_type_bounds(body, applied->pos, def->variables.ptr, out->ptr, arity);
+  if (def != NULL && out->len == arity && !body->quiet) {
+    ms_check_report_bounds(body->program, body->module, applied->pos, def->variables.ptr, out->ptr, arity);
+  }
   return true;
 }
 
@@ -121,7 +113,7 @@ MsTy body_bound_method_type(Body *body, const MsMethodMatch *match, MsTy receive
 
 MsRef body_symbol_ref(const Body *body, const MsSymbol *sym) {
   (void)body;
-  const MsRefKind kind = sym->kind == MS_SYMBOL_TYPE ? MS_REF_TYPE : (sym->decl != NULL && sym->decl->kind == MS_D_CONST) ? MS_REF_CONSTANT : (sym->native == MS_NATIVE_BUILTIN || sym->native == MS_NATIVE_EXTERN) ? MS_REF_NATIVE : MS_REF_FUNCTION;
+  const MsRefKind kind = sym->kind == MS_SYMBOL_TYPE ? MS_REF_TYPE : (sym->decl != NULL && sym->decl->kind == MS_D_CONST) ? MS_REF_CONSTANT : sym->native == MS_NATIVE_EXTERN ? MS_REF_NATIVE : MS_REF_FUNCTION;
   return (MsRef){.kind = kind, .decl = {sym->module, sym->decl != NULL ? sym->decl->id : 0}};
 }
 
@@ -131,7 +123,7 @@ static MsTy generic_as_value(Body *body, const MsExpr *expr, const MsSymbol *sym
   const MsTy *vars = body->program->symbol_vars.ptr + sym->var_at; MsTy bound[16] = {0};
   if (!ms_check_unify(t, sym->ty, expected, vars, sym->var_count, bound)) return sym->ty;
   for (uint32_t i = 0; i < sym->var_count; i++) if (bound[i] == MS_TY_NONE) return sym->ty;
-  body_check_type_bounds(body, expr->pos, vars, bound, sym->var_count);
+  if (!body->quiet) ms_check_report_bounds(body->program, body->module, expr->pos, vars, bound, sym->var_count);
   return ms_ty_subst(t, sym->ty, vars, bound, sym->var_count);
 }
 
@@ -421,7 +413,7 @@ static bool explicit_function_value(Body *body, const MsExpr *expr, MsTy *ty) {
   else return false;
   if (sym == NULL || sym->kind != MS_SYMBOL_FN || sym->var_count != expr->u.apply.types.len || sym->ty == MS_TY_NONE) return false;
   MsTyList args = {0}; body_resolve_type_args(body, expr->u.apply.types.ptr, expr->u.apply.types.len, &args);
-  body_check_type_bounds(body, expr->pos, body->program->symbol_vars.ptr + sym->var_at, args.ptr, args.len);
+  if (!body->quiet) ms_check_report_bounds(body->program, body->module, expr->pos, body->program->symbol_vars.ptr + sym->var_at, args.ptr, args.len);
   if (body_is_c_function(body, sym) && !body->quiet) body_report_c_value(body, expr->pos, ms_check_span(body->program, sym->name));
   const MsRef ref = body_symbol_ref(body, sym);
   body_set_ref(body, expr->u.apply.left->id, ref); body_set_ref(body, expr->id, ref);
@@ -451,7 +443,7 @@ static bool explicit_method_value(Body *body, const MsExpr *expr, MsTy *ty) {
     ms_ty_list_push(&args, fixed); ms_ty_list_push(&names, e->variables.ptr[e->shared + at]); ms_ty_list_push(&values, fixed);
   }
   if (ok) {
-    body_check_type_bounds(body, expr->pos, names.ptr, values.ptr, names.len);
+    if (!body->quiet) ms_check_report_bounds(body->program, body->module, expr->pos, names.ptr, values.ptr, names.len);
     body_set_ref(body, expr->id, *ms_facts_ref(body->facts, member->id));
     *ty = ms_ty_subst(&body->program->types, method, e->variables.ptr + e->shared, args.ptr, args.len);
     if (!method_value_holds_nonclonable_resource(body, e->source, receiver, method)) {

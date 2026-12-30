@@ -51,8 +51,7 @@ typedef enum HirProjKind {
   HP_SET_FIELD,   /* .field_name (MsName, resolved via monomorphized type at lowering) */
   HP_CASE,        /* downcast to alt case_index */
   HP_INDEX,       /* [index_local] dynamic element access */
-  HP_CONST_INDEX, /* [const_index] static element access */
-  HP_DEREF        /* *ptr / &T read-through */
+  HP_CONST_INDEX  /* [const_index] static element access */
 } HirProjKind;
 
 typedef struct HirProj {
@@ -69,7 +68,7 @@ typedef struct HirPlace {
 } HirPlace;
 MS_LIST_DEFINE(HirPlaceList, hir_place_list, HirPlace)
 
-typedef enum HirOpMode { HIR_COPY, HIR_BORROW, HIR_MOVE, HIR_CLONE } HirOpMode;
+typedef enum HirOpMode { HIR_COPY, HIR_BORROW, HIR_MOVE } HirOpMode;
 
 typedef struct HirOperand {
   HirPlaceId place;
@@ -78,7 +77,7 @@ typedef struct HirOperand {
 } HirOperand;
 
 typedef enum HirRvalueKind {
-  HRV_USE,         /* single operand copy/borrow/move/clone */
+  HRV_USE,         /* single operand copy/borrow/move */
   HRV_CONST_INT,   /* integer / numeric literal (ast points to MS_E_NUMBER) */
   HRV_CONST_BOOL,  /* boolean literal */
   HRV_CONST_VOID,  /* void / unit value */
@@ -86,7 +85,6 @@ typedef enum HirRvalueKind {
   HRV_REF,         /* non-local symbol reference (const, fn, type, native, case) */
   HRV_UNARY,       /* unary op (op = MsUnaryOp) */
   HRV_BINARY,      /* binary op (op = MsBinaryOp) */
-  HRV_CONVERT,     /* explicit/implicit conversion (conv = MsConversionKind) */
   HRV_ADDR_OF,     /* borrow/address of place (is_var = mutable borrow) */
   HRV_MAKE_LIST,   /* list literal [args...] */
   HRV_MAKE_MAP,    /* map literal {k0: v0, ...} (2*n entries in args) */
@@ -102,7 +100,7 @@ typedef enum HirRvalueKind {
 
 typedef struct HirRvalue {
   uint8_t kind;
-  uint8_t op;       /* MsUnaryOp / MsBinaryOp / MsConversionKind */
+  uint8_t op;       /* MsUnaryOp / MsBinaryOp */
   bool flag;        /* bool value, or is_var for HRV_ADDR_OF */
   MsTy ty;
   uint32_t ref_id;  /* child HirFunc index for HRV_MAKE_CLOSURE, or MsNode for HRV_REF */
@@ -118,8 +116,7 @@ typedef enum HirStmtKind {
   HS_STORAGE_DEAD, /* local leaves scope */
   HS_DROP,         /* drop place (optional flag_local != HIR_NO_LOCAL) */
   HS_RELEASE_BOX,  /* free boxed enum shell of dst for case local after partial field drops */
-  HS_SET_FLAG,     /* flag_local = flag_val */
-  HS_NOP
+  HS_SET_FLAG      /* flag_local = flag_val */
 } HirStmtKind;
 
 typedef struct HirStmt {
@@ -170,7 +167,6 @@ typedef struct HirTerm {
 typedef struct HirBlockData {
   HirStmtList stmts;
   HirTerm term;
-  bool cold;
 } HirBlockData;
 MS_LIST_DEFINE(HirBlockList, hir_block_list, HirBlockData)
 
@@ -308,7 +304,6 @@ typedef struct HirDiag {
   uint8_t kind;
   uint32_t module;
   MsPos pos, conflict_pos;
-  MsNode ast, conflict_ast;
   HirPlaceId place;
 } HirDiag;
 MS_LIST_DEFINE(HirDiagList, hir_diag_list, HirDiag)
@@ -341,7 +336,6 @@ const MsFunc *hir_find_func(const MsCheckProgram *program, const MsRef *ref);
 uint64_t hir_result_borrow_mask(const MsCheckProgram *program, uint32_t module, MsNode node);
 bool hir_result_is_borrowed(const MsCheckProgram *program, uint32_t module, MsNode node);
 bool hir_written_ok_is_ref(const MsCheckProgram *program, const MsTypeRef *result);
-bool hir_type_ref_has_ref(const MsTypeRef *t);
 bool hir_declared_view_result(const MsCheckProgram *program, const MsRef *callee);
 bool hir_declared_ref_result(const MsCheckProgram *program, const MsRef *callee);
 HirNativeGet hir_native_get(const MsCheckProgram *program, const MsFacts *facts, const MsExpr *call);

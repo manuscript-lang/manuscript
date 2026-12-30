@@ -41,7 +41,6 @@ HirPlaceId *hir_build_switch_arm_scrutinees(MsArena *arena, const MsCheckProgram
 bool hir_bind_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy pty);
 bool hir_is_c_read_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
 bool hir_is_generic_apply(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
-bool hir_arm_is_opt_some(const MsCheckProgram *prog, const MsArm *arm);
 bool hir_if_var_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr);
 void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy ety,
                            bool *is_range_out, bool *is_seq_out);
@@ -101,7 +100,6 @@ uint64_t hir_declared_hold_mask(const MsCheckProgram *prog, const HirFunc *fn, b
 void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn);
 bool hir_is_non_escaping_text_dst(const MsCheckProgram *prog, const HirFunc *fn, HirLocal dst, MsTy ty);
 bool hir_var_is_view_only(const HirFunc *fn, HirLocal dr, const uint8_t *borrowed);
-bool hir_local_has_inner_drop(const HirFunc *fn, HirLocal loc);
 typedef struct HirLiveSet {
   uint64_t *live_in, *live_out;
   uint32_t *slot;
@@ -109,6 +107,22 @@ typedef struct HirLiveSet {
 } HirLiveSet;
 static inline bool hir_live_bit(const uint64_t *bits, uint32_t slot) {
   return ((bits[slot / 64] >> (slot % 64)) & 1u) != 0;
+}
+static inline bool hir_bit_set(uint64_t *bits, uint32_t idx) {
+  const uint64_t m = UINT64_C(1) << (idx % 64);
+  if ((bits[idx / 64] & m) != 0) return false;
+  bits[idx / 64] |= m;
+  return true;
+}
+static inline uint32_t hir_rv_elem_ops(const HirRvalue *rv, HirOperand mops[2], const HirOperand **ops_out) {
+  if (rv->kind == HRV_MAKE_MAP && rv->flag) {
+    mops[0] = rv->a;
+    mops[1] = rv->b;
+    *ops_out = mops;
+    return 2u;
+  }
+  *ops_out = rv->args;
+  return rv->nargs;
 }
 void hir_add_op_live(const HirFunc *fn, HirOperand op, const uint32_t *slot, uint64_t *bits);
 void hir_live_assign_step(const HirProgram *hir, const HirFunc *fn, HirStmt s, const uint32_t *slot, uint64_t *cur);
@@ -120,8 +134,7 @@ bool hir_call_var_refills(const HirFunc *fn, const HirTerm *t, HirLocal ar);
 bool hir_local_assigned_after(const HirFunc *fn, size_t bi, size_t si, HirLocal loc);
 bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const MsCall *call, const HirFunc *fn,
                               const HirTerm *t, uint32_t k, MsTy dst_ty, bool is_ok_in_borrow);
-bool hir_type_ref_has_ref(const MsTypeRef *t);
-void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
+#define hir_reportf ms_check_reportf
 bool hir_call_is_clone(const MsCheckProgram *prog, const MsCall *call, const MsExpr *expr, MsTy dst_ty);
 bool hir_ref_is_mutating(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy recv_ty);
 void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn);
@@ -145,11 +158,10 @@ HirPlaceIndex hir_place_index_build(MsArena *arena, const MsCheckProgram *prog, 
 void hir_own_prepend_flag_inits(HirFunc *fn, const HirLocal *flags, uint32_t nplaces, const HirParkedCloseList *parked);
 bool hir_is_whole_case_move(const MsCheckProgram *prog, const HirFunc *fn, HirPlace p);
 bool hir_place_index_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc);
-bool hir_place_uses_local(const HirFunc *fn, HirPlaceId pid, HirLocal loc);
 HirPlaceId hir_find_case_parent(const HirFunc *fn, const HirPlaceIndex *pix, HirPlaceId mp);
 bool hir_place_used_from(const HirProgram *hir, const HirFunc *fn, const HirPlaceIndex *pix, HirBlock bi,
-                         uint32_t from_si, HirPlaceId target, const uint64_t *live_out_bi, const uint32_t *pslot,
-                         uint32_t nplaces, bool include_writes);
+                         uint32_t from_si, HirPlaceId target, HirLocal fallback_loc, const uint64_t *live_out_bi,
+                         const uint32_t *pslot, uint32_t nplaces, bool include_writes);
 
 static inline bool hir_local_is_captured(const HirFunc *fn, HirLocal loc) {
   for (size_t k = 0; k < fn->captures.len; k++) {
@@ -184,6 +196,13 @@ typedef struct HirOwnState {
   HirPlaceId *alias_place;
   uint32_t *scope_depth, *orig_scope, nw;
 } HirOwnState;
+
+static inline bool hir_os_has(const HirOwnState *st, HirLocal l, uint8_t bit) { return (st->f[l] & bit) != 0; }
+static inline bool hir_os_set(HirOwnState *st, HirLocal l, uint8_t bit) {
+  if ((st->f[l] & bit) != 0) return false;
+  st->f[l] |= bit;
+  return true;
+}
 
 void hir_check_active_borrow_freezes(MsArena *scratch, MsCheckProgram *prog, const HirProgram *hir,
                                      const HirFunc *fn, const HirOwnState *st, const HirLiveSet *lv,

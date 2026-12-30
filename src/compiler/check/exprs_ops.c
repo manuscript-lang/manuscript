@@ -7,8 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "compiler/check/properties.h"
-#include "compiler/syntax/walk.h"
-#include <stdarg.h>
 
 typedef __int128 Wide;
 typedef struct Range { Wide low, high; } Range;

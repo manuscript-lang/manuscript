@@ -351,19 +351,15 @@ typedef struct ActiveBorrow {
   HirPlaceId target;
   HirBlock bb;
   uint32_t stmt_idx;
-  bool is_var;
   MsPos pos;
-  MsNode ast;
 } ActiveBorrow;
 MS_LIST_DEFINE(ActiveBorrowList, active_borrow_list, ActiveBorrow)
 
 static uint8_t state_join(uint8_t a, uint8_t b) { return a == b ? a : HSTATE_MAYBE; }
 
-static void record_diag(HirDiagList *diags, uint8_t kind, uint32_t module, MsPos pos, MsNode ast,
-                        HirPlaceId place, MsPos cpos, MsNode cast) {
+static void record_diag(HirDiagList *diags, uint8_t kind, uint32_t module, MsPos pos, HirPlaceId place, MsPos cpos) {
   if (diags == NULL) return;
-  hir_diag_list_push(diags, (HirDiag){
-      .kind = kind, .module = module, .pos = pos, .conflict_pos = cpos, .ast = ast, .conflict_ast = cast, .place = place});
+  hir_diag_list_push(diags, (HirDiag){.kind = kind, .module = module, .pos = pos, .conflict_pos = cpos, .place = place});
 }
 
 static void collect_borrow_sites(const MsCheckProgram *prog, const HirFunc *fn, const HirPlaceIndex *pix,
@@ -384,101 +380,57 @@ static void collect_borrow_sites(const MsCheckProgram *prog, const HirFunc *fn, 
           }
         }
         active_borrow_list_push(sites, (ActiveBorrow){
-            .holder = holder, .target = s.rvalue.a.place, .bb = bi, .stmt_idx = si,
-            .is_var = s.rvalue.flag, .pos = s.pos, .ast = s.ast});
+            .holder = holder, .target = s.rvalue.a.place, .bb = bi, .stmt_idx = si, .pos = s.pos});
       } else if (s.rvalue.kind == HRV_USE && s.rvalue.a.place < nplaces && s.rvalue.a.mode != HIR_MOVE &&
                  place_can_implicit_move(prog, fn, pix, s.rvalue.a.place) &&
                  fn->places.ptr[s.dst].proj_len == 0 && pix->needs_drop[s.rvalue.a.place] &&
                  (fn->locals.ptr[fn->places.ptr[s.dst].root].flags & (HIR_LF_TEMP | HIR_LF_VAR)) == 0) {
         active_borrow_list_push(sites, (ActiveBorrow){
-            .holder = fn->places.ptr[s.dst].root, .target = s.rvalue.a.place, .bb = bi, .stmt_idx = si,
-            .is_var = false, .pos = s.pos, .ast = s.ast});
+            .holder = fn->places.ptr[s.dst].root, .target = s.rvalue.a.place, .bb = bi, .stmt_idx = si, .pos = s.pos});
       }
     }
   }
 }
 
-static bool op_uses_local(const HirFunc *fn, HirOperand op, HirLocal loc) {
-  return hir_place_uses_local(fn, op.place, loc);
-}
-
-static bool local_live_from(const HirProgram *hir, const HirFunc *fn, const HirPlaceIndex *pix, HirBlock bi,
-                            uint32_t from_si, HirLocal loc, const uint64_t *live_out_bi, const uint32_t *pslot,
-                            uint32_t nplaces) {
-  if (live_out_bi != NULL) {
-    FOR_LOCAL_PLACES(pix, loc, p) {
-      const uint32_t k = pslot[p];
-      if (k != UINT32_MAX && bs_get(live_out_bi, k)) return true;
-    }
-  }
-  const HirBlockData *bb = &fn->blocks.ptr[bi];
-  for (uint32_t si = from_si; si < (uint32_t)bb->stmts.len; si++) {
-    const HirStmt s = bb->stmts.ptr[si];
-    if (s.kind == HS_ASSIGN) {
-      if (s.rvalue.kind == HRV_MAKE_CLOSURE && hir != NULL && s.rvalue.ref_id < hir->funcs.len) {
-        const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
-        for (size_t k = 0; k < child->captures.len; k++) {
-          if (child->captures.ptr[k].outer_local == loc) return true;
-        }
-      } else {
-        if (op_uses_local(fn, s.rvalue.a, loc) || op_uses_local(fn, s.rvalue.b, loc)) return true;
-        for (uint32_t i = 0; i < s.rvalue.nargs; i++) {
-          if (op_uses_local(fn, s.rvalue.args[i], loc)) return true;
-        }
-      }
-      if (hir_place_index_uses_local(fn, s.dst, loc)) return true;
-      if (s.dst < nplaces && fn->places.ptr[s.dst].root == loc && fn->places.ptr[s.dst].proj_len == 0) return false;
-    } else if (s.kind == HS_STORAGE_DEAD && s.local == loc) {
-      return false;
-    }
-  }
-  const HirTerm *t = &bb->term;
-  if ((t->kind == HT_BRANCH || t->kind == HT_SWITCH || t->kind == HT_RETURN || t->kind == HT_CALL) &&
-      op_uses_local(fn, t->value, loc)) return true;
-  if (t->kind == HT_CALL && hir_place_index_uses_local(fn, t->dst, loc)) return true;
-  for (uint32_t i = 0; i < t->nargs; i++) {
-    if (op_uses_local(fn, t->args[i], loc)) return true;
-  }
-  return false;
-}
 static void check_borrow_conflict(const HirProgram *hir, const HirFunc *fn, const HirPlaceIndex *pix,
                                   const ActiveBorrowList *sites, const uint64_t *cur_borrows, HirBlock bi, uint32_t si,
                                   const uint64_t *live_out_bi, const uint32_t *pslot, uint32_t nplaces, HirPlaceId pid,
-                                  bool is_var_borrow, MsPos pos, MsNode ast, HirOwnStats *stats, HirDiagList *diags) {
+                                  bool is_var_borrow, MsPos pos, HirOwnStats *stats, HirDiagList *diags) {
   if (cur_borrows == NULL) return;
   for (uint32_t i = 0; i < (uint32_t)sites->len; i++) {
     if (!bs_get(cur_borrows, i)) continue;
     const ActiveBorrow b = sites->ptr[i];
     if (!hir_place_overlaps(fn, pid, b.target)) continue;
-    if (!local_live_from(hir, fn, pix, bi, si, b.holder, live_out_bi, pslot, nplaces)) continue;
+    const HirPlaceId hroot = b.holder < pix->nlocals ? pix->root[b.holder] : HIR_NO_PLACE;
+    if (!hir_place_used_from(hir, fn, pix, bi, si, hroot, b.holder, live_out_bi, pslot, nplaces, false)) continue;
     if (stats != NULL) stats->borrow_errors++;
     record_diag(diags, is_var_borrow ? HDIAG_BORROW_CONFLICT : HDIAG_MUTATE_WHILE_BORROWED,
-                fn->module, pos, ast, pid, b.pos, b.ast);
+                fn->module, pos, pid, b.pos);
     return;
   }
 }
 
 static void check_place_live(const HirFunc *fn, const HirPlaceIndex *pix, HirPlaceId pid, const MoveState *ms,
-                             uint32_t nplaces, MsPos pos, MsNode ast, HirOwnStats *stats, HirDiagList *diags) {
+                             uint32_t nplaces, MsPos pos, HirOwnStats *stats, HirDiagList *diags) {
   if (pid == HIR_NO_PLACE || pid >= nplaces) return;
   const HirPlace p = fn->places.ptr[pid];
   if (pix->needs_drop[pid] && has_partial_child(fn, pix, p.root, pid, ms->st)) {
     if (stats != NULL) stats->move_errors++;
-    record_diag(diags, HDIAG_PARTIAL_MOVE, fn->module, pos, ast, pid, (MsPos){0}, 0);
+    record_diag(diags, HDIAG_PARTIAL_MOVE, fn->module, pos, pid, (MsPos){0});
   } else if (ms->st[pid] == HSTATE_MOVED || (pix->needs_drop[pid] && ms->st[pid] == HSTATE_MAYBE)) {
     if (stats != NULL) stats->move_errors++;
-    record_diag(diags, HDIAG_USE_AFTER_MOVE, fn->module, pos, ast, pid, (MsPos){0}, 0);
+    record_diag(diags, HDIAG_USE_AFTER_MOVE, fn->module, pos, pid, (MsPos){0});
   }
 }
 
 static void check_place_indices(const HirFunc *fn, const HirPlaceIndex *pix, HirPlaceId pid, const MoveState *ms,
-                                uint32_t nplaces, MsPos pos, MsNode ast, HirOwnStats *stats, HirDiagList *diags) {
+                                uint32_t nplaces, MsPos pos, HirOwnStats *stats, HirDiagList *diags) {
   if (pid == HIR_NO_PLACE || pid >= nplaces) return;
   const HirPlace p = fn->places.ptr[pid];
   for (uint32_t k = 0; k < p.proj_len; k++) {
     const HirProj pr = fn->projs.ptr[p.proj_at + k];
     if (pr.kind == HP_INDEX && pr.idx < pix->nlocals)
-      check_place_live(fn, pix, pix->root[pr.idx], ms, nplaces, pos, ast, stats, diags);
+      check_place_live(fn, pix, pix->root[pr.idx], ms, nplaces, pos, stats, diags);
   }
 }
 
@@ -490,8 +442,8 @@ static void consume_op(const MsCheckProgram *prog, const HirProgram *hir, const 
   if (op.place == HIR_NO_PLACE || op.place >= nplaces) return;
   const HirPlace p = fn->places.ptr[op.place];
   if (emit) {
-    check_place_live(fn, pix, op.place, ms, nplaces, pos, op.ast, stats, diags);
-    check_place_indices(fn, pix, op.place, ms, nplaces, pos, op.ast, stats, diags);
+    check_place_live(fn, pix, op.place, ms, nplaces, pos, stats, diags);
+    check_place_indices(fn, pix, op.place, ms, nplaces, pos, stats, diags);
   }
   if (op.mode != HIR_MOVE || !pix->needs_drop[op.place]) return;
   for (uint32_t k = 0; k < p.proj_len; k++) {
@@ -500,7 +452,7 @@ static void consume_op(const MsCheckProgram *prog, const HirProgram *hir, const 
   }
   if (emit) {
     check_borrow_conflict(hir, fn, pix, sites, cur_borrows, bi, si, live_out_bi, pslot, nplaces, op.place, false, pos,
-                          op.ast, stats, diags);
+                          stats, diags);
   }
   const bool whole_case_move = hir_is_whole_case_move(prog, fn, p);
   ms_set(ms, op.place, HSTATE_MOVED);
@@ -554,7 +506,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
   HirStmtList out = {0};
   for (uint32_t si = 0; si <= (uint32_t)bb->stmts.len; si++) {
     if (sw_scrut != HIR_NO_PLACE && si == sw_bind_end && ms->st[sw_scrut] == HSTATE_LIVE &&
-        !hir_place_used_from(hir, fn, pix, bi, sw_bind_end, sw_scrut, live_out_bi, pslot, nplaces, true)) {
+        !hir_place_used_from(hir, fn, pix, bi, sw_bind_end, sw_scrut, HIR_NO_LOCAL, live_out_bi, pslot, nplaces, true)) {
       if (emit) {
         const MsPos dpos = si < bb->stmts.len ? bb->stmts.ptr[si].pos : bb->term.pos;
         const MsNode dast = si < bb->stmts.len ? bb->stmts.ptr[si].ast : bb->term.ast;
@@ -576,7 +528,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
                    ms, nplaces, &out, flags, sites, cur_borrows, bi, si, live_out_bi, pslot, emit, s.pos, stats, diags);
         if (emit && s.rvalue.a.place != HIR_NO_PLACE && s.rvalue.flag) {
           check_borrow_conflict(hir, fn, pix, sites, cur_borrows, bi, si, live_out_bi, pslot, nplaces,
-                                s.rvalue.a.place, true, s.pos, s.ast, stats, diags);
+                                s.rvalue.a.place, true, s.pos, stats, diags);
         }
       } else if (s.rvalue.kind == HRV_MAKE_CLOSURE && hir != NULL && s.rvalue.ref_id < hir->funcs.len) {
         const HirFunc *child = &hir->funcs.ptr[s.rvalue.ref_id];
@@ -600,9 +552,9 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
         const HirLocal droot = fn->places.ptr[s.dst].root;
         HirPlaceId replaced_old = HIR_NO_PLACE;
         if (emit) {
-          check_place_indices(fn, pix, s.dst, ms, nplaces, s.pos, s.ast, stats, diags);
+          check_place_indices(fn, pix, s.dst, ms, nplaces, s.pos, stats, diags);
           check_borrow_conflict(hir, fn, pix, sites, cur_borrows, bi, si, live_out_bi, pslot, nplaces,
-                                s.dst, false, s.pos, s.ast, stats, diags);
+                                s.dst, false, s.pos, stats, diags);
           if (pix->needs_drop[s.dst]) {
             const bool can_park = parked != NULL &&
                                   (fn->locals.ptr[droot].flags & (HIR_LF_TEMP | HIR_LF_PARAM)) == 0 &&
@@ -678,10 +630,10 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
           const HirPlaceId rp = pix->root[mp.root];
           const HirPlaceId ep = has_case ? hir_find_case_parent(fn, pix, op.place) : HIR_NO_PLACE;
           const bool drop_root = rp != HIR_NO_PLACE && ms->st[rp] == HSTATE_MAYBE &&
-                                 !hir_place_used_from(hir, fn, pix, bi, si + 1, rp, live_out_bi, pslot, nplaces, inc_w);
+                                 !hir_place_used_from(hir, fn, pix, bi, si + 1, rp, HIR_NO_LOCAL, live_out_bi, pslot, nplaces, inc_w);
           const HirPlaceId dp = drop_root ? rp
                                 : (ep != HIR_NO_PLACE && ep != rp && ms->st[ep] == HSTATE_MAYBE &&
-                                   !hir_place_used_from(hir, fn, pix, bi, si + 1, ep, live_out_bi, pslot, nplaces, inc_w))
+                                   !hir_place_used_from(hir, fn, pix, bi, si + 1, ep, HIR_NO_LOCAL, live_out_bi, pslot, nplaces, inc_w))
                                       ? ep : HIR_NO_PLACE;
           if (dp != HIR_NO_PLACE) {
             if (emit) {
@@ -754,7 +706,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
           has_case = true;
         }
       }
-      if (has_case && !hir_place_used_from(hir, fn, pix, bi, end_si, rp, live_out_bi, pslot, nplaces, (lf & HIR_LF_VAR) == 0)) {
+      if (has_case && !hir_place_used_from(hir, fn, pix, bi, end_si, rp, HIR_NO_LOCAL, live_out_bi, pslot, nplaces, (lf & HIR_LF_VAR) == 0)) {
         if (emit) hir_emit_partial_drops(prog, fn, rp, ms->st, flags, nplaces, NULL, &out, t->pos, t->ast, stats);
         FOR_LOCAL_PLACES(pix, pl.root, j) {
           if (pl.proj_len > 0 && j != rp && !hir_place_is_strict_ancestor(fn, rp, j)) continue;
@@ -772,7 +724,7 @@ static void transfer_block(const MsCheckProgram *prog, HirProgram *hir, HirFunc 
     if (emit && hir != NULL)
       hir_collect_unwind_drops(hir, fn, pix->unwind_cand, ms->st, ms->active, ms->n_active, HIR_NO_PLACE, &bb->term.unwind_drops, &bb->term.nunwind_drops);
     if (t->dst != HIR_NO_PLACE && t->dst < nplaces) {
-      if (emit) check_place_indices(fn, pix, t->dst, ms, nplaces, t->pos, t->ast, stats, diags);
+      if (emit) check_place_indices(fn, pix, t->dst, ms, nplaces, t->pos, stats, diags);
       ms_set(ms, t->dst, HSTATE_LIVE);
       if (emit) emit_flag(&out, flags[t->dst], true, t->pos, 0);
       FOR_LOCAL_PLACES(pix, fn->places.ptr[t->dst].root, i) { if (hir_place_is_strict_ancestor(fn, t->dst, i)) { ms_set(ms, i, HSTATE_LIVE); if (emit) emit_flag(&out, flags[i], true, t->pos, 0); } }
