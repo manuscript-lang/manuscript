@@ -50,6 +50,12 @@ int main(void) {
   CHECK(code == 0 && msstd_process_subprocess_get(&second, 4) == 4096);
   CHECK(msstd_process_subprocess_get(&first, 4) == 8192);
   ms_err_release(&err);
+  ms_err_set_span(NULL, ms_span_of_text("ignored"));
+  ms_err_set(NULL, ms_string_from_span(ms_span_of_text("ignored")));
+  ms_err_release(NULL);
+  MsBytes empty = {.len = 1};
+  ms_err_take(NULL, &empty);
+  CHECK(empty.ptr == NULL && empty.len == 0);
   uv_mutex_destroy(&first.lock);
   uv_mutex_destroy(&second.lock);
   return failures != 0;
