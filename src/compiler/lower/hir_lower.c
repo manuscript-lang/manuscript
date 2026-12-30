@@ -472,7 +472,7 @@ bool hl_lower_body_into(Lower *cx, const LowerInstance *inst, const MirFunc *stu
     const MsTy raw = (stub->closer && i == 0 && inst != NULL && inst->target.receiver != MS_TY_NONE)
                          ? inst->target.receiver
                          : hfn->locals.ptr[i].ty;
-    const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count) : MS_TY_NONE;
+    const MsTy ct = lower_apply_subst(cx, subst, raw);
     if (ct != MS_TY_NONE && ms_check_holds_resource(cx->program, ct)) {
       const uint32_t cl = (stub->closer && i == 0) ? lower_resource_parts_closer(cx, ct, local_tys[i])
                                                    : lower_resource_closer(cx, ct, local_tys[i]);
@@ -641,8 +641,7 @@ bool hl_lower_block(HirLowerCtx *hl, HirBlock bi) {
         }
         hl_res_field_mask_update(hl, s.dst, false);
       }
-      const MsTy raw = s.dst < hfn->places.len ? hfn->places.ptr[s.dst].ty : MS_TY_NONE;
-      const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count) : MS_TY_NONE;
+      const MsTy ct = s.dst < hfn->places.len ? lower_apply_subst(cx, subst, hfn->places.ptr[s.dst].ty) : MS_TY_NONE;
       MirTy dty_pre = (s.dst < hfn->places.len && hfn->places.ptr[s.dst].proj_len == 0 &&
                        local_tys[hfn->places.ptr[s.dst].root] != MIR_NONE &&
                        local_tys[hfn->places.ptr[s.dst].root] != MIR_PTR)
@@ -664,12 +663,11 @@ bool hl_lower_block(HirLowerCtx *hl, HirBlock bi) {
       if (has_case_proj) {
         const MirValue f = slots[s.local] != MIR_NONE ? mir_b_load(b, slots[s.local], MIR_BOOL) : mir_b_use_var(b, vars[s.local]);
         const MirBlock do_b = mir_b_new_block(b), after_b = mir_b_new_block(b);
-        mir_b_br_if(b, f, do_b, NULL, 0, after_b, NULL, 0);
-        mir_b_seal_block(b, do_b); mir_b_switch_to(b, do_b);
+        mir_b_cond_enter(b, f, do_b, after_b);
         MirTy dty = MIR_VOID;
         const MirValue v = hl_load_place(hl, s.dst, &dty);
         if (mir_needs_drop(cx->module, dty)) mir_b_drop(b, v);
-        mir_b_jmp(b, after_b); mir_b_seal_block(b, after_b); mir_b_switch_to(b, after_b);
+        mir_b_jmp_enter(b, after_b);
       } else {
         MirTy dty = MIR_VOID;
         const MirValue v = hl_load_place(hl, s.dst, &dty);
@@ -695,8 +693,7 @@ bool hl_lower_block(HirLowerCtx *hl, HirBlock bi) {
       if (s.local != HIR_NO_LOCAL) {
         const MirValue f = slots[s.local] != MIR_NONE ? mir_b_load(b, slots[s.local], MIR_BOOL) : mir_b_use_var(b, vars[s.local]);
         const MirBlock do_b = mir_b_new_block(b); after_b = mir_b_new_block(b);
-        mir_b_br_if(b, f, do_b, NULL, 0, after_b, NULL, 0);
-        mir_b_seal_block(b, do_b); mir_b_switch_to(b, do_b);
+        mir_b_cond_enter(b, f, do_b, after_b);
       }
       if (s.dst < hfn->places.len) {
         const HirLocal root = hfn->places.ptr[s.dst].root;
@@ -710,13 +707,12 @@ bool hl_lower_block(HirLowerCtx *hl, HirBlock bi) {
           cx->module->alts.ptr[sd->id].cases[s.rvalue.ref_id].nfields > 0) {
         if (sd->is_opt) {
           const MirBlock rel_b = mir_b_new_block(b), skip_b = mir_b_new_block(b);
-          mir_b_br_if(b, mir_b_opt_is_some(b, v), rel_b, NULL, 0, skip_b, NULL, 0);
-          mir_b_seal_block(b, rel_b); mir_b_switch_to(b, rel_b);
+          mir_b_cond_enter(b, mir_b_opt_is_some(b, v), rel_b, skip_b);
           mir_b_alt_release(b, v, sd->id, s.rvalue.ref_id, UINT32_MAX);
-          mir_b_jmp(b, skip_b); mir_b_seal_block(b, skip_b); mir_b_switch_to(b, skip_b);
+          mir_b_jmp_enter(b, skip_b);
         } else mir_b_alt_release(b, v, sd->id, s.rvalue.ref_id, UINT32_MAX);
       }
-      if (after_b != MIR_NONE) { mir_b_jmp(b, after_b); mir_b_seal_block(b, after_b); mir_b_switch_to(b, after_b); }
+      if (after_b != MIR_NONE) mir_b_jmp_enter(b, after_b);
       break;
     }
     case HS_ASSIGN: {
@@ -778,8 +774,7 @@ bool hl_lower_block(HirLowerCtx *hl, HirBlock bi) {
           if ((sp.proj_len == 0 && borrowed_local[sp.root] != 0 && non_owning_local[sp.root] != 1) ||
               (sp.proj_len > 0 && sp.root < np && stub->params[sp.root + poff].mode != MM_MOVE &&
                !(rv.a.mode == HIR_MOVE && (hfn->locals.ptr[sp.root].flags & HIR_LF_VAR) != 0))) {
-            const MsTy raw = hfn->places.ptr[s.dst].ty;
-            const MsTy ct = raw != MS_TY_NONE ? ms_ty_subst(&cx->program->types, raw, subst->vars, subst->args, subst->count) : MS_TY_NONE;
+            const MsTy ct = lower_apply_subst(cx, subst, hfn->places.ptr[s.dst].ty);
             if (ct != MS_TY_NONE && ms_check_holds_resource(cx->program, ct)) {
               borrowed_local[hfn->places.ptr[s.dst].root] = 1; res_borrow = true;
             }

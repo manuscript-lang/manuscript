@@ -1,13 +1,6 @@
 /* compiler/lower/lower_types.c: checked types to MIR types, glue, and shape/default hooks. */
 #include "compiler/lower/lower_internal.h"
-#include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_c_abi.h"
 #include "compiler/check/methods.h"
-
-MsTy lower_apply_subst(Lower *cx, const LowerSubst *subst, MsTy ty) {
-  if (subst == NULL || subst->count == 0 || !ms_ty_has_variable(&cx->program->types, ty)) return ty;
-  return ms_ty_subst(&cx->program->types, ty, subst->vars, subst->args, subst->count);
-}
 
 void lower_type_text(Lower *cx, const LowerSubst *subst, MsTy ty, MsStrBuild *out) {
   ms_ty_show_canonical(out, cx->program->names, &cx->program->types, lower_apply_subst(cx, subst, ty));
@@ -77,12 +70,19 @@ static MirField *lower_fields(Lower *cx, MsTy ty, const MsDef *def, const MsTyPa
   return out;
 }
 
-void lower_set_uniform_fields(MirModule *m, uint32_t def_id, const char *fname, MirTy fty, uint32_t count) {
+static void lower_set_uniform_fields(MirModule *m, uint32_t def_id, const char *fname, MirTy fty, uint32_t count) {
   MirField *fields = MS_ARENA_NEW_ARRAY(&m->arena, MirField, (size_t)count + 1);
   const MsName name = mir_name(m, ms_span_of_text(fname));
   for (uint32_t i = 0; i < count; i++) fields[i] = (MirField){name, fty, 0, false};
   m->type_defs.ptr[def_id].fields = fields;
   m->type_defs.ptr[def_id].nfields = count;
+}
+
+static uint32_t lower_clone_hook(Lower *cx, MsTy ty, MirTy result) {
+  const uint32_t clone = lower_named_method(cx, ty, MS_HOOK_CLONE);
+  if (clone == MIR_NONE) return 0;
+  const MirFunc *cf = &cx->module->funcs.ptr[clone];
+  return (cf->nparams == 1 && cf->params[0].mode != MM_MOVE && cf->ret == result) ? clone + 1 : 0;
 }
 
 static uint32_t lower_field_default(Lower *cx, uint32_t module, const MsExpr *expr, MirTy ty, MirTy record,
@@ -184,7 +184,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
     if (is_map) map_val = lower_type(cx, NULL, ms_ty_args(&cx->program->types, ty)[1]);
     if (def->fields.len > 0) {
       const LowerSubst subst = def_subst(cx, def, ty);
-      const MsTy table_ty = ms_ty_subst(&cx->program->types, def->fields.ptr[0].ty, subst.vars, subst.args, subst.count);
+      const MsTy table_ty = lower_apply_subst(cx, &subst, def->fields.ptr[0].ty);
       if (ms_ty_arg_count(&cx->program->types, table_ty) >= 1)
         map_slot = lower_type(cx, NULL, ms_ty_args(&cx->program->types, table_ty)[0]);
     }
@@ -223,13 +223,7 @@ static MirTy lower_record(Lower *cx, MsTy ty) {
   } else if ((td->bytes || td->seq_elem1 != 0 || td->map_key1 != 0 ||
               ms_check_decided_by_method(cx->program, ty, MS_PROPERTY_CLONABLE)) &&
              ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
-    const uint32_t clone = lower_named_method(cx, ty, MS_HOOK_CLONE);
-    if (clone != MIR_NONE) {
-      const MirFunc *cf = &cx->module->funcs.ptr[clone];
-      if (cf->nparams == 1 && cf->params[0].mode != MM_MOVE && cf->ret == result) {
-        cx->module->type_defs.ptr[id].clone_fn1 = clone + 1;
-      }
-    }
+    cx->module->type_defs.ptr[id].clone_fn1 = lower_clone_hook(cx, ty, result);
   }
   return result;
 }
@@ -263,13 +257,7 @@ static MirTy lower_alt(Lower *cx, MsTy ty) {
   alt->std = builtin == MS_BUILTIN_Result ? MSTD_RESULT : builtin == MS_BUILTIN_JsonValue ? MSTD_JSON_VALUE : MSTD_NONE;
   if (ms_check_decided_by_method(cx->program, ty, MS_PROPERTY_CLONABLE) &&
       ms_check_property(cx->program, ty, MS_PROPERTY_CLONABLE)) {
-    const uint32_t clone = lower_named_method(cx, ty, MS_HOOK_CLONE);
-    if (clone != MIR_NONE) {
-      const MirFunc *cf = &cx->module->funcs.ptr[clone];
-      if (cf->nparams == 1 && cf->params[0].mode != MM_MOVE && cf->ret == result) {
-        cx->module->alts.ptr[id].clone_fn1 = clone + 1;
-      }
-    }
+    cx->module->alts.ptr[id].clone_fn1 = lower_clone_hook(cx, ty, result);
   }
   return result;
 }
@@ -286,7 +274,7 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     const MsTy fn = op->ty;
     const size_t count = ms_ty_param_count(&cx->program->types, fn);
     /* The modes of the instance: `write(value T)` takes nothing of an Int, as the Int method behind it says. */
-    const MsTy instance = ms_ty_subst(&cx->program->types, fn, subst.vars, subst.args, subst.count);
+    const MsTy instance = lower_apply_subst(cx, &subst, fn);
     methods[i].name = mir_name(cx->module, ms_names_span(cx->program->names, op->name));
     methods[i].params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirTy, count + 1);
     methods[i].nparams = (uint32_t)count;
@@ -298,7 +286,7 @@ static MirTy lower_iface(Lower *cx, MsTy ty) {
     }
     const MsMethod *declared = ms_check_operation_declaration(cx->program, ty, op);
     methods[i].consumes = declared != NULL && declared->consuming;
-    const MsTy ret_ms = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, fn), subst.vars, subst.args, subst.count);
+    const MsTy ret_ms = lower_apply_subst(cx, &subst, ms_ty_result(&cx->program->types, fn));
     methods[i].ret = lower_type(cx, &subst, ms_ty_result(&cx->program->types, fn));
     const bool iface_ret = lower_is_iface_or_opt(cx->module, methods[i].ret);
     const bool decl_ref_ret =

@@ -121,19 +121,13 @@ static const HlMetaCase *hl_active_case_for(const HirLowerCtx *hl, MsTy enum_ms)
 
 static MirTy hl_meta_resolve_local_mty(HirLowerCtx *hl, HirLocal loc) {
   const HirLocalInfo *li = &hl->hfn->locals.ptr[loc];
-  if ((li->flags & HIR_LF_SELF) != 0) return hl->receiver_mty;
-  if ((li->flags & HIR_LF_FLAG) != 0) return MIR_BOOL;
-  if ((li->flags & HIR_LF_INT) != 0) return MIR_INT;
-  if (li->ty == MS_TY_NONE) return MIR_VOID;
   const MsTyTable *t = &hl->cx->program->types;
   const MsTy ct = lower_apply_subst(hl->cx, hl->subst, li->ty);
-  if (ms_ty_has_variable(t, ct)) return MIR_NONE;
-  if (ms_ty_is(t, ct, MS_BUILTIN_CasePartial) && ms_ty_arg_count(t, ct) == 1) {
+  if (ct != MS_TY_NONE && ms_ty_is(t, ct, MS_BUILTIN_CasePartial) && ms_ty_arg_count(t, ct) == 1) {
     const HlMetaCase *mc = hl_active_case_for(hl, ms_ty_args(t, ct)[0]);
     return mc != NULL ? lower_meta_case_partial_type(hl->cx, mc->enum_ms, mc->case_idx) : MIR_NONE;
   }
-  const MirTy mty = lower_type(hl->cx, hl->subst, li->ty);
-  return mty == MIR_NONE ? MIR_NONE : ((li->flags & HIR_LF_BY_REF) != 0 ? mir_ty_ref(hl->cx->module, mty) : mty);
+  return hl_local_mty(hl->cx, hl->subst, li, hl->receiver_mty);
 }
 
 static void hl_meta_alloc_local(HirLowerCtx *hl, HirLocal loc, MirTy mty) {

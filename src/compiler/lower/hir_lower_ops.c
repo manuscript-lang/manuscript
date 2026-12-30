@@ -145,7 +145,7 @@ MirValue hl_mask_int(HirLowerCtx *hl, MirValue val, MirTy ty) {
   return mir_b_binary(hl->b, MB_ASHR, mir_b_binary(hl->b, MB_SHL, val, up), up);
 }
 
-MirValue hl_emit_string_cmp(HirLowerCtx *hl, MirValue lhs, MirValue rhs, bool eq_only) {
+static MirValue hl_emit_string_cmp(HirLowerCtx *hl, MirValue lhs, MirValue rhs, bool eq_only) {
   static const MirParam sp[] = {{MIR_STR, (uint8_t)MM_BORROW}, {MIR_STR, (uint8_t)MM_BORROW}};
   const MirValue a[2] = {lhs, rhs};
   return mir_b_call_rt(hl->b, lower_rt_extern(hl->cx, eq_only ? "msrt_string_eq" : "msrt_string_compare",
@@ -626,8 +626,7 @@ bool hl_emit_switch(HirLowerCtx *hl, const HirTerm *t) {
   const bool is_alt = sd->kind == MK_ALTERNATIVE, is_iface = sd->kind == MK_IFACE, is_opt = is_alt && sd->is_opt;
   const MsTy scrut_ms =
       is_iface && t->expr->u.match.scrutinee != NULL
-          ? ms_ty_subst(&hl->cx->program->types, ms_facts_type(hl->facts, t->expr->u.match.scrutinee->id),
-                        hl->subst->vars, hl->subst->args, hl->subst->count)
+          ? lower_apply_subst(hl->cx, hl->subst, ms_facts_type(hl->facts, t->expr->u.match.scrutinee->id))
           : MS_TY_NONE;
   const MirValue tag = is_alt ? (is_opt ? mir_b_select(hl->b, mir_b_opt_is_some(hl->b, scrut), mir_b_iconst(hl->b, 1),
                                                        mir_b_iconst(hl->b, 0))

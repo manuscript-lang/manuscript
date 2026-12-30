@@ -109,9 +109,7 @@ static MirValue hl_emit_value_text_in(HirLowerCtx *hl, MirValue val, MirTy ty, M
                                       const MirValue *prior, const bool *prior_drop, uint32_t nprior) {
   if (ty == MIR_STR) return mir_b_clone(hl->b, val, MIR_STR);
   const MsTy raw = ast != 0 ? ms_facts_type(hl->facts, ast) : MS_TY_NONE;
-  const MsTy checked = raw != MS_TY_NONE
-                           ? ms_ty_subst(&hl->cx->program->types, raw, hl->subst->vars, hl->subst->args, hl->subst->count)
-                           : lower_source_type(hl->cx, ty);
+  const MsTy checked = raw != MS_TY_NONE ? lower_apply_subst(hl->cx, hl->subst, raw) : lower_source_type(hl->cx, ty);
   const uint32_t own = checked != MS_TY_NONE ? lower_named_method(hl->cx, checked, MS_HOOK_TO_STRING) : MIR_NONE;
   if (own != MIR_NONE && hl->cx->module->funcs.ptr[own].nparams == 1 && hl->cx->module->funcs.ptr[own].ret == MIR_STR) {
     const MirValue res = mir_b_call1(hl->b, own, val);
@@ -321,16 +319,13 @@ MirValue hl_var_arg_pass(HirLowerCtx *hl, HirOperand op, MirValue *box_slot, Mir
   *box_slot = MIR_NONE;
   *box_ty = MIR_VOID;
   if (wb_addr != NULL) *wb_addr = MIR_NONE;
-  for (size_t i = 0; i < hl->facts->conversions.len; i++) {
-    const MsConversion *c = &hl->facts->conversions.ptr[i];
-    if (c->node == op.ast && c->kind == MS_CONV_INTERFACE_VIEW) {
-      const MirValue raw = hl_load_operand(hl, op, true, NULL);
-      const MirValue boxed = hl_apply_conv(hl, op.ast, raw, true);
-      *box_ty = mir_b_ty(hl->b, boxed);
-      *box_slot = mir_b_slot(hl->b, *box_ty);
-      mir_b_put(hl->b, *box_slot, boxed);
-      return *box_slot;
-    }
+  if (op.ast != 0 && ms_facts_conversion_of(hl->facts, op.ast, MS_CONV_INTERFACE_VIEW) != NULL) {
+    const MirValue raw = hl_load_operand(hl, op, true, NULL);
+    const MirValue boxed = hl_apply_conv(hl, op.ast, raw, true);
+    *box_ty = mir_b_ty(hl->b, boxed);
+    *box_slot = mir_b_slot(hl->b, *box_ty);
+    mir_b_put(hl->b, *box_slot, boxed);
+    return *box_slot;
   }
   if (wb_addr != NULL && op.place < hl->hfn->places.len && hl_place_is_c_view(hl, op.place)) {
     MirTy cur = MIR_VOID;
@@ -553,11 +548,7 @@ MirValue hl_box_borrowed_ret_view(HirLowerCtx *hl, MirValue raw_rv, MirValue rv,
 MirValue hl_clone_drop_view(HirLowerCtx *hl, MirValue orig, MirTy ty, const HlConvDrop *drops, uint32_t ndrops) {
   const MirValue cloned = mir_b_clone(hl->b, orig, ty);
   if (mir_clone_can_unwind(hl->cx->module, ty) && !(hl->is_drop && !hl->stub->closer)) {
-    if (hl->cx->unwinding == MIR_NONE) {
-      hl->cx->unwinding =
-          mir_extern_get(hl->cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
-    }
-    const MirBlock ok_bb = lower_branch_fail(hl->b, mir_b_call_rt(hl->b, hl->cx->unwinding, NULL, 0), true, true);
+    const MirBlock ok_bb = lower_branch_fail(hl->b, lower_b_unwinding(hl->cx, hl->b), true, true);
     mir_b_drop(hl->b, orig);
     hl_emit_conv_drops(hl, drops, ndrops);
     hl_emit_unwind_exit(hl);
@@ -573,8 +564,7 @@ MirValue hl_clone_borrowed_ret(Lower *cx, MirBuilder *b, MirValue res, bool call
       !callee_borrowed && callee_view && !stub->ret_view && lower_is_iface_or_opt(cx->module, stub->ret);
   if (res != MIR_NONE && ((callee_borrowed && !stub->ret_borrowed) || clone_view) &&
       mir_needs_clone(cx->module, stub->ret)) {
-    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
-    const LowerPick pk = lower_pick_begin(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), stub->ret, MM_MOVE);
+    const LowerPick pk = lower_pick_begin(b, lower_b_unwinding(cx, b), stub->ret, MM_MOVE);
     lower_pick_else(b, &pk, res);
     const MirValue cloned = mir_b_clone(b, res, stub->ret);
     if (clone_view) mir_b_drop(b, res);
@@ -587,15 +577,8 @@ bool hl_bound_resolve_op(Lower *cx, const MsFacts *facts, const LowerSubst *subs
                          uint32_t *callee_out, bool *mutating_out, const MsMethodEntry **entry_out) {
   const MsExpr *mem = rv->expr != NULL && rv->expr->kind == MS_E_APPLY ? rv->expr->u.apply.left : rv->expr;
   if (mem == NULL || mem->kind != MS_E_MEMBER) return false;
-  MsTy raw_recv = ms_facts_type(facts, mem->u.member.left->id);
-  for (size_t ci = 0; ci < facts->conversions.len; ci++) {
-    const MsConversion *c = &facts->conversions.ptr[ci];
-    if (c->node == mem->u.member.left->id && (c->kind == MS_CONV_NARROW || c->kind == MS_CONV_DEREF)) raw_recv = c->to;
-  }
-  const MsTy recv_ms = raw_recv != MS_TY_NONE
-                           ? ms_ty_unref(&cx->program->types,
-                                         ms_ty_subst(&cx->program->types, raw_recv, subst->vars, subst->args, subst->count))
-                           : MS_TY_NONE;
+  const MsTy raw_recv = lower_apply_subst(cx, subst, hl_post_narrow_ty(facts, mem->u.member.left->id, true));
+  const MsTy recv_ms = raw_recv != MS_TY_NONE ? ms_ty_unref(&cx->program->types, raw_recv) : MS_TY_NONE;
   if (recv_ms == MS_TY_NONE) return false;
   const MirTy recv_mty = lower_type(cx, NULL, recv_ms);
   const MirTyData *rd = recv_mty != MIR_NONE ? mir_ty_data(cx->module, recv_mty) : NULL;
@@ -604,10 +587,7 @@ bool hl_bound_resolve_op(Lower *cx, const MsFacts *facts, const LowerSubst *subs
   if (ms_span_is_text(ms_names_span(cx->program->names, op_name), MS_INDEX_SET)) {
     (void)ms_names_find(cx->program->names, ms_span_of_text("set"), &op_name);
   }
-  const MsTy raw_fn = ms_facts_type(facts, rv->ref_id);
-  const MsTy fn_ms = raw_fn != MS_TY_NONE
-                         ? ms_ty_subst(&cx->program->types, raw_fn, subst->vars, subst->args, subst->count)
-                         : MS_TY_NONE;
+  const MsTy fn_ms = lower_apply_subst(cx, subst, ms_facts_type(facts, rv->ref_id));
   const uint32_t callee = lower_operation_method(cx, recv_ms, op_name, NULL, 0, fn_ms, false);
   if (callee == MIR_NONE) return false;
   const MsMethodEntry *entry = lower_resolve_operation(cx, recv_ms, op_name);

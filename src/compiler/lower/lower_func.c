@@ -1,6 +1,5 @@
 /* compiler/lower/lower_func.c: lowering driver, instance reservation, shared/narrowed body prescan, and main.entry. */
 #include <stdio.h>
-#include "base/env.h"
 #include "base/fatal.h"
 #include "compiler/lower/lower_internal.h"
 #include "compiler/syntax/walk.h"
@@ -29,13 +28,11 @@ static bool decl_variables(Lower *cx, const LowerTarget *target, MsTy *out, uint
     __builtin_memcpy(out, target->variables, count * sizeof(MsTy));
     return true;
   }
-  const uint32_t outer = target->outer.len;
-  if (target->func == NULL || outer + target->func->type_params.len != count) {
+  if (target->func == NULL || target->func->type_params.len != count) {
     return lower_fail(cx, "a generic function was used with the wrong number of type arguments");
   }
   for (uint32_t i = 0; i < count; i++) {
-    const MsTypeParam *p = i < outer ? target->outer.ptr[i] : target->func->type_params.ptr[i - outer];
-    out[i] = ms_facts_type(facts, p->id);
+    out[i] = ms_facts_type(facts, target->func->type_params.ptr[i]->id);
     if (out[i] == MS_TY_NONE) return lower_fail(cx, "the checker left a type parameter untyped");
   }
   return true;
@@ -243,8 +240,8 @@ static void note_body_closes(void *ctx, const MsStmt *stmt) {
 static bool borrows_result(Lower *cx, const LowerTarget *target, const LowerSubst *subst, MirTy ret, const MirParam *params, uint32_t count) {
   const MirTyData *rd = mir_ty_data(cx->module, ret);
   const MsTypeRef *written = target->func != NULL ? target->func->result : NULL;
-  if (target->entry || (mir_ty_is_list(cx->module, ret, NULL) && written != NULL && !written->is_ref)) return false;
-  const MsTy result = ms_ty_subst(&cx->program->types, ms_ty_result(&cx->program->types, target->ty), subst->vars, subst->args, subst->count);
+  if (mir_ty_is_list(cx->module, ret, NULL) && written != NULL && !written->is_ref) return false;
+  const MsTy result = lower_apply_subst(cx, subst, ms_ty_result(&cx->program->types, target->ty));
   const bool holds_res = result != MS_TY_NONE && ms_check_holds_resource(cx->program, result);
   if (lower_target_place(cx, target) != HIR_PLACE_NONE && !target->place && holds_res) return true;
   BodyCloses cl = {cx, &cx->program->modules.ptr[target->module].facts, subst, false};
@@ -371,7 +368,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
   const MirTy view_ret = wr != NULL && target->func->body.len != 0 && hir_written_ok_is_ref(cx->program, wr) &&
                          hir_result_is_borrowed(cx->program, target->module, target->node)
                          ? lower_result_view(cx, &subst, ms_ty_result(types, target->ty)) : plain_ret;
-  const MirTy ret = target->place ? MIR_PTR : target->entry && view_ret == MIR_VOID ? MIR_INT : view_ret;
+  const MirTy ret = target->place ? MIR_PTR : view_ret;
   MirFunc func;
   mir_func_init(cx->module, &func, instance_name(cx, target, args, nargs), mp, count, ret);
   func.var_pointees = var_pointees;
@@ -384,7 +381,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
     func.ret_view = true;
   }
   /* A resource result holds the callbacks moved into the call, so they may be closures into the caller's frame. */
-  const bool holds = ms_check_holds_resource(cx->program, ms_ty_subst(&cx->program->types, ms_ty_result(types, target->ty), subst.vars, subst.args, subst.count));
+  const bool holds = ms_check_holds_resource(cx->program, lower_apply_subst(cx, &subst, ms_ty_result(types, target->ty)));
   for (uint32_t i = 0; holds && i < count; i++) {
     func.keeps_scoped |= mp[i].mode == MM_MOVE && mir_ty_data(cx->module, mp[i].ty)->kind == MK_FN;
   }
@@ -393,10 +390,7 @@ static uint32_t reserve(Lower *cx, const LowerTarget *target, const MsTy *args, 
 
 uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs, const LowerSubst *caller) {
   MsTy *concrete = MS_ARENA_NEW_ARRAY(&cx->program->arena, MsTy, (size_t)nargs + 1);
-  for (uint32_t i = 0; i < nargs; i++) {
-    concrete[i] = caller != NULL && caller->count > 0 && ms_ty_has_variable(&cx->program->types, args[i])
-                  ? ms_ty_subst(&cx->program->types, args[i], caller->vars, caller->args, caller->count) : args[i];
-  }
+  for (uint32_t i = 0; i < nargs; i++) concrete[i] = lower_apply_subst(cx, caller, args[i]);
   MsStrBuild key = ms_strbuild_new();
   instance_key(cx, target, concrete, nargs, &key);
   const MsName id = ms_names_intern(&cx->instance_keys, ms_strbuild_span(&key));
@@ -495,9 +489,6 @@ bool lower_pending(Lower *cx) {
 
 void lower_init(Lower *cx, MsCheckProgram *program, MirModule *module, MsStrBuild *error) {
   *cx = (Lower){.program = program, .module = module, .error = error, .unwinding = MIR_NONE};
-  MsString probe = ms_string_empty();
-  cx->copy_probe = ms_env_get("MS_COPY_PROBE", &probe) && ms_string_span(&probe).len != 0;
-  ms_string_release(&probe);
   ms_names_init(&cx->instance_keys);
   ms_names_init(&cx->vtable_keys);
   (void)ms_names_intern(&cx->vtable_keys, ms_span_of_text(""));
@@ -516,7 +507,7 @@ void lower_release(Lower *cx) {
 
 enum { ENTRY_OK_CASE = 0, ENTRY_ERROR_CASE = 1, ENTRY_MESSAGE_FIELD = 0 };
 
-uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
+static uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
   const MirFunc *main = &cx->module->funcs.ptr[main_func];
   uint32_t alt = 0;
   const bool is_result = main->ret != MIR_VOID && lower_result_def(cx->module, main->ret, &alt);
@@ -527,17 +518,11 @@ uint32_t lower_entry_status(Lower *cx, uint32_t main_func) {
   mir_b_init(&b, cx->module, mir_name(cx->module, ms_span_of_text("main.entry")), NULL, 0, MIR_INT);
   const MirValue result = mir_b_call(&b, main_func, NULL, 0);
   if (is_result) {
-    const uint32_t unw_ext =
-        mir_extern_get(cx->module, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
-    const MirBlock unw_bb = mir_b_new_block(&b), ok_call = mir_b_new_block(&b);
-    mir_b_cond_seal(&b, mir_b_call_rt(&b, unw_ext, NULL, 0), unw_bb, ok_call);
-    mir_b_switch_to(&b, unw_bb);
+    const MirBlock ok_call = lower_branch_fail(&b, lower_b_unwinding(cx, &b), true, false);
     mir_b_ret(&b, mir_b_iconst(&b, 0));
     mir_b_switch_to(&b, ok_call);
     const MirAltDef *def = &cx->module->alts.ptr[alt];
-    const MirBlock fail = mir_b_new_block(&b), done = mir_b_new_block(&b);
-    mir_b_cond_seal(&b, mir_b_icmp(&b, MCC_NE, mir_b_alt_tag(&b, result), mir_b_iconst(&b, ENTRY_OK_CASE)), fail, done);
-    mir_b_switch_to(&b, fail);
+    const MirBlock done = lower_branch_fail(&b, mir_b_icmp(&b, MCC_NE, mir_b_alt_tag(&b, result), mir_b_iconst(&b, ENTRY_OK_CASE)), true, false);
     const MirTy ety = def->cases[ENTRY_ERROR_CASE].fields[0].ty;
     const MirValue msg = mir_b_type_get(&b, mir_b_alt_get(&b, result, alt, ENTRY_ERROR_CASE, 0, ety), mir_ty_data(cx->module, ety)->id, ENTRY_MESSAGE_FIELD, MIR_STR);
     const uint32_t wr = lower_rt_extern(cx, "msrt_io_write_stderr", &(const MirParam){MIR_STR, (uint8_t)MM_BORROW}, 1, MIR_VOID, false);
@@ -571,10 +556,7 @@ bool ms_lower_program(MsCheckProgram *program, uint32_t entry_module, MirModule 
                             ? ms_scope_get(&program->modules.ptr[entry_module].scope, main_name) : NULL;
   bool ok = found != NULL || lower_user_fail(&cx, "the entry file has no `main` function; declare `fn main()`");
   if (ok) {
-    MsSpan stem = ms_names_span(program->names, program->modules.ptr[entry_module].file);
-    for (size_t at = stem.len; at > 0; at--) if (stem.ptr[at - 1] == '/' || stem.ptr[at - 1] == '\\') { stem = (MsSpan){stem.ptr + at, stem.len - at}; break; }
-    if (stem.len > 3 && ms_span_is_text((MsSpan){stem.ptr + stem.len - 3, 3}, ".ms")) stem.len -= 3;
-    module->name = mir_name(module, stem);
+    lower_set_module_name(program, entry_module, module);
     LowerTarget target = lower_symbol_target(&cx, *found);
     const uint32_t entry = lower_instance(&cx, &target, NULL, 0, NULL);
     ok = entry != MIR_NONE && lower_pending(&cx);

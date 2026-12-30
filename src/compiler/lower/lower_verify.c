@@ -70,24 +70,22 @@ static void push_unique(uint32_t *arr, uint32_t *count, uint32_t fid) {
   arr[(*count)++] = fid;
 }
 
+static void link_law_ctor(MsVerifyLowered *out, const MsCheckProgram *program, MsTy fn_ty, uint32_t fid) {
+  const uint32_t rdef = returned_type_def(program, fn_ty);
+  for (uint32_t k = 0; rdef != 0 && k < out->nlaws; k++) {
+    if (out->laws[k].def == rdef && out->laws[k].invariant_fn != MIR_NONE) {
+      push_unique(out->laws[k].constructors, &out->laws[k].nconstructors, fid);
+    }
+  }
+}
+
 bool ms_lower_verify(MsCheckProgram *program, uint32_t entry_module, MirModule *module,
                      MsVerifyLowered *out, MsStrBuild *error) {
   *out = (MsVerifyLowered){0};
   Lower cx;
   lower_init(&cx, program, module, error);
   cx.verify_mode = true;
-
-  if (entry_module < program->modules.len) {
-    MsSpan stem = ms_names_span(program->names, program->modules.ptr[entry_module].file);
-    for (size_t at = stem.len; at > 0; at--) {
-      if (stem.ptr[at - 1] == '/' || stem.ptr[at - 1] == '\\') {
-        stem = (MsSpan){stem.ptr + at, stem.len - at};
-        break;
-      }
-    }
-    if (stem.len > 3 && ms_span_is_text((MsSpan){stem.ptr + stem.len - 3, 3}, ".ms")) stem.len -= 3;
-    module->name = mir_name(module, stem);
-  }
+  lower_set_module_name(program, entry_module, module);
 
   /* Upper bounds for flat arena tables. */
   uint32_t max_blocks = 0, max_laws = 0, max_user = 0;
@@ -111,20 +109,14 @@ bool ms_lower_verify(MsCheckProgram *program, uint32_t entry_module, MirModule *
     if (!is_user_non_generic_method(program, m)) continue;
     const MsTyRow *recv = ms_ty_row(&program->types, m->receiver);
     if (recv->kind != MS_TY_TYPE || recv->def == 0) continue;
-    if (is_exact_invariant(program, m)) {
-      const uint32_t fid = lower_method_function(&cx, m, m->receiver, NULL, 0, m->ty, NULL, 0, false);
-      if (fid != MIR_NONE) {
-        MsVerifyLawMir *law = find_or_add_law(out, program, &cx, recv->def, m->module, m->receiver);
-        law->invariant_fn = fid;
-        push_unique(out->user_funcs, &out->nuser_funcs, fid);
-      }
-    } else if (is_exact_transition(program, m)) {
-      const uint32_t fid = lower_method_function(&cx, m, m->receiver, NULL, 0, m->ty, NULL, 0, false);
-      if (fid != MIR_NONE) {
-        MsVerifyLawMir *law = find_or_add_law(out, program, &cx, recv->def, m->module, m->receiver);
-        law->transition_fn = fid;
-        push_unique(out->user_funcs, &out->nuser_funcs, fid);
-      }
+    const bool inv = is_exact_invariant(program, m);
+    if (!inv && !is_exact_transition(program, m)) continue;
+    const uint32_t fid = lower_method_function(&cx, m, m->receiver, NULL, 0, m->ty, NULL, 0, false);
+    if (fid != MIR_NONE) {
+      MsVerifyLawMir *law = find_or_add_law(out, program, &cx, recv->def, m->module, m->receiver);
+      if (inv) law->invariant_fn = fid;
+      else law->transition_fn = fid;
+      push_unique(out->user_funcs, &out->nuser_funcs, fid);
     }
   }
 
@@ -144,14 +136,7 @@ bool ms_lower_verify(MsCheckProgram *program, uint32_t entry_module, MirModule *
     const uint32_t fid = lower_instance(&cx, &target, NULL, 0, NULL);
     if (fid == MIR_NONE) { ok = false; break; }
     push_unique(out->user_funcs, &out->nuser_funcs, fid);
-    const uint32_t rdef = returned_type_def(program, sym->ty);
-    if (rdef != 0) {
-      for (uint32_t k = 0; k < out->nlaws; k++) {
-        if (out->laws[k].def == rdef && out->laws[k].invariant_fn != MIR_NONE) {
-          push_unique(out->laws[k].constructors, &out->laws[k].nconstructors, fid);
-        }
-      }
-    }
+    link_law_ctor(out, program, sym->ty, fid);
   }
 
   /* 3. Lower all non-generic user methods, link `fn var T.*` mutators, and link factory constructors. */
@@ -171,14 +156,7 @@ bool ms_lower_verify(MsCheckProgram *program, uint32_t entry_module, MirModule *
         }
       }
     }
-    const uint32_t rdef = returned_type_def(program, m->ty);
-    if (rdef != 0) {
-      for (uint32_t k = 0; k < out->nlaws; k++) {
-        if (out->laws[k].def == rdef && out->laws[k].invariant_fn != MIR_NONE) {
-          push_unique(out->laws[k].constructors, &out->laws[k].nconstructors, fid);
-        }
-      }
-    }
+    link_law_ctor(out, program, m->ty, fid);
   }
 
   /* 4. Lower all user `verify "name" { ... }` blocks via HIR lowering. */
