@@ -871,6 +871,7 @@ void hir_check_func_ownership(MsCheckProgram *prog, const HirProgram *hir, const
           } else {
             own_reportf(prog, fn->module, t.pos, "cannot return a borrowed value; return `.clone()`, or mark the source parameter `hold` and return `&`");
           }
+          hir_attach_clone_fix(prog, fn->module, t.value.ast, rty);
         } else if (ret_ok) {
           if (st.orig_local[rr] != HIR_NO_LOCAL || os_has(&st, rr, OS_ORIG_TEMP)) {
             own_reportf(prog, fn->module, t.pos, "returned borrow outlives its owner; return an owned value or borrow from a `hold` parameter");

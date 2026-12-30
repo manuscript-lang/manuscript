@@ -953,6 +953,17 @@ static void test_round29_lint_partial_skim(void) {
     CHECK(spans[0].kind == MS_SKIM_TEXT && ms_span_is_text(ms_span_of((const uint8_t *)src_skim + spans[0].start, spans[0].end - spans[0].start), "\"hello \\q world\""));
     CHECK(spans[1].kind == MS_SKIM_TEXT && ms_span_is_text(ms_span_of((const uint8_t *)src_skim + spans[1].start, spans[1].end - spans[1].start), "\"ok\""));
   }
+  /* MSL001 & MSL002 attach mechanical fixes for `ms check --only lint --fix` and LSP. */
+  const char *src_ws = "fn main() Void {   \n\tprint(\"ok\")\n}";
+  MsLintFindingList ws_lint = {0};
+  ms_lint_source(&arena, ms_span_of_text("ws.ms"), ms_span_of_text(src_ws), &ws_lint);
+  CHECK(ws_lint.len == 2);
+  if (ws_lint.len == 2) {
+    CHECK(ws_lint.ptr[0].has_fix && ws_lint.ptr[0].replacement.len == 0 && ws_lint.ptr[0].fix_end.offset == 19);
+    CHECK(ws_lint.ptr[1].has_fix && ms_span_is_text(ws_lint.ptr[1].replacement, "\n"));
+  }
+  ms_lint_finding_list_free(&ws_lint);
+
   ms_arena_free(&arena);
 }
 

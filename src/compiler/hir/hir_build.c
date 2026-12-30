@@ -1,6 +1,8 @@
 /* compiler/hir/hir_build.c: lowers checked AST + MsFacts into polymorphic Place-CFG HIR. */
 #include "compiler/hir/hir_internal.h"
 #include "base/alloc.h"
+#include "compiler/check/properties.h"
+#include "compiler/syntax/walk.h"
 
 static HirBlock hb_new_block(HirBuilder *b) {
   const HirBlock id = (HirBlock)b->fn->blocks.len;
@@ -934,4 +936,49 @@ uint32_t hir_build_top_func(HirProgram *hir, const MsCheckProgram *prog, uint32_
                             MsParams params, MsTy ret, MsStmts body, uint8_t method_kind, MsTy fixture_ty,
                             uint8_t test_kind, MsPos pos) {
   return hb_build_func(hir, prog, module, node, name, params, ret, body, method_kind, fixture_ty, test_kind, false, NULL, pos);
+}
+
+typedef struct FindExprCtx {
+  MsNode target;
+  const MsExpr *found;
+} FindExprCtx;
+
+static bool find_expr_enter(void *raw, const MsExpr *expr) {
+  FindExprCtx *ctx = raw;
+  if (ctx->found != NULL) return true;
+  if (expr->id == ctx->target) {
+    ctx->found = expr;
+    return true;
+  }
+  return false;
+}
+
+static bool clone_fix_postfix_safe(MsExprKind kind) {
+  return kind == MS_E_NAME || kind == MS_E_MEMBER || kind == MS_E_INDEX || kind == MS_E_CALL ||
+         kind == MS_E_TEXT || kind == MS_E_LIST || kind == MS_E_MAP || kind == MS_E_APPLY;
+}
+
+void hir_attach_clone_fix(MsCheckProgram *prog, uint32_t module, MsNode ast, MsTy ty) {
+  if (ast == 0 || module >= prog->modules.len || ty == MS_TY_NONE) return;
+  const MsTy u = ms_ty_unref(&prog->types, ty);
+  if (ms_check_holds_resource(prog, u) || !ms_check_property(prog, u, MS_PROPERTY_CLONABLE)) return;
+  const MsModuleInfo *mod = &prog->modules.ptr[module];
+  if (mod->tree == NULL) return;
+  FindExprCtx ctx = {.target = ast, .found = NULL};
+  const MsVisitor v = {.ctx = &ctx, .enter_expr = find_expr_enter};
+  for (uint32_t i = 0; i < mod->tree->ndecls && ctx.found == NULL; i++) {
+    ms_walk_decl(&v, mod->tree->decls[i]);
+  }
+  if (ctx.found == NULL) return;
+  const MsPos start = ms_expr_start(ctx.found), end = ctx.found->end;
+  if (end.offset <= start.offset || end.offset > mod->source.len) return;
+  if (clone_fix_postfix_safe(ctx.found->kind)) {
+    ms_check_attach_fix(prog, end, end, ms_string_from_span(ms_span_of_text(".clone()")));
+    return;
+  }
+  MsStrBuild rep = ms_strbuild_new();
+  ms_strbuild_append_byte(&rep, '(');
+  ms_strbuild_append(&rep, ms_span_of(mod->source.ptr + start.offset, end.offset - start.offset));
+  ms_strbuild_append_text(&rep, ").clone()");
+  ms_check_attach_fix(prog, start, end, ms_strbuild_finish(&rep));
 }

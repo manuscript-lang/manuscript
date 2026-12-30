@@ -444,5 +444,48 @@ int main(void) {
     ms_arena_free(&arena);
   }
 
+  /* Regression: ownership diagnostics attach mechanical `.clone()` fixes for clonable values, never for resources. */
+  {
+    const struct {
+      const char *src;
+      bool expect_fix;
+    } FIX_CASES[] = {
+        {"fn keep(s String) String { return s }\nfn f(s &String) String { return keep(s) }\n", true},
+        {"fn f(s &String) String { return s }\n", true},
+        {"type Res {\n\tx Int\n}\nfn move Res.close() Void! { return ok() }\n"
+         "fn keep(r Res) Res { return r }\nfn f(r &Res) Void { _ := keep(r) }\n",
+         false},
+    };
+    for (size_t ci = 0; ci < MS_COUNT_OF(FIX_CASES); ci++) {
+      MsArena arena = ms_arena_new();
+      MsNames names = {0};
+      ms_names_init(&names);
+      const MsSpan file = test_overlay_path(&arena, "own_clone_fix.ms");
+      CHECK(file.len != 0);
+      const MsOverlayFile entry = {.path = file, .text = ms_span_of_text(FIX_CASES[ci].src)};
+      const MsOverlay overlay = {.files = &entry, .count = 1};
+      const MsLoadOptions load_opts = {.overlay = &overlay};
+      MsGraph graph = {0};
+      ms_project_load(&arena, &names, file, &load_opts, &graph);
+      CHECK(graph.diagnostic_count == 0);
+      MsCheckProgram prog = {0};
+      const MsCheckOptions chk_opts = {0};
+      ms_check_graph_with(&prog, &names, &graph, &chk_opts);
+      if (prog.diagnostics.len == 0) ms_hir_check(&prog);
+      CHECK(prog.diagnostics.len > 0);
+      bool saw_clone_fix = false;
+      for (size_t di = 0; di < prog.diagnostics.len; di++) {
+        if (prog.diagnostics.ptr[di].has_fix &&
+            ms_span_is_text(ms_string_span(&prog.diagnostics.ptr[di].fix_text), ".clone()")) {
+          saw_clone_fix = true;
+        }
+      }
+      CHECK(saw_clone_fix == FIX_CASES[ci].expect_fix);
+      ms_check_program_free(&prog);
+      ms_names_free(&names);
+      ms_arena_free(&arena);
+    }
+  }
+
   return failures == 0 ? 0 : 1;
 }

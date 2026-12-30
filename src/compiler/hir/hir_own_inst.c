@@ -74,6 +74,7 @@ void hir_check_move_of_borrowed_op(MsCheckProgram *prog, const HirFunc *fn, cons
   } else {
     hir_reportf(prog, fn->module, pos, MS_CHECK_TYPE, "cannot move a borrowed value into a new owner; call `.clone()` to copy it");
   }
+  hir_attach_clone_fix(prog, fn->module, op.ast, pl.ty);
 }
 
 static bool parse_u64_lit(MsSpan raw, uint64_t *out) {

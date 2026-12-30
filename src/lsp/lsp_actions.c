@@ -160,23 +160,16 @@ static void lexical_fixes(Actions *actions, MsArena *arena) {
   if (lint.len > 0) lsp_lines_init(&lines, actions->source);
   for (size_t i = 0; i < lint.len; i++) {
     const MsLintFinding *item = &lint.ptr[i];
+    if (!item->has_fix) continue;
     const bool trailing = ms_span_is_text(ms_span_of_text(item->code), "MSL001");
     if (!trailing && !ms_span_is_text(ms_span_of_text(item->code), "MSL002")) continue;
     const LspPosition at = lsp_lines_position(&lines, item->pos.offset);
     if (!eligible(actions, (LspRange){at, at})) continue;
-    LspPosition end = at;
-    const char *title = "Insert final newline";
-    MsSpan text = ms_span_of_text("\n");
-    if (trailing) {
-      title = "Remove trailing whitespace";
-      size_t n = item->pos.offset;
-      while (n < actions->source.len && actions->source.ptr[n] != '\n') n++;
-      if (n > item->pos.offset && actions->source.ptr[n - 1] == '\r') n--;
-      end = lsp_lines_position(&lines, n);
-      text = ms_span_of_text("");
-    }
+    const char *title = trailing ? "Remove trailing whitespace" : "Insert final newline";
+    const LspRange edit_range = {lsp_lines_position(&lines, item->fix_pos.offset),
+                                 lsp_lines_position(&lines, item->fix_end.offset)};
     MsStrBuild edits = ms_strbuild_new(), diagnostic = ms_strbuild_new();
-    append_edit(&edits, (LspRange){at, end}, text);
+    append_edit(&edits, edit_range, item->replacement);
     append_diagnostic(&diagnostic, (LspRange){at, at}, item->message, ms_span_of_text(item->code), "manuscript-lint");
     emit(actions, ms_span_of_text(title), "quickfix", ms_strbuild_span(&edits), ms_strbuild_span(&diagnostic));
     ms_strbuild_free(&edits);
@@ -186,23 +179,26 @@ static void lexical_fixes(Actions *actions, MsArena *arena) {
   ms_lint_finding_list_free(&lint);
 }
 
-static void unused_imports(Actions *actions, LspAnalysis *analysis, MsArena *scratch) {
+static void lint_fixes(Actions *actions, LspAnalysis *analysis, MsArena *scratch) {
   MsLintFindingList lint = {0};
   ms_lint_modules(scratch, &analysis->checked.program, &analysis->checked.graph.lint, &lint);
   LspLines lines = {0};
   if (lint.len > 0) lsp_lines_init(&lines, actions->source);
   for (size_t i = 0; i < lint.len; i++) {
     const MsLintFinding *item = &lint.ptr[i];
+    if (!item->has_fix) continue;
     const MsSpan code = ms_span_of_text(item->code);
     const bool unused = ms_span_is_text(code, "MSL102");
     const bool effect = ms_span_is_text(code, "MSL116");
-    if (!item->has_fix || (!unused && !effect)) continue;
+    if (ms_span_is_text(code, "MSL001") || ms_span_is_text(code, "MSL002")) continue;
     const MsSpan file = lsp_absolute_file(scratch, analysis->checked.graph.source_root, item->file);
     if (!ms_span_equal(file, ms_string_span(&actions->doc->path))) continue;
     const LspPosition at = lsp_lines_position(&lines, item->pos.offset);
     if (!eligible(actions, (LspRange){at, at})) continue;
-    MsSpan title = ms_span_of_text("Remove unused import");
-    if (effect) {
+    MsSpan title = item->message;
+    if (unused) {
+      title = ms_span_of_text("Remove unused import");
+    } else if (effect) {
       const MsSpan directive = ms_span_trim(item->replacement);
       size_t dummy = 0;
       const bool header = ms_span_find(item->message, ms_span_of_text("in the file header"), &dummy);
@@ -564,7 +560,7 @@ void lsp_code_actions(const LspDocList *docs, const LspDoc *doc, LspRange reques
   }
   if (tree != NULL) add_imports(&actions, &analysis, &scratch, tree);
   lexical_fixes(&actions, &scratch);
-  if (analysis.resolved) unused_imports(&actions, &analysis, &scratch);
+  if (analysis.resolved) lint_fixes(&actions, &analysis, &scratch);
   if (tree != NULL) organize_imports(&actions, tree);
   ms_arena_free(&scratch);
   lsp_analysis_release(&analysis);

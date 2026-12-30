@@ -122,6 +122,7 @@ bool hir_call_arg_takes_owner(MsCheckProgram *prog, const MsFacts *facts, const 
                               const HirTerm *t, uint32_t k, MsTy dst_ty, bool is_ok_in_borrow);
 bool hir_type_ref_has_ref(const MsTypeRef *t);
 void hir_reportf(MsCheckProgram *prog, uint32_t mod, MsPos pos, MsCode code, const char *fmt, ...);
+void hir_attach_clone_fix(MsCheckProgram *prog, uint32_t module, MsNode ast, MsTy ty);
 bool hir_call_is_clone(const MsCheckProgram *prog, const MsCall *call, const MsExpr *expr, MsTy dst_ty);
 bool hir_ref_is_mutating(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr, MsTy recv_ty);
 void hir_check_res_closure_dups(MsCheckProgram *prog, const HirProgram *hir, const HirFunc *fn);

@@ -497,8 +497,13 @@ void ms_lint_source(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingLis
     if (body.len > 0 && body.ptr[body.len - 1] == '\r') body.len--;
     const size_t trimmed = trim_end_blanks(body, body.len);
     if (trimmed != body.len && outside_text(&tokens, offset + trimmed)) {
-      ms_lint_add(findings, "MSL001", file, (MsPos){(uint32_t)(offset + trimmed), line, (uint32_t)trimmed + 1},
-                  ms_span_of_text("Remove trailing whitespace"));
+      const MsPos start = {(uint32_t)(offset + trimmed), line, (uint32_t)trimmed + 1};
+      const MsPos stop = {(uint32_t)(offset + body.len), line, (uint32_t)body.len + 1};
+      MsLintFinding *found = ms_lint_add(findings, "MSL001", file, start, ms_span_of_text("Remove trailing whitespace"));
+      found->has_fix = true;
+      found->fix_pos = start;
+      found->fix_end = stop;
+      found->replacement = ms_span_of_text("");
     }
     size_t slash = 0;
     if (ms_span_find(body, ms_span_of_text("//"), &slash) && floor_division_shape(body, slash) &&
@@ -525,8 +530,12 @@ void ms_lint_source(MsArena *arena, MsSpan file, MsSpan source, MsLintFindingLis
     }
   }
   if (source.len > 0 && source.ptr[source.len - 1] != '\n') {
-    ms_lint_add(findings, "MSL002", file, ms_lint_pos_at(source, source.len),
-                ms_span_of_text("End the file with a newline"));
+    const MsPos eof = ms_lint_pos_at(source, source.len);
+    MsLintFinding *found = ms_lint_add(findings, "MSL002", file, eof, ms_span_of_text("End the file with a newline"));
+    found->has_fix = true;
+    found->fix_pos = eof;
+    found->fix_end = eof;
+    found->replacement = ms_span_of_text("\n");
   }
 }
 
