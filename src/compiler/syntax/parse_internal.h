@@ -72,14 +72,12 @@ Checkpoint parse_checkpoint_take(const Parser *p);
 void parse_checkpoint_restore(Parser *p, const Checkpoint *c);
 void *parse_finish(Parser *p, size_t m, uint32_t *len, size_t size, size_t align);
 void parse_bytes_append(Parser *p, MsSpan text);
-MsSpan parse_bytes_take(Parser *p, size_t mark);
 MsName parse_numbered_name(Parser *p, const char *prefix, uint32_t number);
 MsSpan parse_describe(Parser *p, MsToken t);
 bool parse_fail(Parser *p, MsToken t, MsSpan message);
 bool parse_fail_code(Parser *p, MsToken t, MsCode code, MsSpan message);
 bool parse_fail_fix_range(Parser *p, MsToken first, MsToken last, MsSpan message, MsSpan replacement);
 bool parse_fail_fix(Parser *p, MsToken t, MsSpan message, MsSpan replacement);
-bool parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan message, const char *word);
 bool parse_doubled_operator(Parser *p, MsToken first);
 MS_NODISCARD bool parse_need_token(Parser *p, MsTok k, MsToken *out);
 MS_NODISCARD bool parse_need(Parser *p, MsTok k);
@@ -111,22 +109,12 @@ MS_NODISCARD bool parse_parameters(Parser *p, bool defaults, bool inferred, MsPa
 MsTypeRefs parse_copy_types(Parser *p, MsTypeRefs types);
 MS_NODISCARD bool parse_declaration(Parser *p, MsDecl **out);
 
-/* ---- parse_stmt.c / parse_expr.c ---- */
-MS_NODISCARD bool parse_pattern(Parser *p, MsPattern **out);
-MsStmt *parse_finish_stmt(Parser *p, const MsStmt *st);
-MsStmt *parse_destructure(Parser *p, MsPattern *pat, MsName hidden);
+/* ---- parse_expr.c ---- */
 bool parse_binding_ahead(const Parser *p);
-MS_NODISCARD bool parse_binding(Parser *p, bool is_mutable, const MsPos *group, MsPos pos, MsStmt **out);
-MS_NODISCARD bool parse_statements(Parser *p, bool allow_value);
-MS_NODISCARD bool parse_statement(Parser *p, bool allow_value, MsStmt **out);
 MS_NODISCARD bool parse_statement_suite(Parser *p, bool is_expression, bool fn_body, MsStmts *out);
 static inline bool parse_suite(Parser *p, MsStmts *out) { return parse_statement_suite(p, false, false, out); }
 bool ms_plain_chain(const MsExpr *e);
 bool ms_plain_index_target(const MsExpr *left, const MsExpr *index);
-MsExpr *parse_index_set(Parser *p, MsPos pos, MsExpr *left, MsExpr *index, MsExpr *value, bool reread);
-MS_NODISCARD bool parse_assign_target(Parser *p, MsToken start, MsExpr *e, MsStmt *st);
-bool parse_compound_assignment(const Parser *p);
-MS_NODISCARD bool parse_compound(Parser *p, MsToken start, MsExpr *e, MsStmt *st);
 MS_NODISCARD bool parse_expression(Parser *p, int min, MsExpr **out);
 
 #endif

@@ -16,7 +16,7 @@ enum { OS_ENOENT = 2, OS_EACCES = 13, OS_ENOTDIR = 20, MAX_FILE_MIB = 16, MAX_TO
 
 bool ms_project_error_message(MsProjectError *error, MsSpan message) { *error = (MsProjectError){.kind = MS_PERR_MESSAGE, .message = message}; return false; }
 bool ms_project_import_error(MsProjectError *error, MsSpan message) { *error = (MsProjectError){.kind = MS_PERR_MESSAGE, .code = MS_CODE(2002, 0), .message = message}; return false; }
-bool ms_project_error_path(MsProjectError *error, const char *op, MsSpan path, int os_error) {
+static bool ms_project_error_path(MsProjectError *error, const char *op, MsSpan path, int os_error) {
   if (error != NULL) *error = (MsProjectError){.kind = MS_PERR_PATH, .op = ms_span_of_text(op), .path = path, .os_error = os_error};
   return false;
 }

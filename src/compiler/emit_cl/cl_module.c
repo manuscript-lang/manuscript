@@ -106,11 +106,13 @@ cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool h
   const cl_func func = cl_declare_func(mod->cl, name, sig, CL_IMPORT); cache_named(mod, name, func); return func;
 }
 
+static bool clx_lower_function(ClCx *cx);
+
 cl_func clx_post_func(ClModule *mod, ClPost post) {
   static const struct { const char *name; uint32_t nargs; } POSTS[CLX_POST_COUNT] = {
       [CLX_POST_INT_OVERFLOW] = {"msrt_post_int_overflow", 0}, [CLX_POST_INT_RANGE] = {"msrt_post_int_range", 0},
       [CLX_POST_DIV_ZERO] = {"msrt_post_div_zero", 0},         [CLX_POST_REM_ZERO] = {"msrt_post_rem_zero", 0},
-      [CLX_POST_INDEX] = {"msrt_post_index", 2},               [CLX_POST_FAULT_POSTED] = {"msrt_fault_posted", 0},
+      [CLX_POST_FAULT_POSTED] = {"msrt_fault_posted", 0},
   };
   return clx_runtime_func(mod, POSTS[post].name, POSTS[post].nargs, false);
 }
@@ -159,7 +161,7 @@ static cl_val clx_ref_address(ClCx *cx, MirRef ref) {
        : ref.kind == MREF_FUNC ? cl_func_addr(cx->fb, cx->mod->funcs[ref.index]) : cl_data_addr(cx->fb, runtime_data(cx->mod, ref.runtime));
 }
 
-bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
+static bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   if (mir_has_static_ref(inst)) {
     const MirRef ref = mir_static_ref(cx->mod->data, inst);
@@ -279,7 +281,7 @@ bool clx_emit_tables_set(const MsSpan *table_symbols, uint32_t count, MsStrBuild
 
 /* ---- records ---- */
 
-bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
+static bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   if (inst->op == MOP_TypeNew) {
     for (uint32_t arg = 0, at = 0; arg < inst->nargs; arg++) { const uint32_t c = (uint32_t)clx_value_leaves(cx, inst->args[arg]).len; clx_copy_run(cx, inst->res, at, inst->args[arg], 0, c); at += c; }
@@ -311,7 +313,7 @@ static void alt_retag(ClCx *cx, const MirInst *inst, bool to_variant) {
   clx_set(cx, inst->res, 0, moved); clx_copy_run(cx, inst->res, 1, inst->args[0], 1, (uint32_t)to.len - 1);
 }
 
-bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
+static bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled) {
   *handled = true;
   switch ((MirOp)inst->op) {
   case MOP_AltNew: {
@@ -465,7 +467,7 @@ static bool lower_block(ClCx *cx, uint32_t block, uint32_t body) {
   return lower_terminator(cx, &data->term);
 }
 
-bool clx_lower_function(ClCx *cx) {
+static bool clx_lower_function(ClCx *cx) {
   const MirFunc *func = cx->func; if (!mir_func_emit_ok(cx->layouts, func, &cx->why)) return false;
   MsArena scratch = {0}; cx->arena = &scratch;
   const uint32_t nvalues = (uint32_t)func->values.len, nblocks = (uint32_t)func->blocks.len;

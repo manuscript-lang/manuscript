@@ -113,19 +113,20 @@ static bool cpe_drop_reaches_use(const MirFunc *f, MirValue root_v, MirValue clo
   return false;
 }
 
+static bool cpe_ty_ptr_like(const MirModule *m, MirTy ty) {
+  const MirTyData *d = mir_ty_data(m, ty);
+  const MirTy opt_el = d->is_opt ? mir_opt_elem(m, ty) : MIR_VOID;
+  return ty == MIR_PTR || d->kind == MK_REF ||
+         (d->is_opt && (opt_el == MIR_PTR || mir_ty_data(m, opt_el)->kind == MK_REF));
+}
+
 static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
   const size_t nv = (size_t)f->values.len + 1;
   const MirValue CPE_PERM = UINT32_MAX - 1;
-  MirValue *root = MS_ARENA_NEW_ARRAY_UNINIT(arena, MirValue, nv);
-  for (size_t v = 0; v < nv; v++) root[v] = MIR_NONE;
+  MirValue *root = opt_new_u32_none(arena, nv);
   for (uint32_t p = 0; p < f->blocks.ptr[0].params.len; p++) {
     const MirBlockParam bp = f->blocks.ptr[0].params.ptr[p];
-    const MirTy pty = mir_value_ty(f, bp.value);
-    const MirTyData *pd = mir_ty_data(m, pty);
-    const MirTy p_opt = pd->is_opt ? mir_opt_elem(m, pty) : MIR_VOID;
-    const bool ptr_like = pty == MIR_PTR || pd->kind == MK_REF ||
-                          (pd->is_opt && (p_opt == MIR_PTR || mir_ty_data(m, p_opt)->kind == MK_REF));
-    if (bp.mode == MM_BORROW && !ptr_like) root[bp.value] = CPE_PERM;
+    if (bp.mode == MM_BORROW && !cpe_ty_ptr_like(m, mir_value_ty(f, bp.value))) root[bp.value] = CPE_PERM;
   }
   const MirBits owned = mir_owned_values(arena, m, f, true);
   const bool *tainted = cpe_view_tainted(arena, m, f);
@@ -137,12 +138,8 @@ static bool cpe_alias_stable(MsArena *arena, const MirModule *m, MirFunc *f) {
       const MirInst *inst = &blk->insts.ptr[i];
       if (inst->res == MIR_NONE) continue;
       if (mir_lit_view(inst)) { root[inst->res] = CPE_PERM; continue; }
-      const MirTy rty = mir_value_ty(f, inst->res);
-      const MirTyData *rd = mir_ty_data(m, rty);
-      const MirTy opt_el = rd->is_opt ? mir_opt_elem(m, rty) : MIR_VOID;
-      const bool ptr_like = rty == MIR_PTR || rd->kind == MK_REF ||
-                            (rd->is_opt && (opt_el == MIR_PTR || mir_ty_data(m, opt_el)->kind == MK_REF));
-      if (!(inst->op == MOP_Load && !mir_load_is_take(inst)) && mir_bits_test(&owned, inst->res) && !tainted[inst->res] && !ptr_like) {
+      if (!(inst->op == MOP_Load && !mir_load_is_take(inst)) && mir_bits_test(&owned, inst->res) &&
+          !tainted[inst->res] && !cpe_ty_ptr_like(m, mir_value_ty(f, inst->res))) {
         imm_local[inst->res] = true;
       }
     }
@@ -589,12 +586,10 @@ static void lu_apply(LuCtx *x) {
     if (p->n == 0 && !any_rem) continue;
     uint32_t total = (uint32_t)b->insts.len; for (uint32_t gi = 0; gi < p->n; gi++) total += p->g[gi].n;
     MirInst *out = MS_ARENA_NEW_ARRAY(x->arena, MirInst, total);
-    const uint32_t lead = bi == 0 ? mir_entry_insert_at(x->f) : 0;
     uint32_t n = 0, gi = 0;
-    if (lead != 0) out[n++] = b->insts.ptr[0];
-    for (; gi < p->n && p->g[gi].anchor <= lead; gi++)
+    for (; gi < p->n && p->g[gi].anchor == 0; gi++)
       for (uint32_t d = 0; d < p->g[gi].n; d++) out[n++] = lu_drop_inst(x->m, p->g[gi].v[d], b->term_loc);
-    for (uint32_t k = lead; k < b->insts.len; k++) {
+    for (uint32_t k = 0; k < b->insts.len; k++) {
       const MirInst inst = b->insts.ptr[k];
       if (!x->blk[bi].removed[k]) out[n++] = inst;
       if (gi < p->n && p->g[gi].anchor == (uint64_t)k + 1) {

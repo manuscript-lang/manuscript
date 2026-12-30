@@ -129,7 +129,7 @@ void emit_store_value(EmitCx *cx, MirValue value, const char *base) {
   emit_leaves_at(cx, value, base, EMIT_STORE);
 }
 
-void emit_load_value(EmitCx *cx, MirValue value, const char *base) {
+static void emit_load_value(EmitCx *cx, MirValue value, const char *base) {
   emit_leaves_at(cx, value, base, EMIT_LOAD);
 }
 
@@ -159,7 +159,7 @@ void emit_define_leaf(EmitCx *cx, MirValue res, uint32_t leaf, MirLeaf have, MsS
                      (int)source.len, (const char *)source.ptr);
 }
 
-void emit_define_offset(EmitCx *cx, MirValue res, MirValue base, const char *offset) {
+static void emit_define_offset(EmitCx *cx, MirValue res, MirValue base, const char *offset) {
   char from[40];
   if (emit_value_leaves(cx, res).ptr[0] == MIR_LEAF_PTR) {
     emit_pointer(cx, base, from, sizeof from);

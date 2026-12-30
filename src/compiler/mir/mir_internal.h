@@ -36,13 +36,7 @@ bool mir_depth_mark(MirModule *module);
 bool mir_depth_lower(MirModule *module);
 bool mir_expand(MirModule *module, bool checks);
 bool mir_expand_owned(MirModule *module);
-
-/* Rewrites functions that return an array to write it into caller-made storage (mir_array_ret.c). */
-
-bool mir_glue(MirModule *module, MirGlue *glue);
 void mir_glue_run_and_expand(MirModule *module, MirGlue *glue);
-
-void mir_lower_ops(MirModule *module, const MirGlue *glue);
 
 /* ---- shared instruction-emission helpers ---- */
 

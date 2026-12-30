@@ -8,8 +8,6 @@
 
 /* ---- switches & containers ---- */
 
-bool opt_pass_off(const char *name);
-
 typedef struct OptSubst { MirValue *to; uint32_t n, count; } OptSubst;
 OptSubst opt_subst_new(MsArena *arena, uint32_t nvalues);
 void opt_subst_set(OptSubst *s, MirValue from, MirValue to);
@@ -39,11 +37,12 @@ static inline void opt_id_push(MsArena *a, OptIdList *l, uint32_t x) { OPT_PUSH(
 void opt_block_set_insts(MirBlockData *b, const MirInst *src, uint32_t n);
 bool **opt_dead_flags(MsArena *arena, const MirFunc *f);
 void opt_sweep_dead(MirFunc *f, bool *const *dead);
-MirTarget opt_target_clone(MirModule *m, const MirTarget *t);
+MirTarget opt_target_clone_remap(MirModule *m, const MirTarget *t, const MirBlock *bmap, const MirValue *vmap, uint32_t nv);
+static inline MirTarget opt_target_clone(MirModule *m, const MirTarget *t) { return opt_target_clone_remap(m, t, NULL, NULL, 0); }
+MirTerm opt_term_clone_remap(MirModule *m, const MirTerm *src, const MirBlock *bmap, const MirValue *vmap, uint32_t nv);
 void opt_term_set_br(MirTerm *t, MirTarget target);
 MirInst opt_inst_make(MirModule *m, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirValue res, MirLoc loc);
 void opt_func_deep_clone(MirModule *m, const MirFunc *f, MirFunc *out);
-bool opt_for_each_func(MirModule *m, bool (*pass)(MirModule *view, MirFunc *f));
 int64_t opt_cmp_u32(uint8_t *env, const uint8_t *a, const uint8_t *b);
 uint32_t opt_max_nargs(const MirFunc *f);
 
@@ -76,13 +75,16 @@ static inline bool opt_inst_uses(const MirInst *inst, MirValue v) {
   return false;
 }
 
-bool opt_term_uses(const MirTerm *term, MirValue v);
 void opt_mark_term_values(const MirTerm *t, bool *flags);
 bool opt_func_has_op(const MirFunc *f, MirOp op);
 void opt_defs(MsArena *arena, const MirFunc *f, const MirInst ***insts_out, MirBlock **blocks_out);
 bool *opt_blocks_between(MsArena *arena, const MirFunc *f, const MirPreds *preds, MirBlock from, MirBlock to);
 
 static inline MirBlock *opt_def_blocks(MsArena *a, const MirFunc *f) { MirBlock *b = NULL; opt_defs(a, f, NULL, &b); return b; }
+
+typedef struct OptUseSite { uint32_t block, index; } OptUseSite;
+typedef struct OptValueUses { uint32_t *off; OptUseSite *sites; bool *in_term; uint32_t nv; } OptValueUses;
+OptValueUses opt_value_uses(MsArena *arena, const MirFunc *f);
 
 typedef struct OptBorrows { uint32_t *start; MirValue *list; } OptBorrows;
 OptBorrows opt_borrows_of(MsArena *arena, const MirModule *m, const MirFunc *f);
@@ -92,7 +94,6 @@ bool opt_held_escapes_param(const MirModule *m, const MirFunc *f, const bool *he
 typedef struct OptIncoming { uint32_t *base, *off; MirValue *args; } OptIncoming;
 OptIncoming opt_incoming_args(MsArena *arena, const MirFunc *f);
 bool opt_param_single_val(const OptIncoming *in, uint32_t row, MirValue p, const uint32_t *map, uint32_t *out);
-uint32_t *opt_csr_prefix(MsArena *arena, uint32_t *start, uint32_t n);
 void opt_drop_block_params(MirModule *m, MirFunc *f, const uint32_t *base, const bool *drop);
 
 enum { OPT_CACHE_KEYS = 3 };
@@ -118,6 +119,5 @@ bool opt_closure_spec(MirModule *m);
 bool opt_leafinline(MirModule *m);
 bool opt_strip_depth(MirModule *m);
 bool opt_remove_dead(MirModule *m);
-void opt_external_roots(const MirModule *m, bool *out);
 
 #endif

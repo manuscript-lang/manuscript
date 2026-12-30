@@ -401,8 +401,6 @@ void mir_block_remove(MirBlockData *block, const uint32_t *dead, uint32_t ndead)
   block->insts.len = kept;
 }
 
-uint32_t mir_entry_insert_at(const MirFunc *func) { (void)func; return 0u; }
-
 static void free_block_lists(MirBlockData *block) { mir_block_param_list_free(&block->params); mir_inst_list_free(&block->insts); }
 
 void mir_func_release(MirFunc *func) {

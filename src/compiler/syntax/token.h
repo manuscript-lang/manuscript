@@ -2,6 +2,7 @@
 #ifndef MS_SYNTAX_TOKEN_H
 #define MS_SYNTAX_TOKEN_H
 
+#include "base/chars.h"
 #include "compiler/syntax/pos.h"
 
 enum {
@@ -142,10 +143,8 @@ static inline bool ms_decode_byte_literal(MsSpan text, uint8_t *out) {
     }
   }
   if (text.len == 7 && text.ptr[3] == 'x') {
-    const uint8_t h = text.ptr[4], l = text.ptr[5];
-    const int hi = (h >= '0' && h <= '9') ? h - '0' : (h >= 'a' && h <= 'f') ? h - 'a' + 10 : (h >= 'A' && h <= 'F') ? h - 'A' + 10 : -1;
-    const int lo = (l >= '0' && l <= '9') ? l - '0' : (l >= 'a' && l <= 'f') ? l - 'a' + 10 : (l >= 'A' && l <= 'F') ? l - 'A' + 10 : -1;
-    if (hi < 0 || lo < 0) return false;
+    uint32_t hi = 0, lo = 0;
+    if (!ms_hex_digit_value(text.ptr[4], &hi) || !ms_hex_digit_value(text.ptr[5], &lo)) return false;
     *out = (uint8_t)((hi << 4) | lo);
     return true;
   }

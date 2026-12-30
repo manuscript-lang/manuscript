@@ -5,25 +5,39 @@
 #include "base/clock.h"
 #include "base/fatal.h"
 #include "base/file.h"
+#include "base/list.h"
 #include "base/path.h"
 #include "base/process.h"
 #include "base/search.h"
-#include "compiler/link/link_job.h"
 
-void link_job_push(LinkJob *job, MsSpan argument) { link_arg_list_push(&job->args, ms_string_from_span(argument)); }
-void link_job_push_text(LinkJob *job, const char *literal) { link_job_push(job, ms_span_of_text(literal)); }
-void link_job_push_all(LinkJob *job, const char *const *literals, size_t count) {
+MS_LIST_DEFINE(LinkArgList, link_arg_list, MsString)
+
+typedef struct LinkJob {
+  const LinkOptions *options; /* borrowed */
+  const LinkRequest *request; /* borrowed */
+  LinkArgList args;           /* owned: the lld command line */
+  MsString scratch;           /* owned: a directory made for this link and removed afterwards; empty if none */
+  bool has_debug;             /* whether the object or inputs carry debug info */
+} LinkJob;
+
+MS_NODISCARD static bool link_host_prepare(LinkJob *job, MsStrBuild *why);
+MS_NODISCARD static bool link_host_finish(LinkJob *job, bool linked, MsStrBuild *why);
+static void link_host_advice(bool musl, MsStrBuild *out);
+
+static void link_job_push(LinkJob *job, MsSpan argument) { link_arg_list_push(&job->args, ms_string_from_span(argument)); }
+static void link_job_push_text(LinkJob *job, const char *literal) { link_job_push(job, ms_span_of_text(literal)); }
+static void link_job_push_all(LinkJob *job, const char *const *literals, size_t count) {
   for (size_t i = 0; i < count; i++) link_job_push_text(job, literals[i]);
 }
 
-void link_job_push_in(LinkJob *job, MsSpan directory, const char *name) {
+static void link_job_push_in(LinkJob *job, MsSpan directory, const char *name) {
   MsStrBuild path = ms_strbuild_new();
   ms_path_append_joined(&path, directory, ms_span_of_text(name));
   link_job_push(job, ms_strbuild_span(&path));
   ms_strbuild_free(&path);
 }
 
-MsString link_suffix(MsSpan base, const char *suffix) {
+static MsString link_suffix(MsSpan base, const char *suffix) {
   MsStrBuild out = ms_strbuild_new();
   ms_strbuild_append(&out, base);
   ms_strbuild_append_text(&out, suffix);
@@ -172,7 +186,7 @@ static const char *const win_libraries[] = {
     "libiphlpapi.a", "libpsapi.a", "libole32.a", "libws2_32.a", "libsynchronization.a", "libclang_rt.builtins.a",
     "libkernel32.a"};
 
-bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
+static bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
   (void)why;
   const LinkOptions *o = job->options;
   const char *const head[] = {"-flavor", "gnu", "-m", MACHINE, "--gc-sections", "--subsystem", "console",
@@ -190,7 +204,7 @@ bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
   return true;
 }
 
-bool link_host_finish(LinkJob *job, bool linked, MsStrBuild *why) {
+static bool link_host_finish(LinkJob *job, bool linked, MsStrBuild *why) {
   const MsSpan output = job->request->output;
   if (!linked || ms_file_is_regular(output) || ms_path_ext(ms_path_file_name(output)).len > 0) return true;
   MsString renamed = link_suffix(output, ".exe");
@@ -200,7 +214,7 @@ bool link_host_finish(LinkJob *job, bool linked, MsStrBuild *why) {
   return ok;
 }
 
-void link_host_advice(bool musl, MsStrBuild *out) { (void)musl; (void)out; }
+static void link_host_advice(bool musl, MsStrBuild *out) { (void)musl; (void)out; }
 
 #elif defined(__APPLE__)
 
@@ -383,7 +397,7 @@ static bool objects_share_dir(const LinkRequest *r, MsSpan dir) {
   return true;
 }
 
-bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
+static bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
   if (!stage_stubs(job, why)) return false;
   const char *const head[] = {"-flavor", "darwin", "-arch", ARCH, "-platform_version", "macos", "12.0", "12.0", "-syslibroot"};
   const char *const tail[] = {"-lSystem", "-framework", "Security", "-framework", "CoreFoundation", "-framework", "SystemConfiguration"};
@@ -425,12 +439,12 @@ static bool make_companion(LinkJob *job, MsStrBuild *why) {
   return ok;
 }
 
-bool link_host_finish(LinkJob *job, bool linked, MsStrBuild *why) {
+static bool link_host_finish(LinkJob *job, bool linked, MsStrBuild *why) {
   if (!ms_string_is_empty(&job->scratch)) ms_path_remove_tree(ms_string_span(&job->scratch));
   return !linked || job->request->temporary || make_companion(job, why);
 }
 
-void link_host_advice(bool musl, MsStrBuild *out) { (void)musl; (void)out; }
+static void link_host_advice(bool musl, MsStrBuild *out) { (void)musl; (void)out; }
 
 #else
 
@@ -637,7 +651,7 @@ static bool link_glibc_stubs(const LinkOptions *o, MsString *directory, MsStrBui
   return installed;
 }
 
-bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
+static bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
   MsString stubs = ms_string_empty();
   if (!job->options->musl && !link_glibc_stubs(job->options, &stubs, why)) { ms_string_release(&stubs); return false; }
   const LinkOptions *o = job->options;
@@ -671,9 +685,9 @@ bool link_host_prepare(LinkJob *job, MsStrBuild *why) {
   return true;
 }
 
-bool link_host_finish(LinkJob *job, bool linked, MsStrBuild *why) { (void)job; (void)linked; (void)why; return true; }
+static bool link_host_finish(LinkJob *job, bool linked, MsStrBuild *why) { (void)job; (void)linked; (void)why; return true; }
 
-void link_host_advice(bool musl, MsStrBuild *out) {
+static void link_host_advice(bool musl, MsStrBuild *out) {
   if (!musl) ms_strbuild_append_text(out, ". Programs link against glibc 2.28, so an object built against a newer glibc may "
                                           "need symbols it lacks; pass --static to link musl instead");
 }

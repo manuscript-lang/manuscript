@@ -24,7 +24,6 @@
 
 MS_NODISCARD bool ms_project_absolute_path(MsArena *arena, MsSpan target, MsSpan *absolute, MsProjectError *error);
 bool ms_project_error_message(MsProjectError *error, MsSpan message);
-bool ms_project_error_path(MsProjectError *error, const char *op, MsSpan path, int os_error);
 bool ms_project_fail_span(MsSpan *error, MsSpan message);
 #define ms_project_failf(arena, error, ...) ms_project_error_message((error), ms_message_format((arena), __VA_ARGS__))
 /* The same for an error about a module, import, path or alias: it reports as MS2002, not the MS2001 default. */
@@ -109,17 +108,14 @@ void ms_toml_free(TomlDocument *document);
 /* The index of table `name` in `doc->tables`, or -1. */
 int32_t ms_toml_find_table(const TomlDocument *doc, MsSpan name);
 
-/* ---- semver, packages & lock internals (lock.c) ---- */
+/* ---- semver, packages & lock internals (manifest.c) ---- */
 
-
-MS_NODISCARD bool ms_version_parse(MsArena *arena, MsSpan text, MsVersion *out, MsSpan *why);
 MS_NODISCARD bool ms_version_of_tag(MsArena *arena, MsSpan tag, MsVersion *out);
 MsBucket ms_version_bucket(const MsVersion *version);
 int ms_version_compare(const MsVersion *a, const MsVersion *b);
 int ms_bucket_compare(MsBucket a, MsBucket b);
 MsSpan ms_version_text(MsArena *arena, const MsVersion *version);
 bool ms_requirement_matches(const MsRequirement *requirement, const MsVersion *version);
-MS_NODISCARD bool ms_package_check_spec(MsArena *arena, MsSpan spec, MsSpan *why);
 MS_NODISCARD bool ms_package_check_version(MsArena *arena, MsSpan url, MsSpan reference,
                                            const MsManifest *manifest, MsSpan *error);
 MsSpan ms_dependency_describe(MsArena *arena, const MsDependency *dependency);

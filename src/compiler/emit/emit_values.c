@@ -397,7 +397,7 @@ static bool ty_contains_ptr_rec(const MirModule *m, MirTy ty, MirTy *seen, uint3
   return false;
 }
 
-bool emit_ty_contains_ptr(const MirModule *m, MirTy ty) {
+static bool emit_ty_contains_ptr(const MirModule *m, MirTy ty) {
   MirTy seen[64];
   return ty_contains_ptr_rec(m, ty, seen, 0);
 }

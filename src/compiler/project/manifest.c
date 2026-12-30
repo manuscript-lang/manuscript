@@ -8,6 +8,9 @@
 #include "base/sha256.h"
 #include "compiler/project/effects.h"
 
+MS_NODISCARD static bool ms_package_check_spec(MsArena *arena, MsSpan spec, MsSpan *why);
+MS_NODISCARD static bool ms_version_parse(MsArena *arena, MsSpan text, MsVersion *out, MsSpan *why);
+
 /* ---- TOML subset parser ---- */
 
 typedef struct Scanner {
@@ -686,7 +689,7 @@ bool ms_package_is_hex(MsSpan text, size_t len) {
   return true;
 }
 
-bool ms_package_check_spec(MsArena *arena, MsSpan spec, MsSpan *why) {
+static bool ms_package_check_spec(MsArena *arena, MsSpan spec, MsSpan *why) {
   MsSpan url = {0}, tag = {0};
   if (!ms_project_split_byte(spec, '#', &url, &tag) || url.len == 0 || tag.len == 0 || ms_project_has_control(spec, true))
     return ms_project_fail_spanf(arena, why, "invalid dependency %S; write \"<git url>#<tag or commit>\", for example \"https://github.com/acme/pg.git#v1.0.0\"",
@@ -745,7 +748,7 @@ static bool parse_ver_nums(MsSpan numbers, uint64_t val[3], uint8_t *parts, uint
   return n >= min_parts;
 }
 
-bool ms_version_parse(MsArena *arena, MsSpan text, MsVersion *out, MsSpan *why) {
+static bool ms_version_parse(MsArena *arena, MsSpan text, MsVersion *out, MsSpan *why) {
   MsSpan numbers = text, pre = {0};
   const bool has_pre = ms_project_split_byte(text, '-', &numbers, &pre);
   uint64_t val[3] = {0}; uint8_t parts = 0; MsVersion v = {0};

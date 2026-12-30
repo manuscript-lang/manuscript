@@ -75,6 +75,18 @@ static bool eligible(const MirModule *module, MirLayouts *layouts, MirTy ty, boo
 static uint32_t gl_unwinding(MirModule *m) {
   return mir_extern_get(m, ms_span_of_text("msrt_unwinding"), NULL, 0, MIR_BOOL, true, MR_UNWINDING);
 }
+static MirBlock gl_unwind_begin(MirModule *m, MirBuilder *b) {
+  const MirBlock unw_b = mir_b_new_block(b), ok_b = mir_b_new_block(b);
+  mir_b_cond(b, mir_b_call_rt(b, gl_unwinding(m), NULL, 0), unw_b, ok_b);
+  mir_b_switch_to(b, unw_b);
+  return ok_b;
+}
+static uint32_t gl_clone_deny(MirModule *m, MirBuilder *b, MirValue ret) {
+  const MirTy str_param = MIR_STR;
+  const uint32_t post = mir_extern_get(m, ms_span_of_text("msrt_panic"), &str_param, 1, MIR_VOID, false, MR_POSTS_FAULT);
+  (void)mir_b_call_rt1(b, post, mir_b_str_cstr(b, "copy of a value that has one owner"));
+  return mir_b_ret(b, ret), mirgl_finish(b);
+}
 static void gl_begin(MirBuilder *b, MirModule *m, MsName name, const MirParam *params, uint32_t nparams, MirTy ret, MirValue *out) {
   mir_b_init(b, m, name, params, nparams, ret); mir_b_params(b, out, nparams);
 }
@@ -144,9 +156,7 @@ static uint32_t array_glue(const GlCx *cx, bool clone) {
     else {
       const MirValue copy = mir_b_clone(&b, item, elem);
       if (mir_clone_can_unwind(cx->module, elem)) {
-        const MirBlock unw_b = mir_b_new_block(&b), ok_b = mir_b_new_block(&b);
-        mir_b_cond(&b, mir_b_call_rt(&b, gl_unwinding(cx->module), NULL, 0), unw_b, ok_b);
-        mir_b_switch_to(&b, unw_b);
+        const MirBlock ok_b = gl_unwind_begin(cx->module, &b);
         if (mir_needs_drop(cx->module, elem)) {
           const MirBlock uh = mir_b_new_block(&b), ub = mir_b_new_block(&b), ud = mir_b_new_block(&b);
           const MirValue j = mir_b_add_block_param(&b, uh, MIR_INT, MM_BORROW);
@@ -257,13 +267,7 @@ static uint32_t clone_type(const GlCx *cx) {
   MirModule *module = cx->module; const uint32_t id = cx->data->id; const MirTypeDef *def = &module->type_defs.ptr[id];
   MirBuilder b; MirValue value; gl_begin(&b, module, cx->name, &cx->param, 1, cx->ty, &value);
   if (def->clone_fn1 != 0) return gl_ret(&b, mir_b_call1(&b, def->clone_fn1 - 1, value));
-  if (def->drop_fn1 != 0) {
-    const MirTy str_param = MIR_STR;
-    const uint32_t post =
-        mir_extern_get(module, ms_span_of_text("msrt_panic"), &str_param, 1, MIR_VOID, false, MR_POSTS_FAULT);
-    (void)mir_b_call_rt1(&b, post, mir_b_str_cstr(&b, "copy of a value that has one owner"));
-    return gl_ret(&b, mir_b_emit0(&b, MOP_Const, (MirImm){.tag = MI_NONE, .a = 1u}, cx->ty));
-  }
+  if (def->drop_fn1 != 0) return gl_clone_deny(module, &b, mir_b_emit0(&b, MOP_Const, (MirImm){.tag = MI_NONE, .a = 1u}, cx->ty));
   MirValue *fields = MS_ARENA_NEW_ARRAY(&module->arena, MirValue, def->nfields);
   for (uint32_t i = 0; i < def->nfields; i++) {
     const MirTy fty = def->fields[i].ty; const MirValue got = mir_b_type_get(&b, value, id, i, fty);
@@ -271,9 +275,7 @@ static uint32_t clone_type(const GlCx *cx) {
     fields[i] = iface_box ? mir_b_emit1(&b, MOP_IfaceNew, got, mir_imm_none(), fty)
                           : (def->fields[i].borrowed ? got : mir_b_clone(&b, got, fty));
     if (!def->fields[i].borrowed && mir_clone_can_unwind(module, fty)) {
-      const MirBlock unw_b = mir_b_new_block(&b), ok_b = mir_b_new_block(&b);
-      mir_b_cond(&b, mir_b_call_rt(&b, gl_unwinding(module), NULL, 0), unw_b, ok_b);
-      mir_b_switch_to(&b, unw_b);
+      const MirBlock ok_b = gl_unwind_begin(module, &b);
       for (uint32_t j = 0; j < i; j++) {
         const MirTy jty = def->fields[j].ty;
         const bool j_box = def->fields[j].borrowed && mir_ty_data(module, jty)->kind == MK_IFACE;
@@ -338,9 +340,7 @@ static uint32_t clone_alt(const GlCx *cx) {
                           : (iface_box ? mir_b_emit1(&b, MOP_IfaceNew, value, mir_imm_none(), fty)
                                        : (borrowed_f ? value : mir_b_clone(&b, value, fty)));
       if (!is_tail && !borrowed_f && mir_clone_can_unwind(module, fty)) {
-        const MirBlock unw_b = mir_b_new_block(&b), ok_b = mir_b_new_block(&b);
-        mir_b_cond(&b, mir_b_call_rt(&b, gl_unwinding(module), NULL, 0), unw_b, ok_b);
-        mir_b_switch_to(&b, unw_b);
+        const MirBlock ok_b = gl_unwind_begin(module, &b);
         for (uint32_t j = 0; j < f; j++) {
           const bool jt = any_chain && tails[i].some && tails[i].field == j;
           const MirTy jty = def->cases[i].fields[j].ty;
@@ -416,9 +416,7 @@ static uint32_t mirgl_make_addr_glue(MirModule *module, MirLayouts *layouts, Mir
   if (!is_copy) { if (mir_needs_drop(module, ty)) mir_b_drop(&b, mir_b_take(&b, p[0], ty)); if (is_block) gl_free(&b, p[0]); return gl_ret(&b, MIR_NONE); }
   const MirValue copy = mir_b_clone(&b, mir_b_load(&b, p[0], ty), ty);
   if (mir_clone_can_unwind(module, ty)) {
-    const MirBlock unw_b = mir_b_new_block(&b), ok_b = mir_b_new_block(&b);
-    mir_b_cond(&b, mir_b_call_rt(&b, gl_unwinding(module), NULL, 0), unw_b, ok_b);
-    mir_b_switch_to(&b, unw_b);
+    const MirBlock ok_b = gl_unwind_begin(module, &b);
     mir_b_ret(&b, kind == MG_BLOCK_CLONE ? mir_b_ptr_null(&b) : MIR_NONE);
     mir_b_switch_to(&b, ok_b);
   }
@@ -429,11 +427,8 @@ static uint32_t mirgl_make_addr_glue(MirModule *module, MirLayouts *layouts, Mir
 }
 
 static uint32_t mirgl_make_block_clone_deny(MirModule *module) {
-  const MirTy str_param = MIR_STR;
-  const uint32_t post = mir_extern_get(module, ms_span_of_text("msrt_panic"), &str_param, 1, MIR_VOID, false, MR_POSTS_FAULT);
   MirBuilder b; MirValue block; gl_begin(&b, module, mirgl_name(module, module->funcs.len, "block_clone_deny"), &gl_ptr_param, 1, MIR_PTR, &block);
-  (void)mir_b_call_rt1(&b, post, mir_b_str_cstr(&b, "copy of a value that has one owner"));
-  return gl_ret(&b, mir_b_ptr_null(&b));
+  return gl_clone_deny(module, &b, mir_b_ptr_null(&b));
 }
 
 static uint32_t slot_glue(MirModule *module, MirGlue *glue, MirGlueKind kind, MirTy ty) {
@@ -516,9 +511,7 @@ static uint32_t mirgl_make_closure_clone(MirModule *module, MirGlue *glue, MirLa
     const MirValue val = mir_b_load(&b, mirgl_ptr_at(&b, src, captures[i].offset), cty);
     copies[i] = captures[i].cloned ? mir_b_clone(&b, val, cty) : val;
     if (captures[i].cloned && mir_clone_can_unwind(module, cty)) {
-      const MirBlock unw_b = mir_b_new_block(&b), ok_b = mir_b_new_block(&b);
-      mir_b_cond(&b, mir_b_call_rt(&b, gl_unwinding(module), NULL, 0), unw_b, ok_b);
-      mir_b_switch_to(&b, unw_b);
+      const MirBlock ok_b = gl_unwind_begin(module, &b);
       for (uint32_t j = 0; j < i; j++)
         if (captures[j].dropped) mir_b_drop(&b, copies[j]);
       mir_b_ret(&b, mir_b_ptr_null(&b));
@@ -611,7 +604,7 @@ static bool back_end_copies(const MirModule *module, MirTy ty) {
 }
 static bool missing(const MirGlue *glue, MirGlueKind kind, MirTy ty, uint32_t a) { return mir_glue_find(glue, kind, ty, a) == MIR_NONE; }
 
-bool mir_glue(MirModule *module, MirGlue *glue) {
+static bool mir_glue(MirModule *module, MirGlue *glue) {
   MsArena scratch = ms_arena_new(); MirLayouts layouts; mir_layouts_init(&layouts, module);
   GlDemand demand = {0}; collect_demand(&scratch, module, &layouts, &demand); bool made = false;
   for (uint32_t ty = 0; ty < demand.drops.nbits; ty++) {
