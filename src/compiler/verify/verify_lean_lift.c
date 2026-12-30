@@ -240,7 +240,8 @@ static bool lift_call(LiftCx *c, const MirInst *in, MirTy rty, uint32_t *indent,
     if (ms_span_is_text(ename, "msrt_shield_enter") || ms_span_is_text(ename, "msrt_shield_exit") ||
         ms_span_is_text(ename, "msrt_drop_enter") || ms_span_is_text(ename, "msrt_drop_leave") ||
         ms_span_is_text(ename, "msrt_ops_add") || ms_span_is_text(ename, "msrt_task_grow") ||
-        ms_span_is_text(ename, "msrt_string_free")) {
+        ms_span_is_text(ename, "msrt_prof_leave") || ms_span_is_text(ename, "msrt_prof_ops") ||
+        ms_span_is_text(ename, "msrt_prof_clone") || ms_span_is_text(ename, "msrt_string_free")) {
       return false;
     }
     if (ms_span_is_text(ename, "msrt_unwinding") || ms_span_is_text(ename, "msrt_fault_posted")) {

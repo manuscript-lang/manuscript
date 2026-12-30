@@ -142,7 +142,9 @@ def evalExtern (name : String) (args : List Val) (mem : Mem) : RuntimeResult :=
     let prev := args[0]?.bind Val.asBool? |>.getD false
     .ok .void { mem with unwinding := prev } .proven
   | "msrt_drop_enter" | "msrt_drop_leave" | "msrt_drop_defer"
-  | "msrt_ops_add" | "msrt_task_grow" => .ok .void mem .proven
+  | "msrt_ops_add" | "msrt_task_grow"
+  | "msrt_prof_leave" | "msrt_prof_ops" | "msrt_prof_clone" => .ok .void mem .proven
+  | "msrt_prof_enter" => .ok (.int .int 0) mem .proven
 
   -- === Strings ===
   | "msrt_string_length" =>

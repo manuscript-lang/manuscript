@@ -176,6 +176,13 @@ export extern fn ms_process_heap_stats(var used, committed &UInt) Void
 // The runtime's allocation counts and MIR operation count.
 export extern fn msstd_core_runtime_counts() RuntimeCounts
 
+// Per-function profiling hooks for `ms bench --profile`.
+export extern fn msstd_core_profile_begin() Void
+
+export extern fn msstd_core_profile_end() Void
+
+export extern fn msstd_core_profile_json(operations Int) String
+
 // The host's signal and priority constants in `CONSTANT_NAMES` order (empty on
 // Windows).
 export extern fn ms_system_constants() List[Int]

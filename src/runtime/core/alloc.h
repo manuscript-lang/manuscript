@@ -8,12 +8,20 @@
 
 #include "base/alloc.h"
 #include "base/desc.h"
+#include "base/string.h"
 
 void ms_core_heap_report(void);
 void *msrt_alloc(size_t size);
 void *msrt_realloc(void *block, size_t size);
 void msrt_free(void *block);
 void msrt_ops_add(int64_t count);
+int64_t msrt_prof_enter(int64_t fn_id, const MsString *name);
+void msrt_prof_leave(int64_t prev_fn_id);
+void msrt_prof_ops(int64_t fn_id, int64_t count);
+void msrt_prof_clone(void);
+void msstd_core_profile_begin(void);
+void msstd_core_profile_end(void);
+void msstd_core_profile_json(int64_t operations, MsString *out);
 
 #ifdef MS_STATS
 bool ms_stats_park(void);

@@ -23,6 +23,10 @@ void ms_alloc_install(const MsAllocator *allocator);
 /* The allocations the calling thread has made and the bytes they asked for (a resize counts as one more). */
 void ms_alloc_counts(int64_t *allocations, int64_t *bytes);
 
+/* Optional per-allocation callback used by `ms bench --profile`; NULL disables it with zero fast-path overhead. */
+typedef void (*MsAllocProfileHook)(size_t bytes);
+void ms_alloc_set_profile_hook(MsAllocProfileHook hook);
+
 /* The bytes of all live blocks of every thread (usable sizes, so a little over what was asked for); 0 under a
  * test allocator. */
 int64_t ms_alloc_live_bytes(void);

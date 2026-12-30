@@ -26,6 +26,9 @@ void test_options_env(MsArena *arena, const MsTestOptions *options, MsSpanList *
   if (options->bench_iterations > 0) {
     ms_span_list_push(env, ms_message_format(arena, "MS_BENCH_ITERATIONS=%z", (size_t)options->bench_iterations));
   }
+  if (options->profile) {
+    ms_span_list_push(env, ms_span_of_text("MS_BENCH_PROFILE=1"));
+  }
 }
 
 enum { GRACE_MS = 1000, NANOS_PER_MS = 1000000 };

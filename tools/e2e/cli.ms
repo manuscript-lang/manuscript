@@ -398,20 +398,54 @@ fn verify_bench_json(stdout &String) Void! {
 	}
 }
 
+fn verify_bench_profile(ms, work &String, empty &Map[String, String]) Void! {
+	prof_json := must_cmd(
+		"ms bench --profile --json", ms,
+		["bench", "sum_bench.ms", "--filter", "clone_work", "--profile", "--json"],
+		work, empty
+	)?
+	for needle in [
+		"\"profile\"", "\"clone_items\"", "\"mir_ops\"", "\"allocations\"",
+		"\"allocated_bytes\"", "\"clones\""
+	] {
+		expect_has(prof_json.stdout, needle, "bench profile json")?
+	}
+
+	prof_text := must_cmd(
+		"ms bench --profile",
+		ms,
+		[
+			"bench", "sum_bench.ms", "--filter", "clone_work", "--profile",
+			"--build-type", "Debug"
+		],
+		work,
+		empty,
+	)?
+	for needle in ["function", "mir_ops", "clones", "clone_items"] {
+		expect_has(prof_text.stdout, needle, "bench profile text")?
+	}
+}
+
 export fn check_bench(ms, work &String) Void! {
 	clean_dir(work)
 	write_text(
 		f"{work}/sum_bench.ms",
-		"type Input {\n    count Int\n}\n\nfn make_fixture() Input {\n    return Input(count: 1000)\n}\n\nbench \"sum_to_1000\" per 1000 {\n    var total = 0\n    for i in 0..fixture.count {\n        total += i\n    }\n    total\n}\n",
+		"type Input {\n    count Int\n}\n\nfn make_fixture() Input {\n    return Input(count: 1000)\n}\n\nfn clone_items(s &String, n Int) List[String] {\n    var out = List[String]()\n    for i in 0..n {\n        out.append(s.clone())\n    }\n    return out\n}\n\nbench \"sum_to_1000\" per 1000 {\n    var total = 0\n    for i in 0..fixture.count {\n        total += i\n    }\n    total\n}\n\nbench \"clone_work\" {\n    base := f\"heap-string-{fixture.count}-payload-bytes\"\n    items := clone_items(base, 12)\n    items.length()\n}\n",
 	)
 
 	empty := Map[String, String]()
 	out := must_cmd(
-		"ms bench", ms,
-		["bench", "sum_bench.ms", "--time", "1ms", "--samples", "2", "--json"], work,
-		empty
+		"ms bench",
+		ms,
+		[
+			"bench", "sum_bench.ms", "--filter", "sum_to_1000", "--time", "1ms",
+			"--samples", "2", "--json"
+		],
+		work,
+		empty,
 	)?
 	verify_bench_json(out.stdout)?
+	verify_bench_profile(ms, work, empty)?
 
 	list_out := must_cmd(
 		"ms bench --list", ms, ["bench", "sum_bench.ms", "--list"], work, empty

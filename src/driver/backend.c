@@ -223,7 +223,8 @@ static bool lower_module(MsCheckProgram *program, uint32_t entry_module, bool te
 }
 
 bool ms_backend_passes(MirModule *module, const BackendOptions *options, MirData *data, MsStrBuild *why) {
-  MirPipelineOptions p = {.verify = options->verify, .verify_final = options->verify_final, .checks = !options->unchecked, .count_ops = options->count_ops};
+  MirPipelineOptions p = {.verify = options->verify, .verify_final = options->verify_final, .checks = !options->unchecked,
+                          .count_ops = options->count_ops, .profile = options->profile};
   module->inline_leaves = options->cranelift.len != 0;
   module->scalar_vectors = options->cranelift.len != 0;
   return mir_pipeline_prepare(module, &p, why) && (!options->optimize || mir_optimize(module, options->verify, why)) &&

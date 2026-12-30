@@ -211,7 +211,7 @@ static const MsHelpPage MS_HELP_PAGES[] = {
     "  ms test ms.toml --build-type Release\n"
     "  ms test ms.toml --filter \"nick collisions\" --timeout 10s\n"},
     {"bench",
-    "Usage: ms bench <file.ms|ms.toml> [--json] [--filter text] [--time duration] [--samples count] [--iterations count] [--ops] [--baseline file --fail-over percent] [--timeout duration] [--build-type level] [-- program arguments]\n"
+    "Usage: ms bench <file.ms|ms.toml> [--json] [--filter text] [--time duration] [--samples count] [--iterations count] [--ops] [--profile] [--baseline file --fail-over percent] [--timeout duration] [--build-type level] [-- program arguments]\n"
     "\n"
     "Build and run bench blocks in the module and its imported modules. A project also loads bench.ms and *_bench.ms files.\n"
     "A bench body is one iteration: the @std/test/bench.ms driver repeats it until a sample takes --time (this calibration is the warmup),\n"
@@ -229,6 +229,8 @@ static const MsHelpPage MS_HELP_PAGES[] = {
     "  --iterations <count> Fixed iterations per sample; skips calibration\n"
     "  --ops                Build with a counter of the MIR operations the program executes and run each bench once; the same on\n"
     "                       every platform and backend, and it counts your code, not the runtime. Times of an --ops run are not meaningful\n"
+    "  --profile            Build with deterministic per-function profiling (calls, MIR ops, allocations, bytes, clones per operation)\n"
+    "                       and run each bench once; emits a sorted table or stats.profile with --json. Times of a --profile run are not meaningful\n"
     "  --baseline <file>    An earlier `--json` result; the run fails when a work count rose more than --fail-over (times are never compared)\n"
     "  --fail-over <percent> Rise over the baseline a work count may have (default 3)\n"
     "  --filter <text>      Run only benches whose module::name contains text\n"
@@ -248,6 +250,7 @@ static const MsHelpPage MS_HELP_PAGES[] = {
     "Examples:\n"
     "  ms bench bench.ms\n"
     "  ms bench ms.toml --filter \"parse\" --time 500ms\n"
+    "  ms bench ms.toml --profile --json\n"
     "  ms bench ms.toml --json --samples 20 > bench.json\n"
     "  ms bench ms.toml --baseline bench.json --fail-over 3\n"},
     {"clean",

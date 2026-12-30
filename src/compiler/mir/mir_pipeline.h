@@ -15,7 +15,8 @@
 typedef struct MirPipelineOptions {
   bool verify;       /* verify after every pass */
   bool verify_final; /* verify once, after the last pass that changes the module */
-  bool count_ops;    /* profile builds */
+  bool count_ops;    /* `--ops` builds */
+  bool profile;      /* `--profile` builds: per-function calls, MIR ops, allocs, bytes, clones */
   bool checks;       /* keep list bounds checks */
 } MirPipelineOptions;
 

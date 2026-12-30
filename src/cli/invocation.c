@@ -116,6 +116,7 @@ static const Selection SELECTIONS[] = {
     {"--fail-fast", K_FLAG, FOR_BOTH, AT(fail_fast), 0, 0, NULL, NULL},
     {"--verbose", K_FLAG, FOR_BOTH, AT(verbose), 0, 0, NULL, NULL},
     {"--ops", K_FLAG, FOR_BENCH, AT(ops), 0, 0, NULL, NULL},
+    {"--profile", K_FLAG, FOR_BENCH, AT(profile), 0, 0, NULL, NULL},
 };
 #undef AT
 

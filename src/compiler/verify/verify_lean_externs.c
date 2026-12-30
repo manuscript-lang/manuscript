@@ -11,6 +11,8 @@ MsVerifyTrust ms_verify_extern_trust(MsSpan name) {
       "msrt_shield_exit",         "msrt_unwinding",           "msrt_unwinding_pause",
       "msrt_unwinding_resume",    "msrt_drop_enter",          "msrt_drop_leave",
       "msrt_drop_defer",          "msrt_ops_add",             "msrt_task_grow",
+      "msrt_prof_enter",          "msrt_prof_leave",          "msrt_prof_ops",
+      "msrt_prof_clone",
       "msrt_bits_wrapping_add",   "msrt_bits_wrapping_subtract", "msrt_bits_wrapping_multiply",
       "msrt_bits_leading_zeros",  "msrt_bits_trailing_zeros", "msrt_bits_count_ones",
       "msrt_bits_rotate_left",    "msrt_bits_rotate_right",   "msrt_hash_combine",
