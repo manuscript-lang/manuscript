@@ -324,6 +324,52 @@ typedef struct Run {
   MsSpan working;
 } Run;
 
+static void append_padded(MsStrBuild *out, MsSpan text, size_t width, bool left_align) {
+  if (left_align) ms_strbuild_append(out, text);
+  for (size_t pad = text.len; pad < width; pad++) ms_strbuild_append_byte(out, ' ');
+  if (!left_align) ms_strbuild_append(out, text);
+}
+
+/* Prints the per-function profile breakdown when `--profile` produced one. */
+static void print_profile_table(const MsJson *stats) {
+  const MsJson *profile = ms_json_member(stats, "profile");
+  if (profile == NULL || profile->kind != MS_JSON_ARRAY || profile->count == 0) return;
+  size_t name_width = 8; /* "function" */
+  for (size_t i = 0; i < profile->count; i++) {
+    const MsJson *nm = ms_json_member(profile->items[i], "name");
+    if (nm != NULL && nm->kind == MS_JSON_STRING && nm->text.len > name_width) name_width = nm->text.len;
+  }
+  if (name_width > 48) name_width = 48;
+  static const char *const HEADERS[5] = {"calls", "mir_ops", "allocs", "bytes", "clones"};
+  static const char *const KEYS[5] = {"calls", "mir_ops", "allocations", "allocated_bytes", "clones"};
+  static const size_t WIDTHS[5] = {10, 12, 10, 12, 10};
+  MsStrBuild out = ms_strbuild_new();
+  ms_strbuild_append_text(&out, "  ");
+  append_padded(&out, ms_span_of_text("function"), name_width, true);
+  for (size_t k = 0; k < 5; k++) {
+    ms_strbuild_append_byte(&out, ' ');
+    append_padded(&out, ms_span_of_text(HEADERS[k]), WIDTHS[k], false);
+  }
+  ms_strbuild_append_byte(&out, '\n');
+  for (size_t i = 0; i < profile->count; i++) {
+    const MsJson *row = profile->items[i];
+    const MsJson *nm = ms_json_member(row, "name");
+    const MsSpan name = nm != NULL && nm->kind == MS_JSON_STRING ? nm->text : ms_span_of_text("<unknown>");
+    ms_strbuild_append_text(&out, "  ");
+    append_padded(&out, name, name_width, true);
+    for (size_t k = 0; k < 5; k++) {
+      MsStrBuild cell = ms_strbuild_new();
+      count_text(&cell, number_of(row, KEYS[k]));
+      ms_strbuild_append_byte(&out, ' ');
+      append_padded(&out, ms_strbuild_span(&cell), WIDTHS[k], false);
+      ms_strbuild_free(&cell);
+    }
+    ms_strbuild_append_byte(&out, '\n');
+  }
+  test_print(stdout, ms_strbuild_span(&out));
+  ms_strbuild_free(&out);
+}
+
 /* Runs each planned bench in turn and prints its result; returns how many failed. */
 static size_t run_plan(const Run *run, const MsTestOptions *options, size_t repeat, const char **reason) {
   size_t failed = 0;
@@ -339,6 +385,7 @@ static size_t run_plan(const Run *run, const MsTestOptions *options, size_t repe
     if (outcome.measured) {
       print_line(arena, "BENCH %S: ", name, (MsSpan){0});
       print_line(arena, "%S\n", describe_stats(arena, outcome.stats), (MsSpan){0});
+      print_profile_table(outcome.stats);
       row->status = "passed";
       row->stats = outcome.stats;
     } else {
@@ -374,8 +421,8 @@ static void print_summary(const TestDocument *document) {
 static int bench_input(MsArena *arena, const MsInvocation *invocation) {
   const MsSpan input = invocation->filename;
   MsTestOptions options = invocation->test;
-  if (options.ops) {
-    /* The counter slows the program, so run once: the count does not need more. */
+  if (options.ops || options.profile) {
+    /* Instrumentation slows the program, so run once: the work counts do not need more. */
     options.bench_iterations = options.bench_iterations > 0 ? options.bench_iterations : 1;
     options.bench_samples = options.bench_samples > 0 ? options.bench_samples : 1;
   }

@@ -28,7 +28,7 @@ typedef struct MsTestOptions {
   bool has_seed;
   int64_t bench_time_ms, bench_samples, bench_iterations; /* `ms bench`; 0 when unset */
   MsSpan baseline;
-  bool ops, has_fail_over;
+  bool ops, profile, has_fail_over;
   double fail_over;      /* percent a work counter may rise over the baseline (3 unless set) */
   MsSpanList program;    /* the program's own arguments */
 } MsTestOptions;

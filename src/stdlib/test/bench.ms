@@ -13,7 +13,8 @@ import (
 	fail from "@std/test/test.ms",
 	monotonic from "@std/time.ms",
 
-	msstd_bench_sink from "@std/internal/abi/process.ms",
+	msstd_bench_sink, msstd_core_profile_begin, msstd_core_profile_end,
+	msstd_core_profile_json from "@std/internal/abi/process.ms",
 	signed from "@std/internal/runtime/errors.ms",
 )
 
@@ -41,6 +42,8 @@ type Settings {
 	samples UInt
 	// Fixed iterations per sample; 0 calibrates from the target duration.
 	iterations Int
+	// Record per-function profile counters during the counted run.
+	profile Bool
 }
 
 // Calibration never runs more iterations than this per sample.
@@ -101,6 +104,27 @@ fn stat_fields(times &List[Float]) String {
 	return f"\"min_ns\":{sorted[0]},\"median_ns\":{median},\"mean_ns\":{mean},\"max_ns\":{sorted[last]},\"stddev_ns\":{sqrt(variance)}"
 }
 
+// Runs one counted iteration and formats the work counters (and optional profile
+// array).
+fn run_counted[F](
+	body fn(var &F) Void!,
+	var state &F,
+	profile Bool,
+	operations Int
+) String! {
+	before := runtime_counts()?
+	if profile { msstd_core_profile_begin() }
+
+	run_result := body(state)
+	if profile { msstd_core_profile_end() }
+	if run_result.is_error() { return error(run_result.err()) }
+
+	counters := counter_fields(before, runtime_counts()?, operations)
+	if not profile { return ok(counters) }
+
+	return ok(f"{counters},\"profile\":{msstd_core_profile_json(operations)}")
+}
+
 /*
 Runs `work` repeatedly and writes the statistics line, per operation, where each run performs `operations` operations (at least 1).
 */
@@ -126,10 +150,7 @@ fn measure[F](operations Int, work fn(var &F) Void!, var state &F) Void! {
 	// One more run, counted: the runtime's work counters do not depend on machine load,
 	// so the per-operation figures are exact and a change in them is a change in the
 	// work done.
-	before := runtime_counts()?
-	body(state)?
-
-	counters := counter_fields(before, runtime_counts()?, operations)
+	counters := run_counted(body, state, config.profile, operations)?
 	line := f"MSBENCH \{\"iterations\":{count},\"operations\":{operations},\"samples\":{config.samples},{stats},\"cpu_ns\":{cpu_ns},{counters}\}\n"
 	void stdout().write(line).get()
 }
@@ -164,7 +185,7 @@ export fn run_bench_fixture[F](
 }
 
 fn settings() Settings {
-	var found = Settings(100 * 1000000, 10, 0)
+	var found = Settings(100 * 1000000, 10, 0, false)
 	text := env("MS_BENCH_TIME_MS")
 	if text != null {
 		found.target_nanoseconds = max(text.parse_int() or 100, 1) * 1000000
@@ -178,6 +199,11 @@ fn settings() Settings {
 	text := env("MS_BENCH_ITERATIONS")
 	if text != null {
 		found.iterations = max(text.parse_int() or 0, 0)
+	}
+
+	text := env("MS_BENCH_PROFILE")
+	if text != null and text == "1" {
+		found.profile = true
 	}
 	return found
 }

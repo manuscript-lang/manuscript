@@ -8,12 +8,18 @@
 typedef enum LowerKind { LK_PLAIN, LK_STR, LK_OBJ, LK_GLUE } LowerKind;
 typedef struct LowerCx {
   MirModule *module; const MirGlue *glue; MirLayouts layouts;
-  uint32_t string_clone, string_free, obj_clone, obj_drop, alloc;
+  uint32_t string_clone, string_free, obj_clone, obj_drop, alloc, prof_clone;
   const bool *str_literal;
+  bool profile;
 } LowerCx;
 
 static uint32_t rt_extern(LowerCx *cx, uint32_t *cache, const char *name, const MirTy *params, uint32_t count, MirTy ret) {
   return mir_pass_extern(cx->module, cache, name, params, count, ret, ret != MIR_VOID, true, MR_NONE);
+}
+static void emit_prof_clone(LowerCx *cx, MirFunc *func, MirInstList *out, MirLoc loc) {
+  const uint32_t rt = mir_pass_extern(cx->module, &cx->prof_clone, "msrt_prof_clone", NULL, 0, MIR_VOID, false, true, MR_NONE);
+  const MirValue done = mir_new_value(func, MIR_VOID);
+  mir_inst_list_push(out, mir_inst(MOP_Call, mir_imm_ext(rt), done, loc, mir_args_copy(cx->module, NULL, 0), 0));
 }
 static void to_call_rt(MirInst *inst, uint32_t ext) { inst->op = MOP_Call; inst->imm = mir_imm_ext(ext); }
 static void to_call(MirInst *inst, uint32_t func) { inst->op = MOP_Call; inst->imm = mir_imm_func(func); }
@@ -28,6 +34,7 @@ static void lower_containers(LowerCx *cx, MirFunc *func) {
       if (inst.op == MOP_Clone && inst.nargs > 0) {
         const MirTy ty = mir_value_ty(func, inst.args[0]); const MirTyData *d = mir_ty_data(cx->module, ty);
         if (d->kind == MK_ARRAY) {
+          if (cx->profile && !func->glue) emit_prof_clone(cx, func, &out, inst.loc);
           const uint32_t bytes = array_bytes(&cx->layouts, ty);
           const MirValue size = me_int(&e, bytes > 0 ? (int64_t)bytes : 1);
           const MirTy int_p = MIR_INT;
@@ -177,10 +184,25 @@ static void lower_function(LowerCx *cx, MirFunc *func) {
     for (size_t ii = 0; ii < func->blocks.ptr[bi].insts.len; ii++)
       if (mir_lit_str(&func->blocks.ptr[bi].insts.ptr[ii]) && func->blocks.ptr[bi].insts.ptr[ii].res != MIR_NONE) literal[func->blocks.ptr[bi].insts.ptr[ii].res] = true;
   cx->str_literal = literal;
+  const bool track_clones = cx->profile && !func->glue;
   for (size_t bi = 0; bi < func->blocks.len; bi++) {
-    MirInstList *insts = &func->blocks.ptr[bi].insts; size_t kept = 0;
-    for (size_t ii = 0; ii < insts->len; ii++) if (!lower_inst(cx, func, &insts->ptr[ii], remap, &any_remap)) insts->ptr[kept++] = insts->ptr[ii];
-    insts->len = kept;
+    MirInstList *insts = &func->blocks.ptr[bi].insts;
+    if (track_clones) {
+      MirInstList out = {0};
+      for (size_t ii = 0; ii < insts->len; ii++) {
+        MirInst inst = insts->ptr[ii];
+        const bool was_clone = inst.op == MOP_Clone;
+        if (!lower_inst(cx, func, &inst, remap, &any_remap)) {
+          if (was_clone) emit_prof_clone(cx, func, &out, inst.loc);
+          mir_inst_list_push(&out, inst);
+        }
+      }
+      mir_block_set_insts(&func->blocks.ptr[bi], &out);
+    } else {
+      size_t kept = 0;
+      for (size_t ii = 0; ii < insts->len; ii++) if (!lower_inst(cx, func, &insts->ptr[ii], remap, &any_remap)) insts->ptr[kept++] = insts->ptr[ii];
+      insts->len = kept;
+    }
   }
   if (any_remap) {
     for (size_t bi = 0; bi < func->blocks.len; bi++) {
@@ -193,13 +215,16 @@ static void lower_function(LowerCx *cx, MirFunc *func) {
   cx->str_literal = NULL; ms_arena_free(&scratch);
 }
 
-void mir_lower_ops(MirModule *module, const MirGlue *glue) {
-  LowerCx cx = {.module = module, .glue = glue, .string_clone = MIR_NONE, .string_free = MIR_NONE, .obj_clone = MIR_NONE, .obj_drop = MIR_NONE, .alloc = MIR_NONE};
+static void mir_lower_ops_ex(MirModule *module, const MirGlue *glue, bool profile) {
+  LowerCx cx = {.module = module, .glue = glue, .string_clone = MIR_NONE, .string_free = MIR_NONE,
+                .obj_clone = MIR_NONE, .obj_drop = MIR_NONE, .alloc = MIR_NONE, .prof_clone = MIR_NONE, .profile = profile};
   const size_t nfuncs = module->funcs.len;
   mir_layouts_init(&cx.layouts, module);
   for (size_t i = 0; i < nfuncs; i++) lower_function(&cx, &module->funcs.ptr[i]);
   mir_layouts_free(&cx.layouts);
 }
+
+void mir_lower_ops(MirModule *module, const MirGlue *glue) { mir_lower_ops_ex(module, glue, false); }
 
 /* ---- pipeline driver ---- */
 
@@ -258,8 +283,72 @@ bool mir_pipeline_prepare(MirModule *module, const MirPipelineOptions *options, 
   return !options->verify || verified(module, "prepare", error);
 }
 
+static void insert_prof_ops(MirModule *module, const uint32_t *fn_ids, uint32_t orig_nfuncs) {
+  const MirTy params[2] = {MIR_INT, MIR_INT};
+  const uint32_t ops_rt = mir_extern_get(module, ms_span_of_text("msrt_prof_ops"), params, 2, MIR_VOID, true, MR_NONE);
+  for (uint32_t i = 0; i < orig_nfuncs; i++) {
+    const uint32_t fn_id = fn_ids[i];
+    if (fn_id == 0) continue;
+    MirFunc *func = &module->funcs.ptr[i];
+    for (uint32_t block = 0; block < func->blocks.len; block++) {
+      MirBlockData *b = &func->blocks.ptr[block];
+      const MirLoc loc = b->insts.len > 0 ? b->insts.ptr[0].loc : b->term_loc;
+      const MirValue id_v = mir_new_value(func, MIR_INT), cnt_v = mir_new_value(func, MIR_INT);
+      const MirValue done = mir_new_value(func, MIR_VOID);
+      const MirValue args[2] = {id_v, cnt_v};
+      const MirInst ci = mir_inst(MOP_Const, mir_imm_int((int64_t)fn_id), id_v, loc, mir_args_copy(module, NULL, 0), 0);
+      const MirInst cc = mir_inst(MOP_Const, mir_imm_int((int64_t)b->insts.len + 1), cnt_v, loc, mir_args_copy(module, NULL, 0), 0);
+      const MirInst call = mir_inst(MOP_Call, mir_imm_ext(ops_rt), done, loc, mir_args_copy(module, args, 2), 2);
+      const uint32_t at = block == 0 ? mir_entry_insert_at(func) : 0;
+      mir_block_insert(b, at, &call); mir_block_insert(b, at, &cc); mir_block_insert(b, at, &ci);
+    }
+  }
+}
+
+static void insert_prof_scopes(MirModule *module, const uint32_t *fn_ids, uint32_t orig_nfuncs) {
+  const MirTy enter_params[2] = {MIR_INT, MIR_STR}, int_param = MIR_INT;
+  const uint32_t enter_rt = mir_extern_get(module, ms_span_of_text("msrt_prof_enter"), enter_params, 2, MIR_INT, true, MR_NONE);
+  const uint32_t leave_rt = mir_extern_get(module, ms_span_of_text("msrt_prof_leave"), &int_param, 1, MIR_VOID, true, MR_NONE);
+  for (uint32_t i = 0; i < orig_nfuncs; i++) {
+    const uint32_t fn_id = fn_ids[i];
+    if (fn_id == 0) continue;
+    MirFunc *func = &module->funcs.ptr[i];
+    if (func->blocks.len == 0) continue;
+    const MsName shown = func->display != MS_NAME_EMPTY ? func->display : func->name;
+    const uint32_t str_id = mir_add_string(module, ms_names_span(&module->names, shown));
+    MirBlockData *entry = &func->blocks.ptr[0];
+    const MirLoc eloc = entry->insts.len > 0 ? entry->insts.ptr[0].loc : func->loc;
+    const MirValue id_v = mir_new_value(func, MIR_INT), nm_v = mir_new_value(func, MIR_STR);
+    const MirValue prev = mir_new_value(func, MIR_INT);
+    const MirValue eargs[2] = {id_v, nm_v};
+    const MirInst ci = mir_inst(MOP_Const, mir_imm_int((int64_t)fn_id), id_v, eloc, mir_args_copy(module, NULL, 0), 0);
+    const MirInst cn = mir_inst(MOP_Const, mir_imm_str(str_id), nm_v, eloc, mir_args_copy(module, NULL, 0), 0);
+    const MirInst ec = mir_inst(MOP_Call, mir_imm_ext(enter_rt), prev, eloc, mir_args_copy(module, eargs, 2), 2);
+    const uint32_t at = mir_entry_insert_at(func);
+    mir_block_insert(entry, at, &ec); mir_block_insert(entry, at, &cn); mir_block_insert(entry, at, &ci);
+    for (uint32_t bi = 0; bi < func->blocks.len; bi++) {
+      MirBlockData *b = &func->blocks.ptr[bi];
+      if (b->term.kind != MT_RET && b->term.kind != MT_FAULT) continue;
+      const MirValue done = mir_new_value(func, MIR_VOID);
+      const MirInst lc = mir_inst(MOP_Call, mir_imm_ext(leave_rt), done, b->term_loc, mir_args_copy(module, &prev, 1), 1);
+      mir_inst_list_push(&b->insts, lc);
+    }
+  }
+}
+
 bool mir_pipeline_finish(MirModule *module, const MirPipelineOptions *options, MirData *data, MsStrBuild *error) {
-  if (options->count_ops) {
+  MsArena prof_scratch = ms_arena_new();
+  const uint32_t orig_nfuncs = (uint32_t)module->funcs.len;
+  uint32_t *fn_ids = NULL;
+  if (options->profile) {
+    fn_ids = MS_ARENA_NEW_ARRAY(&prof_scratch, uint32_t, orig_nfuncs + 1);
+    uint32_t next_id = 1;
+    for (uint32_t i = 0; i < orig_nfuncs; i++) {
+      const MirFunc *f = &module->funcs.ptr[i];
+      if (!f->glue && !f->c_abi && f->blocks.len > 0) fn_ids[i] = next_id++;
+    }
+    insert_prof_ops(module, fn_ids, orig_nfuncs);
+  } else if (options->count_ops) {
     const MirTy int_param = MIR_INT; const uint32_t add_rt = mir_extern_get(module, ms_span_of_text("msrt_ops_add"), &int_param, 1, MIR_VOID, true, MR_NONE);
     for (uint32_t i = 0; i < module->funcs.len; i++) {
       MirFunc *func = &module->funcs.ptr[i];
@@ -274,7 +363,10 @@ bool mir_pipeline_finish(MirModule *module, const MirPipelineOptions *options, M
     }
   }
   (void)mir_expand(module, options->checks);
-  if ((options->verify || options->verify_final) && !verified(module, "expand", error)) return false;
+  if ((options->verify || options->verify_final) && !verified(module, "expand", error)) { ms_arena_free(&prof_scratch); return false; }
   MirGlue glue = {0}; mir_glue_run_and_expand(module, &glue); (void)mir_depth_lower(module);
-  mir_lower_ops(module, &glue); mir_data_build(module, &glue, data); mir_glue_free(&glue); return true;
+  mir_lower_ops_ex(module, &glue, options->profile);
+  if (options->profile) insert_prof_scopes(module, fn_ids, orig_nfuncs);
+  ms_arena_free(&prof_scratch);
+  mir_data_build(module, &glue, data); mir_glue_free(&glue); return true;
 }

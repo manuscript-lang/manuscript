@@ -22,7 +22,7 @@ typedef struct ObjectScratch {
 } ObjectScratch;
 
 typedef struct BackendOptions {
-  bool optimize, verify, verify_final, tests, bench, unchecked, count_ops, llvm_vectorize;
+  bool optimize, verify, verify_final, tests, bench, unchecked, count_ops, profile, llvm_vectorize;
   uint32_t cl_threads, units;
   size_t unit_bytes;
   MsSpan cranelift, llvm, cpu, features, output;
@@ -47,7 +47,7 @@ typedef struct MsLinkRequest {
   MsBuildType build_type;
   const MsSpan *link, *test_names;
   size_t link_count, test_name_count;
-  bool static_libc, tests, bench, temporary, count_ops;
+  bool static_libc, tests, bench, temporary, count_ops, profile;
 } MsLinkRequest;
 
 typedef struct MsLinkCacheRequest {
@@ -56,7 +56,7 @@ typedef struct MsLinkCacheRequest {
   MsBuildType build_type;
   const MsSpan *link;
   size_t link_count;
-  bool static_libc, tests, bench, temporary, count_ops;
+  bool static_libc, tests, bench, temporary, count_ops, profile;
 } MsLinkCacheRequest;
 
 static inline uint32_t ms_pipeline_graph_entry_index(const MsGraph *graph) {

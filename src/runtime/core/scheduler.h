@@ -184,6 +184,7 @@ typedef struct MsTask {
   uintptr_t teb[MS_CTX_TEB_WORDS]; /* the TEB stack words while switched out (zeros off Windows) */
   MsObjDropState obj_drops;
   MsDropQueueState drop_queue;
+  int64_t prof_fn; /* active function id for `ms bench --profile`, 0 when outside profiled code */
 } MsTask;
 
 typedef struct MsTaskSlot {

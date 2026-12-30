@@ -230,7 +230,7 @@ BackendOptions ms_pipeline_backend_options(const MsLinkRequest *req) {
   (void)env_number("MS_CL_THREADS", &cl_threads);
   return (BackendOptions){.optimize = true, .unchecked = req->build_type == MS_BUILD_RELEASEFAST,
                           .verify_final = req->build_type == MS_BUILD_DEBUG, .tests = req->tests, .bench = req->bench,
-                          .count_ops = req->count_ops || ops_from_env(), .cl_threads = cl_threads,
+                          .count_ops = req->count_ops || ops_from_env(), .profile = req->profile, .cl_threads = cl_threads,
                           .cranelift = req->build_type == MS_BUILD_DEBUG ? cranelift_library() : ms_span_of(NULL, 0)};
 }
 
@@ -277,7 +277,7 @@ static void compute_link_key(const MsLinkCacheRequest *job, const MsCache *cache
   hash_span(&ctx, emit_host_triple());
   hash_u32(&ctx, (uint32_t)job->build_type);
   hash_bool(&ctx, job->tests); hash_bool(&ctx, job->bench);
-  hash_bool(&ctx, job->count_ops || ops_from_env());
+  hash_bool(&ctx, job->count_ops || ops_from_env()); hash_bool(&ctx, job->profile);
   hash_u32(&ctx, limits.units); hash_u64(&ctx, (uint64_t)limits.unit_bytes);
   hash_span(&ctx, limits.cpu); hash_span(&ctx, limits.features);
   MsStrBuild opt_cfg = ms_strbuild_new();
@@ -601,7 +601,8 @@ bool ms_pipeline_link(const MsLinkRequest *req, MsSpan *error) {
   ms_build_time_step(report, "object", &mark);
   const MsLinkCacheRequest job = {.graph = req->graph, .build_type = req->build_type, .output = req->output,
                                   .link = req->link, .link_count = req->link_count, .static_libc = req->static_libc,
-                                  .cpu = req->cpu, .tests = req->tests, .bench = req->bench, .temporary = req->temporary, .count_ops = req->count_ops};
+                                  .cpu = req->cpu, .tests = req->tests, .bench = req->bench, .temporary = req->temporary,
+                                  .count_ops = req->count_ops, .profile = req->profile};
   if (ok && nobjects > 0) {
     MsSpanList inputs = {0};
     for (uint32_t u = 0; u < nobjects; u++) ms_span_list_push(&inputs, ms_strbuild_span(&program.units[u].path));

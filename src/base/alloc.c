@@ -59,15 +59,23 @@ void ms_alloc_install(const MsAllocator *allocator) {
 }
 
 static _Thread_local int64_t counted_allocations, counted_bytes;
+static _Atomic MsAllocProfileHook profile_hook;
 
 void ms_alloc_counts(int64_t *allocations, int64_t *bytes) {
   *allocations = counted_allocations;
   *bytes = counted_bytes;
 }
 
+void ms_alloc_set_profile_hook(MsAllocProfileHook hook) {
+  atomic_store_explicit(&profile_hook, hook, memory_order_release);
+  refresh_hooked();
+}
+
 static void count(size_t size) {
   counted_allocations++;
   counted_bytes += (int64_t)size;
+  const MsAllocProfileHook hook = atomic_load_explicit(&profile_hook, memory_order_acquire);
+  if (hook != NULL) hook(size);
 }
 
 /* The live bytes: the usable size of every heap block handed out less those freed. The sum is striped over
@@ -96,7 +104,8 @@ static void refresh_hooked(void) {
 #ifdef MS_STATS
   const bool on = true;
 #else
-  const bool on = installed != NULL || atomic_load_explicit(&tracking, memory_order_relaxed);
+  const bool on = installed != NULL || atomic_load_explicit(&profile_hook, memory_order_acquire) != NULL ||
+                  atomic_load_explicit(&tracking, memory_order_relaxed);
 #endif
   atomic_store_explicit(&hooked, on, memory_order_relaxed);
 }

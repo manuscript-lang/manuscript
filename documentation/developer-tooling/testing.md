@@ -226,7 +226,8 @@ ms bench ms.toml --filter "sum" --json
   - Save a run with `ms bench ms.toml --json > baseline.json`. Then `ms bench ms.toml --baseline baseline.json --fail-over 3` exits 1 and names each count that rose more than 3% (times are never compared).
   - Allocations count the calling thread and finished threads. Work done inside native runtime calls (such as crypto and regex) shows only as allocations and bytes, so also watch the time for those.
   - `ms bench --ops` also counts the MIR operations your own code executes (`mir_ops` in `--json`, `MIR ops` in the text). The build carries a counter and runs each bench once. The count is the same on every platform and backend, so a project such as a database driver can gate on its own code without depending on the runtime.
-  - Times of an `--ops` run are not meaningful; run without `--ops` for times. `--baseline` compares `mir_ops` like the other counts.
+  - `ms bench --profile` breaks down deterministic per-operation work by function (`calls`, `mir_ops`, `allocations`, `allocated_bytes`, and `clones`) sorted by `mir_ops` descending, as a table in text mode and under `stats.profile` with `--json`.
+  - Times of an `--ops` or `--profile` run are not meaningful; run without them for times. `--baseline` compares `mir_ops` like the other counts.
 - Put the measured work in the body and the setup in the fixture. `ms bench` builds `Release` by default, which is what you want to measure.
 
 ## Shared setup and teardown

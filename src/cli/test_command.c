@@ -178,7 +178,7 @@ static MsLinkCacheRequest cache_request(const TestInput *in, MsSpan output) {
       .build_type = invocation->build_type, .output = output,
       .link = invocation->link.ptr, .link_count = invocation->link.len,
       .static_libc = invocation->static_libc, .cpu = invocation->cpu, .tests = true, .temporary = true, .bench = in->bench,
-      .count_ops = in->bench && in->options->ops};
+      .count_ops = in->bench && in->options->ops, .profile = in->bench && in->options->profile};
 }
 
 bool test_input_open(TestInput *in, int *status) {
@@ -261,6 +261,7 @@ bool test_input_build(TestInput *in, int *status) {
                                    .link = invocation->link.ptr, .link_count = invocation->link.len,
                                    .static_libc = invocation->static_libc, .cpu = invocation->cpu, .temporary = true, .tests = true,
                                    .bench = in->bench, .count_ops = in->bench && in->options->ops,
+                                   .profile = in->bench && in->options->profile,
                                    .test_names = in->names.ptr, .test_name_count = in->names.len};
     built = ms_pipeline_link(&request, &error);
   }
