@@ -61,11 +61,7 @@ export fn net_datagram_send(
 
 export fn net_connect(address &String, timeout &Duration?) Ptr[NetHandle]?! {
 	hp := split_host_port(address)
-	if hp == null or hp.host.is_empty() or hp.host.view_bytes().index_of_byte(
-		0
-	) != null {
-		return error(invalid_input())
-	}
+	if hp == null or not usable_name(hp.host) { return error(invalid_input()) }
 
 	port := parse_port(hp.port)
 	if port == null { return error(invalid_input()) }
@@ -129,9 +125,7 @@ export fn net_listen_unix(path &String) Ptr[NetHandle]?! {
 export fn net_lookup_family(
 	name &String, family Int, max_records UInt?, timeout &Duration?
 ) List[String]! {
-	if name.is_empty() or name.view_bytes().index_of_byte(0) != null {
-		return error(invalid_input())
-	}
+	if not usable_name(name) { return error(invalid_input()) }
 	return msstd_net_lookup_sys(name, family, max_records, timeout)
 }
 
@@ -189,14 +183,12 @@ fn encode_alpn(names &List[String]) Bytes? {
 	return out.build()
 }
 
-// The wire form of the ALPN names, empty for none, or null when a name is unusable.
-fn alpn_wire(options &TlsOptions) Bytes? {
-	if options.alpn.is_empty() { return Bytes() }
-	return encode_alpn(options.alpn)
-}
-
 export fn tls_build_ctx(server Bool, options &TlsOptions) Ptr[TlsCtx]? {
-	wire := alpn_wire(options)
+	wire Bytes? := if options.alpn.is_empty() {
+		Bytes()
+	} else {
+		encode_alpn(options.alpn)
+	}
 	if wire == null { return null }
 
 	return ms_tls_ctx_build(
@@ -217,26 +209,32 @@ export fn tls_info_of(raw Ptr[NetHandle]?) TlsInfo? {
 	)
 }
 
-export fn tls_start(
-	raw Ptr[NetHandle]?, options &TlsOptions, timeout &Duration?
+fn tls_upgrade(
+	raw Ptr[NetHandle]?, server Bool, options &TlsOptions, timeout &Duration?
 ) Ptr[NetHandle]?! {
-	if not usable_name(options.server_name) { return error(invalid_input()) }
+	if not server and not usable_name(options.server_name) {
+		return error(invalid_input())
+	}
 
-	guard := TlsCtxGuard(ctx: tls_build_ctx(false, options))
+	guard := TlsCtxGuard(ctx: tls_build_ctx(server, options))
 	ctx := guard.ctx
 	if ctx == null { return error(invalid_input()) }
 
-	return msstd_net_tls_upgrade(raw, ctx, options.server_name, true, timeout)
+	return msstd_net_tls_upgrade(
+		raw, ctx, if server { "" } else { options.server_name }, true, timeout
+	)
+}
+
+export fn tls_start(
+	raw Ptr[NetHandle]?, options &TlsOptions, timeout &Duration?
+) Ptr[NetHandle]?! {
+	return tls_upgrade(raw, false, options, timeout)
 }
 
 export fn tls_accept(
 	raw Ptr[NetHandle]?, options &TlsOptions, timeout &Duration?
 ) Ptr[NetHandle]?! {
-	guard := TlsCtxGuard(ctx: tls_build_ctx(true, options))
-	ctx := guard.ctx
-	if ctx == null { return error(invalid_input()) }
-
-	return msstd_net_tls_upgrade(raw, ctx, "", true, timeout)
+	return tls_upgrade(raw, true, options, timeout)
 }
 
 export fn tls_connect(

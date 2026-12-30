@@ -227,7 +227,7 @@ export fn write_h1_body(var ex &ServeEx, hold data &Bytes) Void! {
 	if write_err != MS_STATUS_OK { return error(status_to_error(write_err)) }
 }
 
-fn close_hijacked(conn Ptr[ServeConn]) Void {
+export fn close_hijacked(conn Ptr[ServeConn]) Void {
 	hc := msstd_serve_rt_conn_take_hijacked(conn)
 
 	if hc != null {

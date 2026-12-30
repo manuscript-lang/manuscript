@@ -10,10 +10,10 @@ import (
 	HASH_SHA1 from "@std/internal/abi/types.ms",
 	header_fields_valid from "@std/internal/http/client.ms",
 	h1_format_date, h1_status_text from "@std/internal/http/h1_parse.ms",
-	URL_HOST, URL_PATH, URL_PORT, URL_QUERY, find_crlf, header_canonical_name,
-	header_eq_ci, header_eq_ci_range, header_token_byte, header_valid_name,
-	header_valid_text, http_url_host, http_url_parse, http_url_part, parse_status_code,
-	skip_blanks, trim_blanks from "@std/internal/http/headers.ms",
+	find_crlf, header_canonical_name, header_eq_ci, header_eq_ci_range,
+	header_token_byte, header_valid_name, header_valid_text, http_url_host,
+	http_url_parse, http_url_port, parse_status_code, skip_blanks,
+	trim_blanks from "@std/internal/http/headers.ms",
 	wall_clock_seconds from "@std/internal/time/clock.ms",
 )
 
@@ -393,6 +393,13 @@ fn format_url_host(host &String) String {
 	return if host.contains(":") { f"[{host}]" } else { host.clone() }
 }
 
+fn ws_url_target(path &String, query &String?) String {
+	base := if path.is_empty() { "/" } else { path.clone() }
+	if query == null or query.is_empty() { return base }
+
+	return f"{base}?{query}"
+}
+
 export fn ws_parse_url(url &String) ParsedWsUrl? {
 	raw := url.view_bytes()
 	wss := starts_with_ci(raw, "wss:".view_bytes())
@@ -402,17 +409,13 @@ export fn ws_parse_url(url &String) ParsedWsUrl? {
 	parsed := http_url_parse(if wss { f"https{rest}" } else { f"http{rest}" })
 	if parsed == null { return null }
 
-	addr_host := format_url_host(http_url_part(parsed, URL_HOST, false))
-	port := http_url_part(parsed, URL_PORT, false)
-	path := http_url_part(parsed, URL_PATH, false)
-	query := http_url_part(parsed, URL_QUERY, false)
-	base_path := if path.is_empty() { "/" } else { path }
+	addr_host := format_url_host(parsed.url.host)
+	port := http_url_port(parsed, false)
 	return ParsedWsUrl(
-		secure: wss,
-		dial_address: f"{addr_host}:{http_url_part(parsed, URL_PORT, true)}",
+		secure: wss, dial_address: f"{addr_host}:{http_url_port(parsed, true)}",
 		authority: if port.is_empty() { addr_host } else { f"{addr_host}:{port}" },
 		tls_host: http_url_host(parsed),
-		target: if query.is_empty() { base_path } else { f"{base_path}?{query}" }
+		target: ws_url_target(parsed.raw_path, parsed.raw_query)
 	)
 }
 

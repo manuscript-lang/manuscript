@@ -92,9 +92,7 @@ fn counter_fields(before, after &RuntimeCounts, operations Int) String {
 
 // The JSON fields for the spread of the per-operation times.
 fn stat_fields(times &List[Float]) String {
-	sorted := times.sorted(
-		(a, b) => (if a < b { -1 } else { (if a > b { 1 } else { 0 }) })
-	)
+	sorted := times.sorted((a, b) => a.compare(b))
 	n := sorted.length().to_float()
 	mean := sorted.fold(0.0, (total, t) => total + t) / n
 	deviations := sorted.map(t => (t - mean) * (t - mean))

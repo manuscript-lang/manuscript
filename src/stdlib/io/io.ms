@@ -282,85 +282,72 @@ export fn stdin() ReadStream[Bytes] {
 // call. `flush` returns the first failed write (a full disk, a closed descriptor), and
 // `write` returns it once it is known. If output was lost and the program would
 // otherwise have exited 0, the process exits 1. A broken pipe is not an error.
-type StdoutText { }
+type StdioText {
+	stderr Bool
+}
 
-fn var StdoutText.write(value String) Void! {
+fn var StdioText.write(value String) Void! {
+	if self.stderr {
+		msrt_io_write_bytes_stderr(value.view_bytes())
+		return ok()
+	}
+
 	return msstd_io_write_bytes_stdout(value.view_bytes())
 }
 
-fn var StdoutText.flush() Void! {
+fn var StdioText.flush() Void! {
+	if self.stderr { return ok() }
 	return msstd_io_flush_stdout()
 }
 
-fn move StdoutText.close() Void! {
+fn move StdioText.close() Void! {
 	return ok()
 }
 
-type StdoutBytes { }
+type StdioBytes {
+	stderr Bool
+}
 
-fn var StdoutBytes.write(value Bytes) Void! {
+fn var StdioBytes.write(value Bytes) Void! {
+	if self.stderr {
+		msrt_io_write_bytes_stderr(value)
+		return ok()
+	}
+
 	return msstd_io_write_bytes_stdout(value)
 }
 
-fn var StdoutBytes.flush() Void! {
+fn var StdioBytes.flush() Void! {
+	if self.stderr { return ok() }
 	return msstd_io_flush_stdout()
 }
 
-fn move StdoutBytes.close() Void! {
-	return ok()
-}
-
-// Standard error, as text or bytes.
-type StderrText { }
-
-fn var StderrText.write(value String) Void! {
-	msrt_io_write_bytes_stderr(value.view_bytes())
-}
-
-fn var StderrText.flush() Void! {
-	return ok()
-}
-
-fn move StderrText.close() Void! {
-	return ok()
-}
-
-type StderrBytes { }
-
-fn var StderrBytes.write(value Bytes) Void! {
-	msrt_io_write_bytes_stderr(value)
-}
-
-fn var StderrBytes.flush() Void! {
-	return ok()
-}
-
-fn move StderrBytes.close() Void! {
+fn move StdioBytes.close() Void! {
 	return ok()
 }
 
 // Standard output as text.
 // ms: effect std.console.write
 export fn stdout() WriteStream[String] {
-	return WriteStream[String](StdoutText())
+	return WriteStream[String](StdioText(stderr: false))
 }
 
 // Standard output as bytes; it shares its buffer with `stdout()`.
 // ms: effect std.console.write
 export fn stdout_bytes() WriteStream[Bytes] {
-	return WriteStream[Bytes](StdoutBytes())
+	return WriteStream[Bytes](StdioBytes(stderr: false))
 }
 
 // Standard error as text.
 // ms: effect std.console.write
 export fn stderr() WriteStream[String] {
-	return WriteStream[String](StderrText())
+	return WriteStream[String](StdioText(stderr: true))
 }
 
 // Standard error as bytes.
 // ms: effect std.console.write
 export fn stderr_bytes() WriteStream[Bytes] {
-	return WriteStream[Bytes](StderrBytes())
+	return WriteStream[Bytes](StdioBytes(stderr: true))
 }
 
 // ---- Pipes ---------------------------------------------------------------------------------------------------------

@@ -11,9 +11,8 @@ import (
 	WebSocket from "@std/net/websocket.ms",
 	Duration from "@std/time.ms",
 
-	CurlBody, CurlBodyReader, CurlRequest, HttpClientCore, curl_body_reader,
-	http_client_core_close, http_client_core_raw,
-	http_client_send from "@std/internal/http/client.ms",
+	CurlBody, CurlRequest, HttpClientCore, curl_body_reader, http_client_core_close,
+	http_client_core_raw, http_client_send from "@std/internal/http/client.ms",
 	header_valid_name from "@std/internal/http/headers.ms",
 	headers_from_head, serve_exchange_close, serve_exchange_headers,
 	serve_exchange_method, serve_exchange_path, serve_exchange_protocol,
@@ -649,24 +648,9 @@ fn move StreamingResponse.close() Void! {
 	return self.body.close()
 }
 
-type ResponseSource {
-	reader CurlBodyReader
-}
-
-fn var ResponseSource.next() Bytes?! {
-	return self.reader.next_chunk()
-}
-
-fn move ResponseSource.close() Void! {
-	return self.reader.close()
-}
-
 fn response(raw RawResponse) StreamingResponse {
 	metadata := raw.metadata()
-	return StreamingResponse(
-		metadata: metadata,
-		body: ReadStream[Bytes](ResponseSource(reader: curl_body_reader(raw.native)))
-	)
+	return StreamingResponse(metadata: metadata, body: curl_body_reader(raw.native))
 }
 
 // Reads the rest of the request body into one value. A body over `max_body_bytes` of

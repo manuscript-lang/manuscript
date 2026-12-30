@@ -3,6 +3,7 @@
 import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	Ptr from "@std/c.ms",
+	ReadStream from "@std/io/io.ms",
 	ClientResponse, HttpClientOptions, HttpHeaders, HttpResponseMetadata,
 	headers from "@std/net/http.ms",
 	Duration from "@std/time.ms",
@@ -14,9 +15,8 @@ import (
 	ZlibDecoder, zlib_decoder_inactive,
 	zlib_decoder_new from "@std/internal/archive/compress.ms",
 	HttpUrl, ParsedHead, content_lengths_valid, decode_head, find_first_field,
-	finish_headers, header_eq_ci, header_valid_name, header_valid_text, http_url_clone,
-	http_url_host, http_url_is_https, http_url_parse, http_url_resolve,
-	http_url_same_origin, http_url_text, is_decodes_gzip,
+	finish_headers, header_eq_ci, header_valid_name, header_valid_text, http_url_host,
+	http_url_parse, http_url_resolve, http_url_same_origin, is_decodes_gzip,
 	trim_blanks from "@std/internal/http/headers.ms",
 	ip_parse from "@std/internal/net/ip.ms",
 	invalid_input, limit_exceeded, resource_closed,
@@ -136,7 +136,7 @@ fn CurlBody.read_all_plain() Bytes! {
 	}
 }
 
-export type CurlBodyReader {
+type CurlBodyReader {
 	body CurlBody
 	decoder ZlibDecoder = zlib_decoder_inactive()
 	decoder_init Bool = false
@@ -168,7 +168,7 @@ fn var CurlBodyReader.ensure_decoder() Void! {
 	self.decoder_init = true
 }
 
-fn var CurlBodyReader.next_chunk() Bytes?! {
+fn var CurlBodyReader.next() Bytes?! {
 	if self.closed { return error(resource_closed()) }
 	if self.pending_pos < self.pending.length() {
 		return ok(self.emit_pending_slice())
@@ -237,8 +237,8 @@ fn move CurlBodyReader.close() Void! {
 	return self.body.close()
 }
 
-export fn curl_body_reader(body CurlBody) CurlBodyReader {
-	return CurlBodyReader(body: body)
+export fn curl_body_reader(body CurlBody) ReadStream[Bytes] {
+	return ReadStream[Bytes](CurlBodyReader(body: body))
 }
 
 fn stage_output_chunk(var r &CurlBodyReader, data Bytes) Bytes {
@@ -281,14 +281,14 @@ fn build_curl_header_lines(
 	fields &HttpHeaders, decompress, wants_body Bool
 ) CurlHeaderPlan {
 	var lines = field_lines(fields)
-	add_gzip := decompress and not has_header(fields, "Accept-Encoding")
+	add_gzip := decompress and not fields.contains("Accept-Encoding")
 	if add_gzip { lines.append("Accept-Encoding: gzip") }
-	if not has_header(fields, "User-Agent") {
+	if not fields.contains("User-Agent") {
 		lines.append("User-Agent: ms-http")
 	}
 	lines.append("Accept:")
 	lines.append("Expect:")
-	if wants_body and not has_header(fields, "Content-Type") {
+	if wants_body and not fields.contains("Content-Type") {
 		lines.append("Content-Type:")
 	}
 	return CurlHeaderPlan(lines: lines, add_gzip: add_gzip)
@@ -318,14 +318,14 @@ fn redirect_hop_headers(
 fn add_referer(
 	var out &HttpHeaders, initial &HttpHeaders, current, next &HttpUrl
 ) Void {
-	if http_url_is_https(current) and not http_url_is_https(next) { return }
+	if current.url.scheme == "https" and next.url.scheme != "https" { return }
 
 	exp := initial.get_all_bytes("Referer")
 
 	if exp != null and not exp.is_empty() and not exp[0].is_empty() {
 		void out.append("Referer", exp[0])
 	} else if http_url_same_origin(current, next) {
-		void out.append("Referer", http_url_text(current))
+		void out.append("Referer", current.raw_full)
 	}
 }
 
@@ -335,10 +335,6 @@ fn header_in(name &Bytes, targets &List[String]) Bool {
 
 fn is_reserved_header(name &Bytes) Bool {
 	return header_in(name, ["Host", "Content-Length", "Transfer-Encoding"])
-}
-
-fn has_header(fields &HttpHeaders, target &String) Bool {
-	return fields.names().any(name => header_eq_ci(name.view_bytes(), target))
 }
 
 fn field_lines(fields &HttpHeaders) List[String] {
@@ -456,7 +452,7 @@ export fn http_client_send(
 
 	deadline := deadline_of(request.timeout)
 	var hop = HopState(
-		current: http_url_clone(first_url), method: request.method.clone(),
+		current: first_url.clone(), method: request.method.clone(),
 		headers: fields.clone(), keep_body: true, followed: 0
 	)
 
@@ -555,7 +551,7 @@ fn send_hop(
 	var head_raw = Bytes()
 	transfer := Transfer(
 		raw: msstd_curl_transfer_start(
-			client, hop.method, http_url_text(hop.current), http_url_host(hop.current),
+			client, hop.method, hop.current.raw_full, http_url_host(hop.current),
 			plan.lines, body, send_body, deadline != null, deadline or 0, head_raw
 		)?
 	)
@@ -587,7 +583,7 @@ fn redirect_target(hop &HopState, loc &Bytes, max_redirects UInt?) HttpUrl! {
 	if max_redirects != null and hop.followed >= max_redirects {
 		return error(Error("redirect limit exceeded", kind: "EIO"))
 	}
-	if http_url_is_https(hop.current) and not http_url_is_https(target) {
+	if hop.current.url.scheme == "https" and target.url.scheme != "https" {
 		return error(Error("TLS downgrade redirect rejected", kind: "EIO"))
 	}
 

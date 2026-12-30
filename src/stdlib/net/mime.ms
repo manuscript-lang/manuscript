@@ -2,7 +2,7 @@ import (
 	Bytes, BytesBuilder from "@std/bytes.ms",
 	ReadStream, through from "@std/io/io.ms",
 
-	skip_blanks from "@std/internal/http/headers.ms",
+	skip_blanks, unquote_rfc_string from "@std/internal/http/headers.ms",
 	ByteCursor from "@std/internal/text/ascii.ms",
 )
 
@@ -212,32 +212,7 @@ fn split_params(text &String) List[String] {
 // end.
 fn unquote(raw &String) String? {
 	if not raw.starts_with("\"") { return raw.clone() }
-
-	bytes := raw.view_bytes()
-	var out = BytesBuilder()
-	var escaped = false
-	var closed = false
-
-	for i in 1..bytes.length() {
-		if closed { return null }
-
-		b := bytes[i]
-
-		if escaped {
-			out.append(b)
-			escaped = false
-		} else if b == b'\\' {
-			escaped = true
-		} else if b == b'"' {
-			closed = true
-		} else {
-			out.append(b)
-		}
-	}
-
-	if not closed { return null }
-
-	return out.build().decode_utf8()
+	return unquote_rfc_string(raw)
 }
 
 fn is_token(value &String) Bool {

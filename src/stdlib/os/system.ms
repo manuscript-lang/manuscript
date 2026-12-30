@@ -4,13 +4,13 @@ import (
 	IpFamily from "@std/net/ip.ms",
 	Duration from "@std/time.ms",
 
-	ms_host_available_memory, ms_host_constrained_memory, ms_host_home_dir,
-	ms_host_hostname, ms_host_metrics, ms_host_resident_memory, ms_host_uname,
-	ms_process_heap_stats, ms_system_constants, ms_system_cpu_rows,
-	msstd_core_runtime_counts, msstd_system_network_interfaces_raw,
+	ms_host_available_memory, ms_host_constrained_memory, ms_host_cpu_count,
+	ms_host_home_dir, ms_host_hostname, ms_host_metrics, ms_host_resident_memory,
+	ms_host_uname, ms_process_heap_stats, ms_system_constants, ms_system_cpu_rows,
+	msstd_core_runtime_counts, msstd_sys_platform_bits,
+	msstd_system_network_interfaces_raw,
 	msstd_system_user_info from "@std/internal/abi/process.ms",
-	msstd_system_architecture, msstd_system_info, msstd_system_is_big_endian,
-	msstd_system_os from "@std/internal/process.ms",
+	architecture_of, os_name_of from "@std/internal/process.ms",
 	clamp_int, process_nanos from "@std/internal/time/clock.ms",
 )
 
@@ -154,24 +154,28 @@ export enum Endianness {
 
 // Returns the host's native byte order.
 export fn endianness() Endianness {
-	return if msstd_system_is_big_endian() { Endianness.Big } else { Endianness.Little }
+	return if (msstd_sys_platform_bits() & 8) != 0 {
+		Endianness.Big
+	} else {
+		Endianness.Little
+	}
 }
 
 // Returns the host's line-ending sequence.
 export fn end_of_line() String {
-	if msstd_system_os() == 2 { return "\r\n" }
+	if (msstd_sys_platform_bits() & 3) == 2 { return "\r\n" }
 	return "\n"
 }
 
 // Returns the conventional null-device path for the host.
 export fn dev_null() String {
-	if msstd_system_os() == 2 { return "\\\\.\\nul" }
+	if (msstd_sys_platform_bits() & 3) == 2 { return "\\\\.\\nul" }
 	return "/dev/null"
 }
 
 // Returns the operating system family this program runs on.
 export fn os() Os {
-	return match msstd_system_os() {
+	return match msstd_sys_platform_bits() & 3 {
 		0 => Os.Linux
 		1 => Os.Macos
 		2 => Os.Windows
@@ -182,7 +186,7 @@ export fn os() Os {
 // Returns the processor architecture this program was built for, such as `amd64` or
 // `arm64`.
 export fn architecture() String {
-	return msstd_system_architecture()
+	return architecture_of(msstd_sys_platform_bits())
 }
 
 // Returns native signal/error/loader/priority constants by name. Names and values vary
@@ -249,7 +253,11 @@ export fn uptime() Duration! {
 // this host.
 // ms: effect std.system.read
 export fn system_info() SystemInfo {
-	return msstd_system_info()
+	bits := msstd_sys_platform_bits()
+	return SystemInfo(
+		os: os_name_of(bits), architecture: architecture_of(bits),
+		cpu_count: ms_host_cpu_count()
+	)
 }
 
 // Returns the host's name as reported by the operating system.

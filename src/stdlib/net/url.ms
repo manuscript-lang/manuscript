@@ -3,9 +3,8 @@ import (
 	panic from "@std/core.ms",
 	JsonValue from "@std/data/json.ms",
 
-	hex_upper_char from "@std/internal/text/ascii.ms",
-	EscapeMode, empty, escape, read_url, unescape from "@std/internal/url/read.ms",
-	name_byte, resolve_url, write_url from "@std/internal/url/write.ms",
+	EscapeMode, escape, read_url, unescape from "@std/internal/url/read.ms",
+	resolve_url, write_url from "@std/internal/url/write.ms",
 )
 
 // `parse_url(text)?` turns text into a `Url`; `url.format()?` turns it back. The fields
@@ -122,7 +121,7 @@ fn query_entry(data &Bytes, start, stop UInt) QueryEntry? {
 	value := if split < stop {
 		unescape(data.view(split + 1, stop), EscapeMode.Query)
 	} else {
-		empty()
+		Bytes()
 	}
 	if value == null { return null }
 
@@ -152,31 +151,7 @@ export fn decode_component(text &String) String! {
 // print(encode_component("a b&c"))  // a%20b%26c
 // ```
 export fn encode_component(text &String) String {
-	data := text.view_bytes()
-	var first UInt = 0
-	while first < data.length() and name_byte(data.get(first).to_int()) {
-		first += 1
-	}
-	if first == data.length() { return text.clone() }
-
-	var out = BytesBuilder()
-	out.append_bytes(data.view(0, first))
-
-	for i in first..data.length() {
-		byte := data.get(i)
-		c := byte.to_int()
-
-		if name_byte(c) {
-			out.append(byte)
-			continue
-		}
-
-		out.append(b'%')
-		out.append(hex_upper_char(c / 16))
-		out.append(hex_upper_char(c % 16))
-	}
-
-	return out.build().decode_utf8() or ""
+	return escape(text.view_bytes(), EscapeMode.Component).decode_utf8() or ""
 }
 
 // Encodes query entries as a query string.
