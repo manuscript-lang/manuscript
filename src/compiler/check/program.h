@@ -18,7 +18,7 @@
 
 typedef uint32_t MsSymbolId;
 typedef enum MsSymbolKind { MS_SYMBOL_TYPE, MS_SYMBOL_FN, MS_SYMBOL_ALIAS } MsSymbolKind;
-typedef enum MsNativeKind { MS_NATIVE_SOURCE, MS_NATIVE_EXTERN, MS_NATIVE_BUILTIN } MsNativeKind;
+typedef enum MsNativeKind { MS_NATIVE_SOURCE, MS_NATIVE_EXTERN } MsNativeKind;
 
 typedef struct MsSymbol {
   MsName name, id;
@@ -129,7 +129,6 @@ typedef struct MsCheckProgram {
   size_t decl_symbols_len, decl_modules_len;
   MsScope prelude_types, prelude_values;
   MsNameIndex spare_names;
-  struct MsOwnMemo *own_memo;
   void *hir;
   void (*hir_free)(void *);
 } MsCheckProgram;
@@ -144,6 +143,15 @@ static inline bool ms_check_is_user_module(const MsCheckProgram *p, uint32_t m) 
 static inline bool ms_check_decl_is_c_struct(const MsDecl *d) {
   return d != NULL && d->kind == MS_D_TYPE && d->u.type.external && (d->u.type.fields.len != 0 || d->u.type.is_union);
 }
+static inline bool ms_type_ref_has_ref(const MsTypeRef *t) {
+  if (t == NULL) return false;
+  if (t->is_ref) return true;
+  for (uint32_t i = 0; t->kind == MS_TYPE_NAMED && i < t->args.len; i++) {
+    if (ms_type_ref_has_ref(t->args.ptr[i])) return true;
+  }
+  return false;
+}
+bool ms_check_parse_u64_lit(MsSpan text, uint64_t *out);
 
 void ms_check_program_init(MsCheckProgram *program, MsNames *names);
 void ms_check_program_free(MsCheckProgram *program);

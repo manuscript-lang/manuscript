@@ -1,6 +1,4 @@
 /* compiler/check/implements.c: whether a type satisfies an interface, native operations, and bound messages. */
-#include <stdio.h>
-
 #include "base/alloc.h"
 #include "base/cstr.h"
 #include "compiler/check/check_internal.h"
@@ -12,13 +10,8 @@
 
 /* ---- types & operations ---- */
 
-static const MsDef *contract_def(const MsCheckProgram *program, MsTy contract) {
-  const MsTyRow *row = ms_ty_row(&program->types, contract);
-  return row->kind == MS_TY_CONTRACT && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
-}
-
 const MsOperation *ms_check_find_operation(const MsCheckProgram *program, MsTy contract, MsName name) {
-  const MsDef *def = contract_def(program, contract);
+  const MsDef *def = ms_check_contract_def(program, contract);
   for (size_t i = 0; def != NULL && i < def->operations.len; i++) if (def->operations.ptr[i].name == name) return &def->operations.ptr[i];
   return NULL;
 }
@@ -42,7 +35,7 @@ static MsTy replace_self(MsTyTable *types, MsTy ty, MsTy own, MsTy implementor) 
 }
 
 static MsTy bind_contract(MsCheckProgram *program, MsTy contract, MsTy ty, MsTy implementor) {
-  const MsDef *def = contract_def(program, contract);
+  const MsDef *def = ms_check_contract_def(program, contract);
   const MsTy bound = replace_self(&program->types, ty, program->symbols.ptr[def->symbol].ty, implementor);
   if (def->variables.len != ms_ty_arg_count(&program->types, contract)) return bound;
   return ms_ty_subst(&program->types, bound, def->variables.ptr, ms_ty_args(&program->types, contract), def->variables.len);
@@ -63,7 +56,7 @@ static const MsMethod *operation_method(const MsCheckProgram *program, const MsD
 }
 
 const MsMethod *ms_check_operation_declaration(const MsCheckProgram *program, MsTy contract, const MsOperation *op) {
-  const MsDef *def = contract_def(program, contract);
+  const MsDef *def = ms_check_contract_def(program, contract);
   return def == NULL ? NULL : operation_method(program, def, op);
 }
 
@@ -99,20 +92,13 @@ static bool same_parameter_names(const MsMethod *l, const MsMethod *r) {
   return true;
 }
 
-static bool type_ref_has_ref(const MsTypeRef *t) {
-  if (t == NULL) return false;
-  if (t->is_ref) return true;
-  for (uint32_t i = 0; t->kind == MS_TYPE_NAMED && i < t->args.len; i++) if (type_ref_has_ref(t->args.ptr[i])) return true;
-  return false;
-}
-
 static bool matches_declaration(MsCheckProgram *program, MsName name, const MsMethod *own, const MsMethod *want, MsTy wanted_ret, MsStrBuild *why) {
   if (own == NULL || want == NULL) { say(why, name, program, " has no declaration to compare"); return false; }
   if (own->consuming != want->consuming) {
     say(why, name, program, want->consuming ? " must take its receiver with `move`, as the interface does" : " must not take its receiver with `move`; the interface borrows it");
     return false;
   }
-  const bool want_ref = type_ref_has_ref(want->func.result), own_ref = type_ref_has_ref(own->func.result);
+  const bool want_ref = ms_type_ref_has_ref(want->func.result), own_ref = ms_type_ref_has_ref(own->func.result);
   if (want_ref && !own_ref) { say(why, name, program, " must return a `&` result, as the interface does"); return false; }
   if (own_ref && !want_ref && !ms_check_property(program, wanted_ret, MS_PROPERTY_CLONABLE)) {
     say(why, name, program, " returns a `&` borrow, which cannot be cloned into the interface's non-Clonable owned result");
@@ -188,7 +174,7 @@ static bool has_shape_kind(const MsTyTable *types, MsTy ty) {
 }
 
 bool ms_check_shape_gap(MsCheckProgram *program, MsTy receiver, MsTy contract, MsStrBuild *why) {
-  const MsDef *def = contract_def(program, contract);
+  const MsDef *def = ms_check_contract_def(program, contract);
   if (!has_shape_kind(&program->types, receiver) || def == NULL || def->operations.len == 0 ||
       ms_ty_arg_count(&program->types, contract) != def->variables.len) return false;
   for (size_t i = 0; i < def->operations.len; i++) if (!operation_met(program, receiver, contract, def, &def->operations.ptr[i], why)) return false;
@@ -196,7 +182,7 @@ bool ms_check_shape_gap(MsCheckProgram *program, MsTy receiver, MsTy contract, M
 }
 
 bool ms_check_shape_optional(MsCheckProgram *program, MsTy receiver, MsTy contract) {
-  const MsDef *def = contract_def(program, contract);
+  const MsDef *def = ms_check_contract_def(program, contract);
   if (!has_shape_kind(&program->types, receiver) || def == NULL) return false;
   bool met = true;
   for (size_t i = 0; met && i < def->operations.len; i++) {
@@ -251,7 +237,7 @@ static bool shape_met(MsCheckProgram *program, MsTy receiver, MsTy contract) {
 bool ms_check_contract_only_reads(MsCheckProgram *program, MsTy contract) {
   const MsTyTable *t = &program->types;
   if (ms_ty_kind(t, contract) != MS_TY_CONTRACT || ms_ty_is(t, contract, MS_BUILTIN_TypeSet)) return false;
-  const MsDef *def = contract_def(program, contract); const MsTy own = program->symbols.ptr[def->symbol].ty;
+  const MsDef *def = ms_check_contract_def(program, contract); const MsTy own = program->symbols.ptr[def->symbol].ty;
   for (size_t i = 0; i < def->operations.len; i++) {
     const MsMethod *m = operation_method(program, def, &def->operations.ptr[i]);
     if (m != NULL && (m->mutating || m->consuming)) return false;
@@ -311,7 +297,7 @@ static MsTy standard_interface(MsCheckProgram *program, const char *name) {
 
 static bool add_contract_op(MsCheckProgram *program, MsTy contract, MsTy receiver, MsName name, MsMethodMatchList *out) {
   if (contract == MS_TY_NONE) return false;
-  const MsDef *def = contract_def(program, contract);
+  const MsDef *def = ms_check_contract_def(program, contract);
   if (def != NULL && def->variables.len != 0) contract = resolver_apply(program, contract, &receiver, 1);
   const MsOperation *op = ms_check_find_operation(program, contract, name);
   if (op == NULL) return false;
@@ -364,7 +350,7 @@ void ms_check_native_names(MsCheckProgram *program, MsTy receiver, MsSpanList *o
   if (ms_ty_kind(&program->types, receiver) != MS_TY_PRIMITIVE) return;
   MsTyList contracts = {0}; shared_contracts(program, receiver, &contracts);
   for (size_t i = 0; i < contracts.len; i++) {
-    const MsDef *def = contracts.ptr[i] == MS_TY_NONE ? NULL : contract_def(program, contracts.ptr[i]);
+    const MsDef *def = contracts.ptr[i] == MS_TY_NONE ? NULL : ms_check_contract_def(program, contracts.ptr[i]);
     for (size_t op = 0; def != NULL && op < def->operations.len; op++) ms_span_list_push(out, ms_check_span(program, def->operations.ptr[op].name));
   }
   ms_ty_list_free(&contracts);
@@ -374,7 +360,7 @@ bool ms_check_standard_operation(MsCheckProgram *program, MsName name, MsTy rece
   ensure_shared_sets(program); const MsPropertyMemo *memo = &program->properties;
   for (size_t i = 0; i + 1 < memo->std_types.len; i += 2) {
     const MsSymbol *sym = &program->symbols.ptr[memo->std_types.ptr[i + 1]];
-    const MsDef *def = sym->ty != MS_TY_NONE && ms_ty_kind(&program->types, sym->ty) == MS_TY_CONTRACT ? contract_def(program, sym->ty) : NULL;
+    const MsDef *def = sym->ty != MS_TY_NONE && ms_ty_kind(&program->types, sym->ty) == MS_TY_CONTRACT ? ms_check_contract_def(program, sym->ty) : NULL;
     for (size_t op = 0; def != NULL && op < def->operations.len; op++) {
       if (def->operations.ptr[op].name == name && ms_check_implements(program, receiver, sym->ty)) return true;
     }
@@ -708,14 +694,13 @@ const char *ms_symbol_description(uint32_t module, const MsSymbol *sym) {
 
 /* ---- export visibility ---- */
 
-MS_LIST_DEFINE(SeenTyList, seen_ty_list, MsTy)
-typedef struct Walk { MsCheckProgram *program; uint32_t module; MsPos pos; SeenTyList seen; } Walk;
+typedef struct Walk { MsCheckProgram *program; uint32_t module; MsPos pos; MsTyList seen; } Walk;
 
 static void exposes(Walk *walk, MsTy ty) {
   const MsTyTable *types = &walk->program->types;
   if (ty == MS_TY_NONE) return;
   for (size_t i = 0; i < walk->seen.len; i++) if (walk->seen.ptr[i] == ty) return;
-  seen_ty_list_push(&walk->seen, ty);
+  ms_ty_list_push(&walk->seen, ty);
   const MsTyKind kind = ms_ty_kind(types, ty);
   const uint32_t def_index = ms_ty_row(types, ty)->def;
   if (def_index != 0 && (kind == MS_TY_TYPE || kind == MS_TY_ALTERNATIVE || kind == MS_TY_CONTRACT)) {
@@ -731,7 +716,7 @@ static void exposes(Walk *walk, MsTy ty) {
 
 static void check_export_site(MsCheckProgram *program, uint32_t module, MsPos pos, MsTy ty) {
   Walk walk = {.program = program, .module = module, .pos = pos};
-  exposes(&walk, ty); seen_ty_list_free(&walk.seen);
+  exposes(&walk, ty); ms_ty_list_free(&walk.seen);
 }
 
 static void check_export_fields(MsCheckProgram *program, uint32_t module, MsPos pos, const MsTyParamList *list) {

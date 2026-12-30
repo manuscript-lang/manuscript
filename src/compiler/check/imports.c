@@ -10,7 +10,6 @@
 #include "compiler/check/program.h"
 #include "compiler/syntax/lex.h"
 #include "compiler/syntax/parse.h"
-#include "compiler/syntax/walk.h"
 #include <stdatomic.h>
 
 /* ---- loading and binding ---- */

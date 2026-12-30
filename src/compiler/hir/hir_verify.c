@@ -78,8 +78,6 @@ bool ms_hir_verify_func(const HirFunc *fn, MsStrBuild *err) {
         if (!check_place(fn, st->dst, false, err, "release_box")) return false;
         if (st->local != HIR_NO_LOCAL && !check_local(fn, st->local, err, "release_box.flag")) return false;
         break;
-      case HS_NOP:
-        break;
       }
     }
     const HirTerm *t = &bb->term;
@@ -140,13 +138,12 @@ static void print_place(const HirFunc *fn, HirPlaceId pid, MsStrBuild *out) {
     else if (pr.kind == HP_CASE) ms_strbuild_printf(out, "@%u", pr.idx);
     else if (pr.kind == HP_INDEX) ms_strbuild_printf(out, "[l%u]", pr.idx);
     else if (pr.kind == HP_CONST_INDEX) ms_strbuild_printf(out, "[%u]", pr.idx);
-    else if (pr.kind == HP_DEREF) ms_strbuild_append_text(out, ".*");
   }
 }
 
 static void print_op(const HirFunc *fn, HirOperand op, MsStrBuild *out) {
-  static const char *const modes[] = {"copy ", "", "move ", "clone "};
-  ms_strbuild_append_text(out, modes[op.mode < 4 ? op.mode : 1]);
+  static const char *const modes[] = {"copy ", "", "move "};
+  ms_strbuild_append_text(out, modes[op.mode < 3 ? op.mode : 1]);
   print_place(fn, op.place, out);
 }
 
@@ -164,7 +161,7 @@ void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out)
       case HS_ASSIGN: {
         static const char *const rv_names[] = {
             "use", "const_int", "const_bool", "const_void", "const_text", "ref",
-            "unary", "binary", "convert", "addr_of", "make_list", "make_map",
+            "unary", "binary", "addr_of", "make_list", "make_map",
             "make_text", "make_closure", "probe", "tag", "len"};
         const char *rn = st->rvalue.kind < (sizeof rv_names / sizeof rv_names[0]) ? rv_names[st->rvalue.kind] : "rv";
         print_place(fn, st->dst, out);
@@ -179,7 +176,6 @@ void ms_hir_print_func(const HirFunc *fn, const MsNames *names, MsStrBuild *out)
       case HS_DROP: ms_strbuild_append_text(out, "drop "); print_place(fn, st->dst, out); ms_strbuild_append_byte(out, '\n'); break;
       case HS_RELEASE_BOX: ms_strbuild_append_text(out, "release_box "); print_place(fn, st->dst, out); ms_strbuild_printf(out, " c%u\n", st->rvalue.ref_id); break;
       case HS_SET_FLAG: ms_strbuild_printf(out, "flag l%u = %d\n", st->local, st->flag_val ? 1 : 0); break;
-      case HS_NOP: ms_strbuild_append_text(out, "nop\n"); break;
       }
     }
     const HirTerm *t = &bb->term;
@@ -255,16 +251,7 @@ HirPlaceId hir_place_intern(HirFunc *fn, HirLocal root, const HirProj *projs, ui
 }
 
 bool hir_place_overlaps(const HirFunc *fn, HirPlaceId aid, HirPlaceId bid) {
-  if (aid == HIR_NO_PLACE || bid == HIR_NO_PLACE) return false;
-  const HirPlace a = fn->places.ptr[aid], b = fn->places.ptr[bid];
-  if (a.root != b.root) return false;
-  const uint32_t n = a.proj_len < b.proj_len ? a.proj_len : b.proj_len;
-  for (uint32_t i = 0; i < n; i++) {
-    const HirProj pa = fn->projs.ptr[a.proj_at + i], pb = fn->projs.ptr[b.proj_at + i];
-    if (pa.kind == HP_INDEX || pb.kind == HP_INDEX) continue;
-    if (pa.kind != pb.kind || pa.idx != pb.idx) return false;
-  }
-  return true;
+  return hir_places_overlap(NULL, fn, aid, bid);
 }
 
 bool hir_place_is_strict_ancestor(const HirFunc *fn, HirPlaceId anc, HirPlaceId desc) {
@@ -637,11 +624,8 @@ bool hir_if_var_is_place_call(const MsCheckProgram *prog, const MsFacts *facts, 
 
 void hir_for_iter_classify(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *iter_expr, MsTy ety,
                            bool *is_range_out, bool *is_seq_out) {
-  MsTy iter_ty = ms_facts_type(facts, iter_expr->id);
-  for (size_t ci = 0; ci < facts->conversions.len; ci++) {
-    const MsConversion *c = &facts->conversions.ptr[ci];
-    if (c->node == iter_expr->id && c->kind == MS_CONV_NARROW) iter_ty = c->to;
-  }
+  const MsConversion *narrow = ms_facts_conversion_of(facts, iter_expr->id, MS_CONV_NARROW);
+  const MsTy iter_ty = narrow != NULL ? narrow->to : ms_facts_type(facts, iter_expr->id);
   const MsExpr *rcallee = iter_expr->kind == MS_E_CALL ? iter_expr->u.call.callee : NULL;
   if (rcallee != NULL && rcallee->kind == MS_E_APPLY) rcallee = rcallee->u.apply.left;
   const bool is_range =
@@ -677,14 +661,6 @@ bool hir_is_generic_apply(const MsCheckProgram *prog, const MsFacts *facts, cons
          ms_ty_kind(&prog->types, left_ty) == MS_TY_FUNCTION &&
          (named->kind == MS_REF_METHOD || (named->kind == MS_REF_NATIVE && named->owner != MS_TY_NONE) ||
           named->kind == MS_REF_OPERATION);
-}
-
-bool hir_arm_is_opt_some(const MsCheckProgram *prog, const MsArm *arm) {
-  if (arm->bare) return true;
-  if (arm->path == NULL) return false;
-  if (arm->path->kind == MS_E_NAME) return ms_span_is_text(ms_names_span(prog->names, arm->path->u.sym), "some");
-  if (arm->path->kind == MS_E_MEMBER) return ms_span_is_text(ms_names_span(prog->names, arm->path->u.member.name), "some");
-  return false;
 }
 
 bool hir_is_c_read_call(const MsCheckProgram *prog, const MsFacts *facts, const MsExpr *expr) {
@@ -816,7 +792,7 @@ void hir_rvalue_clear_unused(HirRvalue *rv) {
   case HRV_ITER_INIT:
     if (rv->op != 1) rv->b = none;
     break;
-  case HRV_USE: case HRV_UNARY: case HRV_CONVERT: case HRV_ADDR_OF: case HRV_TAG:
+  case HRV_USE: case HRV_UNARY: case HRV_ADDR_OF: case HRV_TAG:
   case HRV_LEN: case HRV_ITER_NEXT: case HRV_REF: case HRV_BENCH_SINK:
     rv->b = none;
     break;

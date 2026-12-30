@@ -3,8 +3,6 @@
 #include "base/alloc.h"
 #include "base/strbuild.h"
 
-#include <stdarg.h>
-
 typedef struct MatchIntRange {
   bool is_unsigned;
   int64_t slo, shi;
@@ -146,7 +144,7 @@ static void check_alternative_pat(Body *body, ArmState *state, const MsArmPat *p
   if (kase != NULL && kase->fields.len != bindings) body_reportf(body, pat->pos, MS_CHECK_TYPE, "case payload arity mismatch; %S has %zu payload fields, found %zu bindings (use _ to ignore one)", text, (size_t)kase->fields.len, bindings);
 }
 
-static bool parse_int_literal_key(MsSpan text, uint64_t *out) {
+bool ms_check_parse_u64_lit(MsSpan text, uint64_t *out) {
   if (text.len == 0) return false;
   uint64_t base = 10;
   size_t i = 0;
@@ -189,7 +187,7 @@ static bool parse_int_bound(const Body *body, const MsExpr *expr, bool is_unsign
   uint8_t b = 0;
   uint64_t mag = 0;
   if (!neg && ms_decode_byte_literal(raw, &b)) mag = b;
-  else if (!parse_int_literal_key(raw, &mag)) return false;
+  else if (!ms_check_parse_u64_lit(raw, &mag)) return false;
   if (is_unsigned) {
     if (neg && mag != 0) return false;
     *uout = mag;
@@ -213,7 +211,7 @@ static MsName literal_key(Body *body, const MsExpr *path) {
     uint8_t b = 0;
     uint64_t iv = 0;
     if (ms_decode_byte_literal(raw, &b)) iv = b;
-    else if (!parse_int_literal_key(raw, &iv)) return path->u.sym;
+    else if (!ms_check_parse_u64_lit(raw, &iv)) return path->u.sym;
     MsStrBuild key = ms_strbuild_new();
     ms_strbuild_append_u64(&key, iv);
     const MsName name = ms_names_intern(names, ms_strbuild_span(&key));
@@ -231,7 +229,7 @@ static MsName literal_key(Body *body, const MsExpr *path) {
   if (path->kind == MS_E_UNARY && path->op == MS_U_NEG && path->u.bin.left->kind == MS_E_NUMBER) {
     const MsSpan digits = ms_names_span(names, path->u.bin.left->u.sym);
     uint64_t iv = 0;
-    if (parse_int_literal_key(digits, &iv)) {
+    if (ms_check_parse_u64_lit(digits, &iv)) {
       if (iv == 0) return ms_check_intern(body->program, "0");
       MsStrBuild key = ms_strbuild_new();
       ms_strbuild_append_byte(&key, '-');

@@ -85,7 +85,7 @@ static MsSymbolId find_symbol(const Resolver *resolver, MsName name, bool *known
   return resolver_prelude_symbol(program, name);
 }
 
-static MsPos import_point(MsSpan source) {
+MsPos ms_check_import_point(MsSpan source) {
   size_t offset = 0; uint32_t line = 1;
   while (offset + 1 < source.len && source.ptr[offset] == '/' && source.ptr[offset + 1] == '/') {
     while (offset < source.len && source.ptr[offset] != '\n') offset++;
@@ -131,7 +131,7 @@ static void report_unknown(const Resolver *resolver, const MsTypeRef *type) {
   }
   ms_strbuild_free(&mp);
   ms_check_report(program, resolver->module, type->pos, MS_CODE(2001, 2), ms_strbuild_finish(&text));
-  if (ms_strbuild_length(&stmt) != 0) { const MsPos start = import_point(program->modules.ptr[resolver->module].source); ms_check_attach_fix(program, start, start, ms_strbuild_finish(&stmt)); }
+  if (ms_strbuild_length(&stmt) != 0) { const MsPos start = ms_check_import_point(program->modules.ptr[resolver->module].source); ms_check_attach_fix(program, start, start, ms_strbuild_finish(&stmt)); }
   else {
     ms_strbuild_free(&stmt);
     if (has_near) ms_check_attach_fix(program, type->pos, ms_pos_advance(type->pos, name.len), ms_string_from_span(near));
@@ -152,6 +152,18 @@ static void append_sketch(MsStrBuild *out, MsSpan name, size_t arity) {
   ms_strbuild_append_text(out, "]");
 }
 
+void ms_check_report_bounds(MsCheckProgram *program, uint32_t module, MsPos pos, const MsTy *vars, const MsTy *args,
+                            size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    MsString why = ms_string_empty();
+    MsCode code = MS_CHECK_TYPE;
+    if (args[i] != MS_TY_NONE && !ms_ty_is_invalid(&program->types, args[i]) &&
+        !ms_check_bounds_hold_with(program, vars[i], args[i], vars, args, count, "use a type that implements it", &why, &code)) {
+      ms_check_report(program, module, pos, code, why);
+    }
+  }
+}
+
 static void report_unsatisfied(MsCheckProgram *program, uint32_t module, MsPos pos, MsTy applied) {
   const MsTyRow row = *ms_ty_row(&program->types, applied);
   const MsDef *def = row.def == 0 ? NULL : ms_defs_get(&program->defs, row.def);
@@ -160,26 +172,28 @@ static void report_unsatisfied(MsCheckProgram *program, uint32_t module, MsPos p
   MsTy sargs[16];
   MsTy *args = row.arg_count <= 16 ? sargs : ms_alloc(row.arg_count * sizeof *args);
   __builtin_memcpy(args, ms_ty_args(&program->types, applied), row.arg_count * sizeof *args);
-  for (size_t i = 0; i < n; i++) {
-    MsString why = ms_string_empty(); MsCode code = MS_CHECK_TYPE;
-    if (args[i] != MS_TY_NONE && !ms_ty_is_invalid(&program->types, args[i]) &&
-        !ms_check_bounds_hold_with(program, def->variables.ptr[i], args[i], def->variables.ptr, args, n, "use a type that implements it", &why, &code))
-      ms_check_report(program, module, pos, code, why);
-  }
+  ms_check_report_bounds(program, module, pos, def->variables.ptr, args, n);
   if (args != sargs) ms_free(args);
 }
 
 static void report_alias_bounds(MsCheckProgram *program, uint32_t module, MsPos pos, MsSymbolId sym, const MsTy *args, size_t arg_count) {
   const MsSymbol *alias = &program->symbols.ptr[sym];
-  const MsTy *vars = program->symbol_vars.ptr + alias->var_at;
-  for (size_t i = 0; i < arg_count && i < alias->var_count; i++) {
-    MsString why = ms_string_empty();
-    MsCode code = MS_CHECK_TYPE;
-    if (args[i] != MS_TY_NONE && !ms_ty_is_invalid(&program->types, args[i]) &&
-        !ms_check_bounds_hold_with(program, vars[i], args[i], vars, args, arg_count, "use a type that implements it", &why, &code)) {
-      ms_check_report(program, module, pos, code, why);
-    }
+  const size_t n = arg_count < alias->var_count ? arg_count : alias->var_count;
+  ms_check_report_bounds(program, module, pos, program->symbol_vars.ptr + alias->var_at, args, n);
+}
+
+static size_t fill_default_type_args(MsTyTable *types, const MsTy *vars, size_t arity, MsTyList *args) {
+  size_t required = 0;
+  for (size_t i = 0; i < arity; i++) {
+    const MsTyVariable *rec = ms_ty_variable(types, vars[i]);
+    if (rec != NULL && rec->default_ty == MS_TY_NONE) required = i + 1;
   }
+  for (size_t i = args->len; (args->len != 0 || (arity != 0 && required == 0)) && i < arity; i++) {
+    const MsTyVariable *rec = ms_ty_variable(types, vars[i]);
+    if (rec == NULL || rec->default_ty == MS_TY_NONE) break;
+    ms_ty_list_push(args, ms_ty_subst(types, rec->default_ty, vars, args->ptr, args->len));
+  }
+  return required;
 }
 
 void ms_check_flush_pending_bounds(MsCheckProgram *program) {
@@ -220,16 +234,7 @@ static MsTy apply(Resolver *resolver, MsTy base, const MsTypeRef *type) {
   const uint32_t at = ms_ty_row(&program->types, base)->def;
   const MsDef *def = at == 0 ? NULL : ms_defs_get(&program->defs, at);
   const size_t arity = def == NULL ? 0 : def->variables.len;
-  size_t required = 0;
-  for (size_t i = 0; i < arity; i++) {
-    const MsTyVariable *rec = ms_ty_variable(&program->types, def->variables.ptr[i]);
-    required = rec != NULL && rec->default_ty == MS_TY_NONE ? i + 1 : required;
-  }
-  for (size_t i = args.len; def != NULL && (args.len != 0 || (arity != 0 && required == 0)) && i < arity; i++) {
-    const MsTyVariable *rec = ms_ty_variable(&program->types, def->variables.ptr[i]);
-    if (rec == NULL || rec->default_ty == MS_TY_NONE) break;
-    ms_ty_list_push(&args, ms_ty_subst(&program->types, rec->default_ty, def->variables.ptr, args.ptr, args.len));
-  }
+  const size_t required = def != NULL ? fill_default_type_args(&program->types, def->variables.ptr, arity, &args) : 0;
   if (resolver->report && args.len != arity) {
     const MsSpan name = ms_check_span(program, ms_ty_row(&program->types, base)->name);
     MsStrBuild text = ms_strbuild_new();
@@ -247,17 +252,7 @@ static MsTy apply(Resolver *resolver, MsTy base, const MsTypeRef *type) {
     if (program->stage == MS_STAGE_DECLARATIONS) ms_pending_bound_list_push(&program->pending_bounds, (MsPendingBound){resolver->module, type->pos, applied, 0, NULL, 0});
     else report_unsatisfied(program, resolver->module, type->pos, applied);
   }
-  if (resolver->report && !ms_check_is_meta_module(program, resolver->module) &&
-      !ms_builtin_is_meta_comptime(outer) && !ms_builtin_is_meta_partial(outer) && outer != MS_BUILTIN_CasePayload && outer != MS_BUILTIN_Ref) {
-    for (size_t i = 0; i < args.len; i++) {
-      if (outer == MS_BUILTIN_Nullable && args.len == 1 && ms_ty_is(&program->types, ms_ty_unref(&program->types, args.ptr[0]), MS_BUILTIN_CasePayload)) continue;
-      if (ms_ty_contains_meta_non_escapable(&program->types, args.ptr[i])) {
-        ms_check_reportf(program, resolver->module, type->pos, MS_CHECK_TYPE,
-                         "compile-time meta type %T cannot be stored in %T; extract plain values like String or UInt instead", args.ptr[i], applied);
-        break;
-      }
-    }
-  }
+  if (resolver->report) ms_check_meta_container_at(program, resolver->module, type->pos, applied);
   ms_ty_list_free(&args);
   return applied;
 }
@@ -345,16 +340,7 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *al
     for (uint32_t i = 0; i < type->args.len; i++) ms_ty_list_push(&args, resolver_argument(resolver, type->args.ptr[i], false));
     if (args.len < alias->var_count) ensure_symbol_defaults(resolver, alias);
     const MsTy *vars = program->symbol_vars.ptr + alias->var_at;
-    size_t required = 0;
-    for (size_t i = 0; i < alias->var_count; i++) {
-      const MsTyVariable *rec = ms_ty_variable(&program->types, vars[i]);
-      required = rec != NULL && rec->default_ty == MS_TY_NONE ? i + 1 : required;
-    }
-    for (size_t i = args.len; (args.len != 0 || (alias->var_count != 0 && required == 0)) && i < alias->var_count; i++) {
-      const MsTyVariable *rec = ms_ty_variable(&program->types, vars[i]);
-      if (rec == NULL || rec->default_ty == MS_TY_NONE) break;
-      ms_ty_list_push(&args, ms_ty_subst(&program->types, rec->default_ty, vars, args.ptr, args.len));
-    }
+    const size_t required = fill_default_type_args(&program->types, vars, alias->var_count, &args);
     MsTy res = MS_TY_NONE;
     if (args.len == alias->var_count) {
       res = ms_ty_subst(&program->types, alias->ty, vars, args.ptr, args.len);
@@ -386,7 +372,7 @@ static MsTy named_type(Resolver *resolver, const MsTypeRef *type, MsSymbolId *al
   return MS_TY_NONE;
 }
 
-MsTy resolver_bound(Resolver *resolver, const MsTypeRef *bound) {
+static MsTy resolver_bound(Resolver *resolver, const MsTypeRef *bound) {
   MsCheckProgram *program = resolver->program;
   const bool allowed = resolver->allow_type_set; resolver->allow_type_set = true;
   const MsTy resolved = resolver_type(resolver, bound);
@@ -400,7 +386,7 @@ MsTy resolver_bound(Resolver *resolver, const MsTypeRef *bound) {
   return MS_TY_NONE;
 }
 
-void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
+static void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out) {
   for (uint32_t i = 0; i < params.len; i++) {
     const MsParam *p = params.ptr[i];
     for (uint32_t before = 0; resolver->report && before < i; before++)

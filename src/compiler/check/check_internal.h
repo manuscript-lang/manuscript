@@ -38,9 +38,17 @@ static inline size_t ms_method_key_lower_bound(const MsMethodKeyList *keys, uint
   return low;
 }
 
+static inline const MsDef *ms_check_contract_def(const MsCheckProgram *program, MsTy contract) {
+  const MsTyRow *row = ms_ty_row(&program->types, contract);
+  return row->kind == MS_TY_CONTRACT && row->def != 0 ? ms_defs_get(&program->defs, row->def) : NULL;
+}
+
 /* ---- implements.c / declare.c / resolve.c / check.c / imports.c / diagnose.c ---- */
 MS_NODISCARD bool ms_check_bounds_hold_with(MsCheckProgram *program, MsTy variable, MsTy arg, const MsTy *vars,
                                             const MsTy *args, size_t count, const char *alternative, MsString *why, MsCode *code);
+void ms_check_report_bounds(MsCheckProgram *program, uint32_t module, MsPos pos, const MsTy *vars, const MsTy *args,
+                            size_t count);
+MsPos ms_check_import_point(MsSpan source);
 MsCode ms_check_unsatisfied_message(MsCheckProgram *program, MsTy ty, MsTy bound, const char *alternative, MsStrBuild *out);
 void ms_check_constants(MsCheckProgram *program, uint32_t module);
 void ms_check_exports(MsCheckProgram *program, uint32_t module);
@@ -62,8 +70,6 @@ void resolver_init(Resolver *resolver, MsCheckProgram *program, uint32_t module)
 void resolver_free(Resolver *resolver);
 void resolver_enter_symbol(Resolver *resolver, const MsSymbol *symbol);
 MsTy resolver_type(Resolver *resolver, const MsTypeRef *type);
-MsTy resolver_bound(Resolver *resolver, const MsTypeRef *bound);
-void resolver_params(Resolver *resolver, MsParams params, MsTyParamList *out);
 MsTy resolver_function(Resolver *resolver, MsParams params, const MsTypeRef *result);
 MsSymbolId resolver_prelude_symbol(const MsCheckProgram *program, MsName name);
 MsTy resolver_apply(MsCheckProgram *program, MsTy base, const MsTy *args, size_t count);
@@ -72,7 +78,6 @@ void ms_check_flush_pending_bounds(MsCheckProgram *program);
 const MsModule *ms_check_clone_for_deferral(MsCheckProgram *program, const MsModule *tree);
 void ms_check_lazy_std_free(MsCheckProgram *program);
 void ms_check_fallthrough_stmts(MsCheckProgram *program, uint32_t module, MsStmts stmts, MsPos pos, MsTy result);
-void ms_check_fallthrough_body(MsCheckProgram *program, uint32_t module, const MsFunc *func, MsPos pos, MsTy result);
 bool ms_std_exporter(MsCheckProgram *program, MsSpan name, bool types_only, MsStrBuild *out);
 bool ms_suggest_closest(MsSpan name, const MsSpanList *candidates, MsSpan *best);
 bool ms_suggest_did_you_mean(MsStrBuild *out, MsSpan name, const MsSpanList *candidates);
@@ -161,13 +166,11 @@ bool body_has_foreign_variable(const Body *body, MsTy ty);
 /* ---- diagnose.c ---- */
 typedef struct Context { const char *text; const struct Target *target; size_t index; MsName name; bool entry; } Context;
 #define CONTEXT_TEXT(literal) ((Context){.text = (literal)})
-bool body_expr_is_atomic(const MsExpr *expr);
 bool body_is_none_type(const Body *body, MsTy ty);
 void body_report_uninferred_none(Body *body, MsPos pos);
 void body_report_empty_literal(Body *body, const MsExpr *expr);
 MsTy body_expect(Body *body, const MsExpr *expr, MsTy expected, Context context);
 MsTy body_expect_var(Body *body, const MsExpr *expr, MsTy expected, Context context);
-bool body_is_assignable(Body *body, MsTy actual, MsTy expected);
 void body_check_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, Context context);
 void body_check_var_assignable(Body *body, const MsExpr *expr, MsTy actual, MsTy expected, Context context);
 void body_convert(Body *body, const MsExpr *expr, MsTy actual, MsTy expected);
@@ -275,8 +278,6 @@ bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result);
 bool body_array_fill(Body *body, const MsExpr *call, MsTy *result);
 
 /* ---- meta.c ---- */
-bool body_is_meta_module(const Body *body);
-bool ms_check_is_meta_module(const MsCheckProgram *program, uint32_t module);
 bool ms_ty_is_meta_non_escapable(const MsTyTable *t, MsTy ty);
 bool ms_ty_contains_meta_non_escapable(const MsTyTable *t, MsTy ty);
 void body_push_type_refine(Body *body, MsTy var, MsTy refined);
@@ -293,6 +294,7 @@ void body_check_meta_construct(Body *body, MsPos pos, MsTy ty);
 void body_check_meta_call(Body *body, const MsExpr *call, const Target *tgt, const MsTy *bound, size_t nvars);
 void body_check_meta_escape_decl(Body *body, const MsDecl *decl);
 void body_check_meta_escape_method(Body *body, const MsMethod *method);
+void ms_check_meta_container_at(MsCheckProgram *program, uint32_t module, MsPos pos, MsTy ty);
 void body_check_meta_container(Body *body, MsPos pos, MsTy ty);
 
 #endif

@@ -36,13 +36,13 @@ typedef enum MsConversionKind {
 } MsConversionKind;
 typedef struct MsConversion { MsNode node; MsConversionKind kind; MsTy from, to; } MsConversion;
 
-typedef enum MsUse { MS_USE_NONE, MS_USE_BORROW, MS_USE_MOVE, MS_USE_CLONE } MsUse;
+typedef enum MsUse { MS_USE_NONE, MS_USE_MOVE } MsUse;
 
 typedef enum MsCloserFlags {
   MS_CLOSER_CONSUMES = 2, MS_CLOSER_WRITES_BACK = 4, MS_CLOSER_PARTS = 128
 } MsCloserFlags;
 
-typedef struct MsCloser { MsNode node; MsRefKind ref_kind; uint32_t local; MsNodeRef method; uint16_t flags; } MsCloser;
+typedef struct MsCloser { MsNodeRef method; uint16_t flags; } MsCloser;
 
 MS_LIST_DEFINE(MsCallList, ms_call_list, MsCall)
 MS_LIST_DEFINE(MsConversionList, ms_conversion_list, MsConversion)
