@@ -29,10 +29,10 @@ bool ms_sys_signal_wait(MsSysSignal *signal, int64_t timeout_ns);
 void ms_sys_signal_send(MsSysSignal *signal);
 
 typedef struct MsSysMutex MsSysMutex;
-MS_NODISCARD MsSysMutex *ms_sys_mutex_new(void);
-void ms_sys_mutex_lock(MsSysMutex *mutex);
-void ms_sys_mutex_unlock(MsSysMutex *mutex);
-void ms_sys_mutex_free(MsSysMutex *mutex);
+MS_NODISCARD MsSysMutex *msrt_mutex_new(void);
+void msrt_mutex_lock(MsSysMutex *mutex);
+void msrt_mutex_unlock(MsSysMutex *mutex);
+void msrt_mutex_free(MsSysMutex *mutex);
 
 void ms_sys_yield(void);
 

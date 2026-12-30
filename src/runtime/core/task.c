@@ -95,29 +95,29 @@ void ms_sched_stop_remote(uint8_t signal) {
     atomic_store_explicit(&sched->stop_request, signal, memory_order_release);
     MsTaskHdr *const running = atomic_load_explicit(&sched->published_hdr, memory_order_acquire);
     if (running != NULL) tsk_raise_cancel(running, signal);
-    MsMail *const mail = ms_mail_alloc();
-    mail->kind = MS_MAIL_STOP;
-    mail->from = MS_NO_ISOLATE;
-    mail->a = signal;
-    if (!ms_isolate_post(sched->isolate, mail)) ms_mail_free(mail);
+    (void)ms_isolate_send(sched->isolate, (MsMail){.kind = MS_MAIL_STOP, .a = signal});
   }
   atomic_fetch_sub_explicit(&tsk_stop_readers, 1, memory_order_release);
 }
 
 void ms_sched_stop(uint8_t signal) { atomic_store_explicit(&ms_sched()->stop_request, signal, memory_order_relaxed); }
 
-void ms_task_destroy(MsSched *sched, MsTask *task) {
+static void tsk_release_fields(MsSched *sched, MsTask *task) {
   if (atomic_load_explicit(&tsk_stop_readers, memory_order_seq_cst) != 0) tsk_wait_stop_readers();
   if (task->stack != NULL) ms_stacks_release(&sched->stacks, task->stack, task->stack_length);
+  ms_free(task->drop_queue.pending);
+  ms_fault_text_free(&task->message);
+  ms_fault_text_free(&task->unwind.pending);
+}
+
+void ms_task_destroy(MsSched *sched, MsTask *task) {
+  tsk_release_fields(sched, task);
   if (task->extra != NULL) {
     for (size_t i = 0; i < task->extra->segments.len; i++)
       ms_stacks_release(&sched->stacks, task->extra->segments.ptr[i], MS_STACK_SLOT);
     ms_segment_list_free(&task->extra->segments);
     ms_free(task->extra);
   }
-  ms_free(task->drop_queue.pending);
-  ms_fault_text_free(&task->message);
-  ms_fault_text_free(&task->unwind.pending);
   ms_free(task);
 }
 
@@ -126,11 +126,7 @@ void ms_task_recycle(MsSched *sched, MsTask *task) {
     ms_task_destroy(sched, task);
     return;
   }
-  if (atomic_load_explicit(&tsk_stop_readers, memory_order_seq_cst) != 0) tsk_wait_stop_readers();
-  if (task->stack != NULL) ms_stacks_release(&sched->stacks, task->stack, task->stack_length);
-  ms_free(task->drop_queue.pending);
-  ms_fault_text_free(&task->message);
-  ms_fault_text_free(&task->unwind.pending);
+  tsk_release_fields(sched, task);
   *task = (MsTask){0};
   task->argument = sched->spare_tasks;
   sched->spare_tasks = task;
@@ -518,14 +514,6 @@ int64_t ms_task_read_limit(int64_t timeout_ns) {
 
 void ms_task_read_limit_restore(int64_t previous) { ms_task_running()->read_limit = previous; }
 
-bool ms_task_read_whole(bool on) {
-  MsTask *const task = ms_task_running();
-  const bool previous = task->read_whole;
-  task->read_whole = on;
-  return previous;
-}
-
-bool ms_task_reads_whole(void) { return ms_task_running()->read_whole; }
 bool ms_task_read_limit_passed(void) {
   const MsTask *const task = ms_task_running();
   return !ms_task_shielded(task) && task->read_limit <= ms_sched_now();
@@ -659,7 +647,10 @@ int64_t msrt_task_read_ctl(int64_t which, int64_t value) {
     ms_task_read_limit_restore(value);
     return 0;
   }
-  return which == 2 ? (ms_task_read_whole(value != 0) ? 1 : 0) : ms_task_reads_whole();
+  MsTask *const task = ms_task_running();
+  const bool previous = task->read_whole;
+  if (which == 2) task->read_whole = value != 0;
+  return previous ? 1 : 0;
 }
 
 void msrt_task_grow(void (*shim)(void *), void *block) {

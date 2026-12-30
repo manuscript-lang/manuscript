@@ -98,7 +98,7 @@ struct MsSysMutex {
   uv_mutex_t lock;
 };
 
-MsSysMutex *ms_sys_mutex_new(void) {
+MsSysMutex *msrt_mutex_new(void) {
   MsSysMutex *const m = ms_alloc(sizeof *m);
   if (uv_mutex_init(&m->lock) != 0) {
     ms_free(m);
@@ -107,11 +107,11 @@ MsSysMutex *ms_sys_mutex_new(void) {
   return m;
 }
 
-void ms_sys_mutex_lock(MsSysMutex *m) { uv_mutex_lock(&m->lock); }
+void msrt_mutex_lock(MsSysMutex *m) { uv_mutex_lock(&m->lock); }
 
-void ms_sys_mutex_unlock(MsSysMutex *m) { uv_mutex_unlock(&m->lock); }
+void msrt_mutex_unlock(MsSysMutex *m) { uv_mutex_unlock(&m->lock); }
 
-void ms_sys_mutex_free(MsSysMutex *m) {
+void msrt_mutex_free(MsSysMutex *m) {
   uv_mutex_destroy(&m->lock);
   ms_free(m);
 }

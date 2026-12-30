@@ -1,4 +1,4 @@
-/* runtime/core/list.c: shared index faults, distinct/join_fast, and Bytes natives. */
+/* runtime/core/list.c: shared index faults, slot/hash natives, distinct/join_fast, and Bytes natives. */
 #include "runtime/core/list.h"
 
 #include "abi/abi.h"
@@ -10,13 +10,14 @@
 #include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
 #include "runtime/core/string.h"
+#include "runtime/core/task.h"
 #include "runtime/core/unwind.h"
 
 #define DISTINCT_HASH_THRESHOLD 16
 
 static const MsList empty_list = {0};
 
-/* ---- shared index faults ---- */
+/* ---- shared index faults & descriptor slot natives ---- */
 
 void msrt_post_index(int64_t index, int64_t length) {
   ms_fault_postf(MS_FAULT_KIND_INDEX_OUT_OF_RANGE,
@@ -24,13 +25,65 @@ void msrt_post_index(int64_t index, int64_t length) {
                  (long long)index, (long long)length);
 }
 
-void msrt_post_destructure(int64_t names, int64_t elements) {
-  ms_fault_postf(MS_FAULT_KIND_FAULT,
-                 "destructuring length mismatch; the pattern binds %lld names but the list has %lld elements",
-                 (long long)names, (long long)elements);
+static void post_overflow(const char *msg) { ms_fault_post_text(MS_FAULT_KIND_OVERFLOW, msg); }
+
+typedef struct {
+  const MsTypeDesc *desc;
+  const uint8_t *a;
+  uint8_t *b;
+  uint64_t res;
+} SlotCall;
+
+static void drop_call(void *arg) {
+  SlotCall *c = arg;
+  ms_slot_drop(c->desc, c->b);
+}
+static void copy_call(void *arg) {
+  SlotCall *c = arg;
+  ms_slot_copy(c->desc, c->a, c->b);
+}
+static void eq_call(void *arg) {
+  SlotCall *c = arg;
+  c->res = ms_slot_equal(c->desc, c->a, c->b);
+}
+static void hash_call(void *arg) {
+  SlotCall *c = arg;
+  c->res = ms_slot_hash(c->desc, c->a);
 }
 
-static void post_overflow(const char *msg) { ms_fault_post_text(MS_FAULT_KIND_OVERFLOW, msg); }
+void msrt_slot_drop(const MsTypeDesc *d, uint8_t *slot) {
+  if (ms_stack_low()) {
+    SlotCall c = {.desc = d, .b = slot};
+    msrt_task_grow(drop_call, &c);
+    return;
+  }
+  ms_slot_drop(d, slot);
+}
+
+void msrt_slot_copy(const MsTypeDesc *d, const uint8_t *src, uint8_t *dst) {
+  if (ms_stack_low()) {
+    SlotCall c = {.desc = d, .a = src, .b = dst};
+    msrt_task_grow(copy_call, &c);
+    return;
+  }
+  ms_slot_copy(d, src, dst);
+}
+
+uint8_t msrt_slot_eq(const MsTypeDesc *d, const uint8_t *a, const uint8_t *b) {
+  if (!ms_stack_low()) return ms_slot_equal(d, a, b);
+  SlotCall c = {.desc = d, .a = a, .b = (uint8_t *)(uintptr_t)b};
+  msrt_task_grow(eq_call, &c);
+  return (uint8_t)c.res;
+}
+
+int64_t msrt_slot_hash(const MsTypeDesc *d, const uint8_t *slot) {
+  if (!ms_stack_low()) return (int64_t)ms_slot_hash(d, slot);
+  SlotCall c = {.desc = d, .a = slot};
+  msrt_task_grow(hash_call, &c);
+  return (int64_t)c.res;
+}
+
+int64_t msrt_hash_combine(int64_t a, int64_t b) { return (int64_t)ms_hash_combine((uint64_t)a, (uint64_t)b); }
 
 /* ---- distinct & string join fast path ---- */
 
@@ -100,9 +153,8 @@ uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString
       return 1;
     }
   }
-  MsString res = ms_string_empty();
-  const bool small = total <= MS_STRING_INLINE_MAX;
-  uint8_t *cur = small ? res.inline_bytes : msrt_string_block(total, &res);
+  MsString res;
+  uint8_t *cur = msrt_string_open_checked(total, &res, false, ascii);
   const MsSpan first = msrt_text(&items[0]);
   if (first.len != 0) {
     __builtin_memcpy(cur, first.ptr, first.len);
@@ -121,10 +173,6 @@ uint8_t msrt_list_join_fast(const MsList *v, const MsTypeDesc *d, const MsString
       cur += p.len;
     }
   }
-  if (small)
-    res.tagged |= (uint64_t)total << MS_STRING_INLINE_SHIFT;
-  else if (ascii)
-    msrt_string_mark_ascii(&res);
   *out = res;
   return 1;
 }

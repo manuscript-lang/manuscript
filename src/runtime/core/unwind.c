@@ -109,21 +109,18 @@ MS_ALWAYS_INLINE MsGuardStatus ms_guard_call(void (*code)(void *), void *data, M
   u->shield_saved_overflow = 0;
   const uint64_t mark = u->started;
   code(data);
-  if (!ms_unwinding_take()) {
-    u->shield_base = saved_base;
-    u->pending = saved_pending;
-    u->held_unwinding = saved_held;
-    u->shield_saved_unwinding = saved_mask;
-    u->shield_saved_overflow = saved_overflow;
-    return MS_GUARD_OK;
+  const bool unwound = ms_unwinding_take();
+  MsFaultText inner = {0};
+  if (unwound) {
+    promise_end_started(mark);
+    inner = u->pending;
   }
-  promise_end_started(mark);
-  const MsFaultText inner = u->pending;
   u->shield_base = saved_base;
   u->pending = saved_pending;
   u->held_unwinding = saved_held;
   u->shield_saved_unwinding = saved_mask;
   u->shield_saved_overflow = saved_overflow;
+  if (!unwound) return MS_GUARD_OK;
   if (inner.detail == NULL) return MS_GUARD_CANCELLED;
   if (message != NULL)
     *message = inner;

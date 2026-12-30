@@ -184,6 +184,15 @@ bool ms_isolate_post(uint32_t target, MsMail *mail) {
   return true;
 }
 
+bool ms_isolate_send(uint32_t target, MsMail msg) {
+  if (!ms_isolate_live(target)) return false;
+  MsMail *const mail = ms_mail_alloc();
+  *mail = msg;
+  if (ms_isolate_post(target, mail)) return true;
+  ms_mail_free(mail);
+  return false;
+}
+
 MsMail *ms_isolate_take(void) {
   if (iso_self_index >= MS_MAX_ISOLATES) return NULL;
   MsMail *newest = atomic_exchange_explicit(&iso_slots[iso_self_index].mail, NULL, memory_order_acquire);
@@ -229,10 +238,7 @@ uint64_t ms_isolate_resting(uint64_t *live) {
 }
 
 void ms_token_post_remote(uint64_t token) {
-  const uint32_t target = (uint32_t)(token >> MS_TOKEN_ISOLATE_SHIFT);
-  MsMail *const mail = ms_mail_alloc();
-  *mail = (MsMail){.kind = MS_MAIL_TOKEN, .a = token};
-  if (!ms_isolate_post(target, mail)) ms_mail_free(mail);
+  (void)ms_isolate_send((uint32_t)(token >> MS_TOKEN_ISOLATE_SHIFT), (MsMail){.kind = MS_MAIL_TOKEN, .a = token});
 }
 
 static bool iso_wake_lowest(uint64_t candidates) {
@@ -551,9 +557,7 @@ void ms_workers_shutdown(void) {
   atomic_store(&wrk_spawning, 0);
   for (uint32_t i = 0; i < count; i++) {
     const uint32_t index = wrk_wait_reg(&wrk_list[i]);
-    MsMail *const mail = ms_mail_alloc();
-    *mail = (MsMail){.kind = MS_MAIL_STOP, .a = 15};
-    if (index == MS_NO_ISOLATE || !ms_isolate_post(index, mail)) ms_mail_free(mail);
+    if (index != MS_NO_ISOLATE) (void)ms_isolate_send(index, (MsMail){.kind = MS_MAIL_STOP, .a = 15});
   }
   for (uint32_t i = 0; i < count; i++) ms_sys_thread_join(wrk_list[i].thread);
   for (uint32_t i = 0; i < MS_MAX_ISOLATES; i++) atomic_store(&wrk_assigned[i], 0);

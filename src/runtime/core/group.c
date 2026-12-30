@@ -27,11 +27,10 @@ typedef struct GrpGroup {
 } GrpGroup;
 
 MS_LIST_DEFINE(GrpGroupList, grp_group_list, GrpGroup)
-MS_LIST_DEFINE(GrpIdList, grp_id_list, uint32_t)
 
 typedef struct GrpGroups {
   GrpGroupList items;
-  GrpIdList free_ids;
+  MsIndexList free_ids;
 } GrpGroups;
 
 static _Thread_local GrpGroups grp_groups;
@@ -45,8 +44,6 @@ typedef struct GrpWatch {
   bool interrupted;
 } GrpWatch;
 
-static void grp_fail(const char *text) { ms_fault_post_text(MS_FAULT_KIND_FAULT, text); }
-
 static GrpGroup *grp_find(int64_t id) {
   if (id <= 0 || (size_t)id > grp_groups.items.len || !grp_groups.items.ptr[id - 1].live) return NULL;
   return &grp_groups.items.ptr[id - 1];
@@ -54,7 +51,7 @@ static GrpGroup *grp_find(int64_t id) {
 
 static GrpGroup *grp_of(int64_t id) {
   GrpGroup *const group = grp_find(id);
-  if (group == NULL) grp_fail("no such wait group");
+  if (group == NULL) promise_fail("no such wait group");
   return group;
 }
 
@@ -180,7 +177,7 @@ int64_t ms_group_next(int64_t group_id) {
       elsewhere = ms_promise_completes_elsewhere(group->members.ptr[i]);
     const uint64_t token = ms_token_new(elsewhere ? MS_TOKEN_REMOTE : 0);
     if (token == 0) {
-      grp_fail("out of wait tokens");
+      promise_fail("out of wait tokens");
       return 0;
     }
     group->token = token;
@@ -218,7 +215,7 @@ void msrt_group_free(int64_t group_id) {
   group->failed = false;
   group->joined = 0;
   group->live = false;
-  grp_id_list_push(&grp_groups.free_ids, (uint32_t)(group_id - 1));
+  ms_index_list_push(&grp_groups.free_ids, (uint32_t)(group_id - 1));
 }
 
 bool ms_group_park_begin(uint64_t token) {
@@ -248,8 +245,9 @@ bool ms_group_park_end(void) {
   return watch->interrupted;
 }
 
-int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids, size_t count, size_t from) {
-  GrpWatch watch = {.group = group, .ids = ids, .count = count, .from = from};
+int64_t msrt_promise_run_watched(int64_t id, int64_t group, const MsList *ids, int64_t from) {
+  GrpWatch watch = {
+      .group = group, .ids = (const MsPromise *)(const void *)ids->ptr, .count = ids->len, .from = (size_t)from};
   void *const before = ms_task_set_watch(&watch);
   const bool ran = ms_promise_run_inline(id);
   (void)ms_task_set_watch(before);
@@ -264,17 +262,14 @@ void ms_groups_teardown(void) {
     ms_promise_list_free(&grp_groups.items.ptr[i].members);
   }
   grp_group_list_free(&grp_groups.items);
-  grp_id_list_free(&grp_groups.free_ids);
+  ms_index_list_free(&grp_groups.free_ids);
   grp_groups = (GrpGroups){0};
 }
 
 /* ---- cancel switches ---- */
 
-#define CAN_GENERATION_MASK 0xffffffu
-#define CAN_ISOLATE_SHIFT 56
 #define CAN_PAGE_SLOTS 512u
 #define CAN_MAX_PAGES 2048u
-#define CAN_ISOLATE_SLOTS 64u
 
 typedef struct CanSwitch {
   uint32_t generation;
@@ -292,21 +287,18 @@ typedef struct CanPageDir {
   _Atomic(CanPage *) pages[CAN_MAX_PAGES];
 } CanPageDir;
 
-static _Atomic(CanPageDir *) can_dirs[CAN_ISOLATE_SLOTS];
+static _Atomic(CanPageDir *) can_dirs[MS_MAX_ISOLATES];
 
 MS_LIST_DEFINE(CanSwitchList, can_switch_list, CanSwitch)
-MS_LIST_DEFINE(CanSlotList, can_slot_list, uint32_t)
 
 typedef struct CanSwitches {
   CanSwitchList items;
-  CanSlotList free_slots;
+  MsIndexList free_slots;
 } CanSwitches;
 
 static _Thread_local CanSwitches can_switches;
 
-static uint64_t can_own_isolate(void) { return (uint64_t)(ms_sched()->isolate & 0x3fu); }
-static uint32_t can_generation_of(int64_t id) { return (uint32_t)(((uint64_t)id >> 32) & CAN_GENERATION_MASK); }
-static uint32_t can_isolate_of(int64_t id) { return (uint32_t)(((uint64_t)id >> CAN_ISOLATE_SHIFT) & 0x3fu); }
+static uint32_t can_isolate_of(int64_t id) { return promise_owner_of(id) & 0x3fu; }
 
 static _Atomic uint32_t *can_state_of(int64_t id) {
   const uint64_t low = (uint64_t)id & 0xffffffffu;
@@ -319,50 +311,50 @@ static _Atomic uint32_t *can_state_of(int64_t id) {
   return found == NULL ? NULL : &found->state[(low - 1) % CAN_PAGE_SLOTS];
 }
 
+/* Shared page dirs and state pages outlive isolate teardown for remote readers. */
+static void *can_alloc_zeroed(size_t size) {
+  void *const p = calloc(1, size);
+  if (p == NULL) ms_fault_text(MS_FAULT_KIND_OUT_OF_MEMORY, "cancel: out of memory");
+  return p;
+}
+
 static void can_publish(size_t slot, uint32_t state) {
   const size_t page = slot / CAN_PAGE_SLOTS;
   if (page >= CAN_MAX_PAGES) ms_fault_text(MS_FAULT_KIND_FAULT, "cancel: too many switches");
-  _Atomic(CanPageDir *) *const dcell = &can_dirs[can_own_isolate()];
+  _Atomic(CanPageDir *) *const dcell = &can_dirs[promise_own_isolate()];
   CanPageDir *dir = atomic_load_explicit(dcell, memory_order_relaxed);
   if (dir == NULL) {
-    dir = calloc(1, sizeof *dir); /* shared page dirs outlive isolate teardown for remote readers */
-    if (dir == NULL) {
-      ms_fault_text(MS_FAULT_KIND_OUT_OF_MEMORY, "cancel: out of memory");
-      return;
-    }
+    dir = can_alloc_zeroed(sizeof *dir);
+    if (dir == NULL) return;
     atomic_store_explicit(dcell, dir, memory_order_release);
   }
   _Atomic(CanPage *) *const cell = &dir->pages[page];
   CanPage *made = atomic_load_explicit(cell, memory_order_relaxed);
   if (made == NULL) {
-    made = calloc(1, sizeof *made); /* shared state pages outlive isolate teardown for remote readers */
-    if (made == NULL) {
-      ms_fault_text(MS_FAULT_KIND_OUT_OF_MEMORY, "cancel: out of memory");
-      return;
-    }
+    made = can_alloc_zeroed(sizeof *made);
+    if (made == NULL) return;
     atomic_store_explicit(cell, made, memory_order_release);
   }
   atomic_store_explicit(&made->state[slot % CAN_PAGE_SLOTS], state, memory_order_release);
 }
 
 static CanSwitch *can_find(int64_t id) {
-  if (can_isolate_of(id) != can_own_isolate()) return NULL;
+  if (can_isolate_of(id) != promise_own_isolate()) return NULL;
   const uint64_t low = (uint64_t)id & 0xffffffffu;
   if (low == 0 || low > can_switches.items.len) return NULL;
   CanSwitch *const item = &can_switches.items.ptr[low - 1];
-  return item->generation == can_generation_of(id) && item->live ? item : NULL;
+  return item->generation == promise_id_gen(id) && item->live ? item : NULL;
 }
 
 static void can_post_switch(uint32_t target, uint64_t sub, int64_t id, MsPromise promise) {
-  MsMail *const mail = ms_mail_alloc();
-  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_SWITCH | sub << 8, .b = (uint64_t)id, .c = (uint64_t)promise};
-  if (!ms_isolate_post(target, mail)) ms_mail_free(mail);
+  (void)ms_isolate_send(
+      target,
+      (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_SWITCH | sub << 8, .b = (uint64_t)id, .c = (uint64_t)promise});
 }
 
 static void can_post_cancel(MsPromise promise) {
-  MsMail *const mail = ms_mail_alloc();
-  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_CANCEL_ID, .b = (uint64_t)promise};
-  if (!ms_isolate_post((uint32_t)((uint64_t)promise >> CAN_ISOLATE_SHIFT), mail)) ms_mail_free(mail);
+  (void)ms_isolate_send(promise_owner_of(promise),
+                        (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_CANCEL_ID, .b = (uint64_t)promise});
 }
 
 int64_t msrt_cancel_new(void) {
@@ -374,24 +366,20 @@ int64_t msrt_cancel_new(void) {
     can_switch_list_push(&can_switches.items, (CanSwitch){0});
   }
   CanSwitch *const item = &can_switches.items.ptr[slot];
-  item->generation = (item->generation + 1) & CAN_GENERATION_MASK;
+  item->generation = (item->generation + 1) & GENERATION_MASK;
   if (item->generation == 0) item->generation = 1;
   item->live = true;
   item->notified = false;
   item->head = 0;
   can_publish(slot, item->generation << 1);
-  return (int64_t)(can_own_isolate() << CAN_ISOLATE_SHIFT | (uint64_t)item->generation << 32 | (uint64_t)(slot + 1));
+  return (int64_t)(promise_own_isolate() << ISOLATE_SHIFT | (uint64_t)item->generation << 32 | (uint64_t)(slot + 1));
 }
 
 static bool can_is_fired(int64_t id) {
   _Atomic uint32_t *const state = can_state_of(id);
   if (state == NULL) return false;
   const uint32_t value = atomic_load_explicit(state, memory_order_acquire);
-  return (value >> 1) == can_generation_of(id) && (value & 1u) != 0;
-}
-
-static bool can_owns_promise(MsPromise promise) {
-  return ((uint64_t)promise >> CAN_ISOLATE_SHIFT) == can_own_isolate();
+  return (value >> 1) == promise_id_gen(id) && (value & 1u) != 0;
 }
 
 /* Local listeners are linked through their promise cells (cancel_next/prev, 1-based; FLAG_LISTENING while linked). */
@@ -404,10 +392,20 @@ static void can_unlink(uint32_t row) {
   promise_wake((size_t)(row - 1));
 }
 
+static void can_unlink_all(CanSwitch *item, MsPromiseList *firing) {
+  for (uint32_t row = item->head; row != 0;) {
+    if (firing != NULL) ms_promise_list_push(firing, promise_make_id(row - 1));
+    const uint32_t next = promise_at((size_t)(row - 1))->cancel_next;
+    can_unlink(row);
+    row = next;
+  }
+  item->head = 0;
+}
+
 static void can_add_listener(CanSwitch *item, int64_t id, MsPromise promise) {
-  const ptrdiff_t found = can_owns_promise(promise) ? promise_row_of(promise) : -1;
+  const ptrdiff_t found = !promise_is_foreign(promise) ? promise_row_of(promise) : -1;
   if (found < 0) {
-    if (!can_owns_promise(promise)) ms_promise_list_push(&item->remote, promise);
+    if (promise_is_foreign(promise)) ms_promise_list_push(&item->remote, promise);
     return;
   }
   const uint32_t row = (uint32_t)found + 1;
@@ -423,7 +421,7 @@ static void can_add_listener(CanSwitch *item, int64_t id, MsPromise promise) {
 }
 
 static void can_remove_listener(CanSwitch *item, int64_t id, MsPromise promise) {
-  if (!can_owns_promise(promise)) {
+  if (promise_is_foreign(promise)) {
     for (size_t i = 0; i < item->remote.len; i++) {
       if (item->remote.ptr[i] == promise) {
         item->remote.ptr[i] = item->remote.ptr[--item->remote.len];
@@ -449,13 +447,7 @@ static void can_notify(int64_t id, bool in_mail) {
   if (item == NULL || item->notified) return;
   item->notified = true;
   MsPromiseList firing = {0};
-  for (uint32_t row = item->head; row != 0;) {
-    ms_promise_list_push(&firing, promise_make_id(row - 1));
-    const uint32_t next = promise_at((size_t)(row - 1))->cancel_next;
-    can_unlink(row);
-    row = next;
-  }
-  item->head = 0;
+  can_unlink_all(item, &firing);
   for (size_t i = 0; i < item->remote.len; i++) can_post_cancel(item->remote.ptr[i]);
   item->remote.len = 0;
   for (size_t i = 0; i < firing.len; i++) promise_stop(firing.ptr[i], in_mail);
@@ -465,12 +457,7 @@ static void can_notify(int64_t id, bool in_mail) {
 static void can_release(int64_t id) {
   CanSwitch *const item = can_find(id);
   if (item == NULL) return;
-  for (uint32_t row = item->head; row != 0;) {
-    const uint32_t next = promise_at((size_t)(row - 1))->cancel_next;
-    can_unlink(row);
-    row = next;
-  }
-  item->head = 0;
+  can_unlink_all(item, NULL);
   item->remote.len = 0;
   item->live = false;
   _Atomic uint32_t *const state = can_state_of(id);
@@ -478,11 +465,11 @@ static void can_release(int64_t id) {
   if (state == NULL ||
       !atomic_compare_exchange_strong_explicit(state, &expected, 0, memory_order_acq_rel, memory_order_acquire))
     return;
-  can_slot_list_push(&can_switches.free_slots, (uint32_t)(item - can_switches.items.ptr));
+  ms_index_list_push(&can_switches.free_slots, (uint32_t)(item - can_switches.items.ptr));
 }
 
 bool ms_cancel_register(int64_t id, MsPromise promise) {
-  if (can_isolate_of(id) != can_own_isolate()) {
+  if (can_isolate_of(id) != promise_own_isolate()) {
     if (can_is_fired(id)) return true;
     can_post_switch(can_isolate_of(id), SWITCH_REGISTER, id, promise);
     return false;
@@ -494,7 +481,7 @@ bool ms_cancel_register(int64_t id, MsPromise promise) {
 }
 
 void ms_cancel_unregister(int64_t id, MsPromise promise) {
-  if (can_isolate_of(id) != can_own_isolate()) {
+  if (can_isolate_of(id) != promise_own_isolate()) {
     can_post_switch(can_isolate_of(id), SWITCH_UNREGISTER, id, promise);
     return;
   }
@@ -507,10 +494,10 @@ void msrt_cancel_fire(int64_t id) {
   if (state == NULL) return;
   uint32_t value = atomic_load_explicit(state, memory_order_acquire);
   do {
-    if ((value >> 1) != can_generation_of(id) || (value & 1u) != 0) return;
+    if ((value >> 1) != promise_id_gen(id) || (value & 1u) != 0) return;
   } while (
       !atomic_compare_exchange_weak_explicit(state, &value, value | 1u, memory_order_acq_rel, memory_order_acquire));
-  if (can_isolate_of(id) == can_own_isolate())
+  if (can_isolate_of(id) == promise_own_isolate())
     can_notify(id, false);
   else
     can_post_switch(can_isolate_of(id), SWITCH_FIRE, id, 0);
@@ -519,7 +506,7 @@ void msrt_cancel_fire(int64_t id) {
 uint8_t msrt_cancel_fired(int64_t id) { return can_is_fired(id) ? 1 : 0; }
 
 void msrt_cancel_free(int64_t id) {
-  if (can_isolate_of(id) != can_own_isolate()) {
+  if (can_isolate_of(id) != promise_own_isolate()) {
     can_post_switch(can_isolate_of(id), SWITCH_FREE, id, 0);
     return;
   }
@@ -533,7 +520,7 @@ void ms_cancel_serve(MsMail *mail) {
     case SWITCH_FIRE: can_notify(id, true); break;
     case SWITCH_REGISTER:
       if (can_is_fired(id)) {
-        if (can_owns_promise(promise))
+        if (!promise_is_foreign(promise))
           promise_stop(promise, true);
         else
           can_post_cancel(promise);
@@ -554,7 +541,7 @@ void ms_cancel_serve(MsMail *mail) {
 }
 
 void ms_cancel_teardown(void) {
-  CanPageDir *const dir = atomic_load_explicit(&can_dirs[can_own_isolate()], memory_order_relaxed);
+  CanPageDir *const dir = atomic_load_explicit(&can_dirs[promise_own_isolate()], memory_order_relaxed);
   for (size_t page = 0; dir != NULL && page < CAN_MAX_PAGES; page++) {
     CanPage *const found = atomic_load_explicit(&dir->pages[page], memory_order_relaxed);
     if (found == NULL) break;
@@ -562,6 +549,6 @@ void ms_cancel_teardown(void) {
   }
   for (size_t i = 0; i < can_switches.items.len; i++) ms_promise_list_free(&can_switches.items.ptr[i].remote);
   can_switch_list_free(&can_switches.items);
-  can_slot_list_free(&can_switches.free_slots);
+  ms_index_list_free(&can_switches.free_slots);
   can_switches = (CanSwitches){0};
 }

@@ -35,7 +35,6 @@ enum {
   RECORD_MODE = 0644,
   EDGE_PAGE = 64 * 1024
 };
-MS_LIST_DEFINE(StringList, string_list, MsString)
 
 static int argument_count;
 static const char *const *argument_values;
@@ -340,22 +339,6 @@ void msrt_test_edge_string(const MsString *text, MsString *out) {
   uint8_t *const start = region + EDGE_PAGE - bytes.len;
   if (bytes.len > 0) memcpy(start, bytes.ptr, bytes.len);
   *out = ms_string_view(ms_span_of(start, bytes.len));
-}
-
-void msrt_test_capture_fault(int64_t id, MsString *out) {
-  uint8_t *bytes = NULL;
-  size_t length = 0;
-  ms_test_take_fault((uint64_t)id, &bytes, &length);
-  *out = length == 0 ? ms_string_empty() : ms_string_from_span(ms_span_of(bytes, length));
-  ms_free(bytes);
-}
-
-void msrt_test_capture_take(int64_t id, MsString *out);
-void msrt_test_capture_read(int64_t id, uint8_t fault, MsString *out) {
-  if (fault != 0)
-    msrt_test_capture_fault(id, out);
-  else
-    msrt_test_capture_take(id, out);
 }
 
 void msstd_bench_sink(const MsShapeTable *table, const void *value) {
