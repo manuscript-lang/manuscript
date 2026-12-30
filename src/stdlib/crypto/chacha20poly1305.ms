@@ -3,8 +3,7 @@
 import (
 	Bytes from "@std/bytes.ms",
 
-	ms_chacha20, ms_chacha20poly1305_open, ms_chacha20poly1305_seal,
-	ms_poly1305 from "@std/internal/abi/crypto.ms",
+	ms_aead, ms_chacha20, ms_poly1305 from "@std/internal/abi/crypto.ms",
 )
 
 /*
@@ -33,12 +32,12 @@ export fn poly1305(key, data &Bytes) Bytes! {
 // `key` is 32 bytes and `nonce` 12 bytes; a wrong length returns EINVAL. The caller
 // supplies a nonce that is never reused with the key.
 export fn chacha20poly1305_seal(key, nonce, plaintext, associated_data &Bytes) Bytes! {
-	return ms_chacha20poly1305_seal(key, nonce, plaintext, associated_data)
+	return ms_aead(1, false, key, nonce, plaintext, associated_data)
 }
 
 // Authenticates and decrypts a value produced by `chacha20poly1305_seal`. A wrong key,
 // nonce or associated data, or an altered ciphertext, returns EAUTH. A key or nonce of
 // the wrong length, or `sealed` input shorter than the 16-byte tag, returns EINVAL.
 export fn chacha20poly1305_open(key, nonce, sealed, associated_data &Bytes) Bytes! {
-	return ms_chacha20poly1305_open(key, nonce, sealed, associated_data)
+	return ms_aead(1, true, key, nonce, sealed, associated_data)
 }

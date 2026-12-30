@@ -28,19 +28,13 @@ export extern fn ms_zlib_decode(dec Ptr[ZlibDecoder]?, data Bytes, eof Bool) Byt
 
 export extern fn ms_zlib_decoder_free(dec Ptr[ZlibDecoder]?) Void
 
-export extern fn ms_aes_seal(key, nonce, data, aad Bytes) Bytes!
-
-export extern fn ms_aes_open(key, nonce, data, aad Bytes) Bytes!
+export extern fn ms_aead(alg Int, open Bool, key, nonce, data, aad Bytes) Bytes!
 
 export extern fn ms_aes_stream(mode Int, decrypt Bool, key, iv, data Bytes) Bytes!
 
 export extern fn ms_chacha20(key, nonce Bytes, counter Int, data Bytes) Bytes!
 
 export extern fn ms_poly1305(key, data Bytes) Bytes!
-
-export extern fn ms_chacha20poly1305_seal(key, nonce, data, aad Bytes) Bytes!
-
-export extern fn ms_chacha20poly1305_open(key, nonce, data, aad Bytes) Bytes!
 
 export extern fn ms_rsa_generate(bits Int) Bytes!
 
@@ -62,11 +56,9 @@ export extern fn ms_ed25519_verify(key, data, sig Bytes) Bool
 
 export extern fn ms_ecdh(private_key, peer_public_key Bytes) Bytes!
 
-export extern fn ms_rsa_encrypt(public_key Bytes, alg Int, message Bytes) Bytes!
+export extern fn ms_rsa_oaep(encrypt Bool, key Bytes, alg Int, data Bytes) Bytes!
 
-export extern fn ms_rsa_decrypt(private_key Bytes, alg Int, ciphertext Bytes) Bytes!
-
-export extern fn ms_crypto_digest(alg Int, data Bytes) Bytes!
+export extern fn ms_crypto_digest(alg Int, data Bytes) Bytes
 
 export extern fn ms_crypto_hmac(alg Int, key, data Bytes) Bytes!
 
@@ -91,7 +83,7 @@ export extern fn ms_crypto_hasher_free(hasher Ptr[CryptoHasher]?) Void
 // `seed` modulo 2048.
 export extern fn msstd_random_v7_next(millis, seed Int) Int
 
-export extern fn ms_random_bytes(count Int) Bytes!
+extern fn ms_random_bytes(count Int) Bytes!
 
 export extern fn ms_random_u64() Int!
 

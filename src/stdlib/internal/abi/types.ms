@@ -8,7 +8,7 @@ export type MsFsEvent {
 }
 
 export type MsHostMetrics {
-	total_memory, free_memory, available_memory UInt
+	total_memory, free_memory UInt
 	uptime_nanos Int
 	load_1, load_5, load_15 Float
 	available_parallelism UInt

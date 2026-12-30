@@ -66,12 +66,12 @@ ms_embed_blob(tzdata_c runtime/std/tzdata.bin ms_tzdata)
 ms_library(ms_std_text runtime/std SOURCES shape.c regex.c err_text.c ${html_entities_c} ${ucd_props_c} LINK ms_base ms_values ms_core pcre2)
 ms_library(ms_std_time runtime/std SOURCES ${tzdata_c} LINK ms_base)
 ms_library(ms_std_bignum runtime/std SOURCES bignum.c LINK ms_base ms_values ms_std_text openssl_crypto m)
-ms_library(ms_std_process runtime/std SOURCES system.c host.c os.c process_memory.c proc.c LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
+ms_library(ms_std_process runtime/std SOURCES system.c host.c process_memory.c proc.c LINK ms_base ms_values ms_sys ms_io ms_core ms_entry ms_std_fs uv)
 ms_library(ms_std_fs runtime/std SOURCES fs.c fs_stream.c fs_watch.c terminal.c LINK ms_base ms_sys ms_io ms_core uv ms_std_process)
 ms_library(ms_std_zlib runtime/std SOURCES zlib.c LINK ms_base ms_values ms_std_text zlib)
 ms_library(ms_std_crypto runtime/std SOURCES crypto.c crypto_pk.c LINK ms_base ms_values ms_std_text openssl_crypto)
 ms_library(ms_std_net runtime/std
-  SOURCES net_rt.c net_conn.c net_listen.c tls.c http_curl.c h2_session.c http_serve_rt.c
+  SOURCES net_rt.c net_conn.c tls.c http_curl.c h2_session.c http_serve_rt.c
   LINK ms_base ms_values ms_std_text ms_sys ms_io ms_core uv ms_std_process curl nghttp2 zlib openssl_ssl openssl_crypto)
 if(WIN32)
   target_link_libraries(ms_std_net PUBLIC iphlpapi) # GetNetworkParams: the host's DNS servers

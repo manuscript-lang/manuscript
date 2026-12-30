@@ -33,16 +33,6 @@ STATUS_KINDS List[String] := [
 	"EOVERFLOW", "ENOTTY", "EAUTH", "EBUSY", "EAUTH", "ENAMETOOLONG", "ELOOP", "ENOSPC",
 	"EROFS", "EXDEV", "EMFILE"
 ]
-STATUS_WORDS List[String] := [
-	"authentication failed", "invalid input", "value out of range", "limit exceeded",
-	"invalid data", "file or directory not found", "already exists",
-	"directory not empty", "permission denied", "operation not supported",
-	"resource is closed", "-", "service unavailable", "operation timed out",
-	"output limit exceeded", "not a terminal", "authentication failed",
-	"resource is busy", "authentication failed", "file name too long",
-	"too many symbolic links", "no space left on device", "read-only file system",
-	"cross-device link", "too many open files"
-]
 KIND_WORDS Map[String, String] := {
 	"EINVAL": "invalid input", "ERANGE": "value out of range",
 	"EOVERFLOW": "limit exceeded", "EBADMSG": "invalid data",
@@ -67,10 +57,8 @@ export fn status_kind(status Int) String {
 
 // The words of a runtime status; `-` means the native's own text is the whole message.
 export fn status_words(status Int) String {
-	idx := status.to_uint64()
-	if idx == null or idx >= STATUS_WORDS.length() { return "authentication failed" }
-
-	return STATUS_WORDS[idx].clone()
+	if status == MS_STATUS_OUTPUT_LIMIT { return "output limit exceeded" }
+	return kind_words(status_kind(status)) or "authentication failed"
 }
 
 // The words that lead a message for an error `kind`, or null for a kind with none.

@@ -420,10 +420,8 @@ void ms_serve_rt_worker_free(void *o) {
   ms_free(o);
 }
 
-uint8_t msstd_serve_rt_new(const void *l, int64_t mr, int64_t mb, int64_t mres, int64_t mh, int64_t to, int64_t gr,
-                           void *tls_ctx, MsObj *h, void (*ce)(void *), void **out, MsErr *err) {
-  *out = NULL;
-  ms_err_set(err, ms_string_empty());
+void *msstd_serve_rt_new(const void *l, int64_t mr, int64_t mb, int64_t mres, int64_t mh, int64_t to, int64_t gr,
+                         void *tls_ctx, MsObj *h, void (*ce)(void *)) {
   ServeRtShared *sh = ms_alloc_zeroed(sizeof *sh);
   atomic_init(&sh->refs, 1);
   sh->limits[0] = mr;
@@ -439,8 +437,7 @@ uint8_t msstd_serve_rt_new(const void *l, int64_t mr, int64_t mb, int64_t mres, 
   ServeServing *sv = ms_alloc_zeroed(sizeof *sv);
   sv->shared = sh;
   sv->listener = msstd_net_handle_alias(l);
-  *out = sv;
-  return MS_STATUS_OK;
+  return sv;
 }
 void *msstd_serve_rt_spec(void *o) { return shared_retain(((const ServeServing *)o)->shared); }
 void ms_serve_rt_address_text(void *o, MsString *out) {
@@ -469,10 +466,7 @@ void msstd_serve_rt_worker_adopt(void *w_o, int64_t raw) {
   }
   ServeWorker *w = (ServeWorker *)w_o;
   void *nc = NULL;
-  MsErr err = {0};
-  const uint8_t st = msstd_net_connection_adopt(raw, &nc, &err);
-  ms_err_release(&err);
-  if (st != MS_STATUS_OK) {
+  if (msstd_net_connection_adopt(raw, &nc, NULL) != MS_STATUS_OK) {
     msstd_net_pending_release(raw);
     return;
   }
@@ -488,11 +482,9 @@ int64_t ms_serve_rt_conn_get(const void *p, int64_t which) {
   switch (which) {
     case 6: return c->worker->shared->has_tls;
     case 7: return c->h2 ? 1 : 0;
-    case 8: return c->resumed ? 1 : 0;
     case 9: return c->worker->closing ? 1 : 0;
     case 10: return c->eof ? 1 : 0;
     case 11: return c->cancelled ? 1 : 0;
-    case 12: return c->taken ? 1 : 0;
     case 13: return atomic_load(&c->h2_state) == H2_HANDED ? 1 : 0;
     case 14: return (int64_t)(c->in.len - c->in_pos);
     default: return 0;
@@ -523,26 +515,22 @@ void ms_serve_rt_conn_set(void *p, int64_t which, int64_t val) {
     if (val == 0 && c->net_conn != NULL) ms_net_core_rouse_reader(ms_net_handle_core(c->net_conn));
   }
 }
-static uint8_t ms_serve_rt_conn_admit(void *p) {
+uint8_t ms_serve_rt_conn_slot(void *p, uint8_t on) {
   ServeRtShared *s = ((ServeRtConn *)p)->worker->shared;
-  if (s->limits[0] < 0) return 1;
+  if (s->limits[0] < 0) return on ? 1 : 0;
+  if (!on) {
+    atomic_fetch_sub(&s->admitted, 1);
+    return 0;
+  }
   if (atomic_fetch_add(&s->admitted, 1) < (size_t)s->limits[0]) return 1;
   atomic_fetch_sub(&s->admitted, 1);
   return 0;
 }
-static void ms_serve_rt_conn_unadmit(void *p) {
-  ServeRtShared *s = ((ServeRtConn *)p)->worker->shared;
-  if (s->limits[0] >= 0) atomic_fetch_sub(&s->admitted, 1);
-}
-uint8_t ms_serve_rt_conn_slot(void *p, uint8_t on) {
-  if (on) return ms_serve_rt_conn_admit(p);
-  ms_serve_rt_conn_unadmit(p);
-  return 0;
-}
-static void ms_serve_rt_conn_idle_list(void *p) {
+uint8_t ms_serve_rt_conn_idle(void *p, uint8_t on) {
+  if (!on) return ms_serve_rt_conn_idle_unlist(p);
   ServeRtConn *c = p;
   ServeIdle *idle = c->worker->idle;
-  if (idle == NULL || c->listed) return;
+  if (idle == NULL || c->listed) return 0;
   ms_spin_lock(&idle->lock);
   if (idle->count == idle->capacity) {
     idle->capacity = idle->capacity == 0 ? 16 : idle->capacity * 2;
@@ -553,10 +541,6 @@ static void ms_serve_rt_conn_idle_list(void *p) {
   c->listed = true;
   atomic_store(&idle->waiting, idle->count);
   ms_spin_unlock(&idle->lock);
-}
-uint8_t ms_serve_rt_conn_idle(void *p, uint8_t on) {
-  if (!on) return ms_serve_rt_conn_idle_unlist(p);
-  ms_serve_rt_conn_idle_list(p);
   return 0;
 }
 uint8_t ms_serve_rt_conn_handshake(void *p) {
@@ -566,9 +550,7 @@ uint8_t ms_serve_rt_conn_handshake(void *p) {
   const int64_t timeout_ns = s->limits[4];
   MsNetCore *core = ms_net_handle_core(c->net_conn);
   core->tls_ctx = ms_net_tls_ctx_retain(s->tls_ctx);
-  MsErr err = {0};
-  const uint8_t st = ms_net_tls_serve(core, timeout_ns < 0 ? HANDSHAKE_NS : timeout_ns, &err);
-  ms_err_release(&err);
+  const uint8_t st = ms_net_tls_serve(core, timeout_ns < 0 ? HANDSHAKE_NS : timeout_ns, NULL);
   if (st == MS_STATUS_OK) c->h2 = ms_span_is_text(ms_net_tls_alpn(core->tls), "h2");
   return st;
 }
@@ -603,9 +585,7 @@ uint8_t ms_serve_rt_conn_fill(void *p, int64_t deadline_ns) {
     c->in.len = k;
     c->in_pos = 0;
   }
-  MsErr err = {0};
-  const uint8_t st = ms_net_connection_append(c->net_conn, left_until(deadline_ns), &c->in, &err);
-  ms_err_release(&err);
+  const uint8_t st = ms_net_connection_append(c->net_conn, left_until(deadline_ns), &c->in);
   if (st == MS_STATUS_NONE) c->eof = true;
   return st;
 }
@@ -613,28 +593,15 @@ uint8_t ms_serve_rt_conn_write_ptr(void *p, const uint8_t *ptr, int64_t len, int
   if (len <= 0) return MS_STATUS_OK;
   ServeRtConn *c = p;
   const MsBytes view = ms_bytes_view(ms_span_of(ptr, (size_t)len));
-  MsErr err = {0};
-  const uint8_t st =
-      msstd_net_connection_write_bytes(c->net_conn, &view, deadline_ns >= 0, left_until(deadline_ns), &err);
-  ms_err_release(&err);
-  return st;
-}
-static void conn_shutdown_write(void *p) {
-  ServeRtConn *c = p;
-  if (c->cancelled || c->net_conn == NULL) return;
-  MsErr err = {0};
-  (void)msstd_net_connection_shutdown_write(c->net_conn, &err);
-  ms_err_release(&err);
-}
-static void conn_close(void *p) {
-  ServeRtConn *c = p;
-  if (c->net_conn != NULL) msstd_net_handle_close(c->net_conn);
+  return msstd_net_connection_write_bytes(c->net_conn, &view, deadline_ns >= 0, left_until(deadline_ns), NULL);
 }
 void ms_serve_rt_conn_end(void *p, uint8_t close) {
+  ServeRtConn *c = p;
+  if (c->net_conn == NULL) return;
   if (close)
-    conn_close(p);
-  else
-    conn_shutdown_write(p);
+    msstd_net_handle_close(c->net_conn);
+  else if (!c->cancelled)
+    (void)msstd_net_connection_shutdown_write(c->net_conn, NULL);
 }
 void *msstd_serve_rt_conn_hijack(void *p) {
   ServeRtConn *c = p;

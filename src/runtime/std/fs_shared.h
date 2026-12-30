@@ -86,9 +86,20 @@ static inline void ms_fs_append_lossy(MsStrBuild *out, MsSpan bytes) {
     at += r.width;
   }
 }
-static inline bool ms_fs_limit(uint8_t present, uint64_t value, int64_t *out) {
-  *out = present == 0 ? MS_FS_UNLIMITED : (value > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)value);
-  return true;
+static inline MsSpan ms_fs_safe_span(MsSpan bytes, MsStrBuild *buf) {
+  if (bytes.len == 0 || ms_fs_text_ok(bytes)) return bytes;
+  ms_fs_append_lossy(buf, bytes);
+  return ms_strbuild_span(buf);
+}
+static inline uint8_t ms_fs_wait_fd(int fd, bool wr, bool check_limit, MsErr *err) {
+  const uint32_t r = ms_task_wait_fd(fd, wr ? MS_WAIT_WRITE : MS_WAIT_READ, -1);
+  if ((r & MS_WAIT_CANCELLED) != 0) return ms_std_text("cancelled", err);
+  if ((r & MS_WAIT_TIMEOUT) != 0 || (check_limit && ms_task_read_limit_passed()))
+    return ms_std_status(MS_STATUS_TIMED_OUT, err);
+  return MS_STATUS_OK;
+}
+static inline int64_t ms_fs_limit(uint8_t present, uint64_t value) {
+  return present == 0 ? MS_FS_UNLIMITED : (value > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)value);
 }
 /* One blocking read or write of up to `size` bytes at `at` (-1: the current offset), retried when a signal cuts
  * it short: the byte count, or a libuv error. */

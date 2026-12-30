@@ -138,23 +138,16 @@ static void emit(Text *t, uint32_t shape_idx, const uint8_t *slot, int depth, bo
     return;
   }
   switch (shape->kind) {
-    case MS_SHAPE_LIST: {
-      const MsList *list = AT(MsList, value);
-      const MsShape *el = ms_shape_at(t->table, shape->elem);
-      ms_strbuild_append_byte(&t->out, '[');
-      for (size_t i = 0; i < list->len; i++) {
-        if (i > 0) ms_strbuild_append_text(&t->out, ", ");
-        emit_element(t, shape->elem, (const uint8_t *)list->ptr + i * el->size, depth);
-        if (ms_unwinding()) return;
-      }
-      ms_strbuild_append_byte(&t->out, ']');
-      return;
-    }
+    case MS_SHAPE_LIST:
     case MS_SHAPE_ARRAY: {
+      const bool is_list = shape->kind == MS_SHAPE_LIST;
+      const uint8_t *base = is_list ? AT(MsList, value)->ptr : value;
+      const size_t len = is_list ? AT(MsList, value)->len : shape->count;
+      const size_t stride = is_list ? ms_shape_at(t->table, shape->elem)->size : shape->extra;
       ms_strbuild_append_byte(&t->out, '[');
-      for (size_t i = 0; i < shape->count; i++) {
+      for (size_t i = 0; i < len; i++) {
         if (i > 0) ms_strbuild_append_text(&t->out, ", ");
-        emit_element(t, shape->elem, value + i * shape->extra, depth);
+        emit_element(t, shape->elem, base + i * stride, depth);
         if (ms_unwinding()) return;
       }
       ms_strbuild_append_byte(&t->out, ']');
@@ -370,16 +363,17 @@ void msstd_sh_json_hook(const void *t, int64_t idx, const void *slot, int64_t li
   *lost_out = ctx.lost;
   *out = ctx.out;
 }
+static bool pause_unwind(void) {
+  if (!ms_unwinding()) return false;
+  msrt_unwinding_pause();
+  ms_shield_enter();
+  return true;
+}
 int32_t msstd_jr_run_default(const void *t, int64_t mem_idx, void *slot, const void *base) {
   const MsShapeTable *tb = t;
   if (tb->defaults == NULL) return 0;
   tb->defaults[mem_idx](slot, base);
-  if (ms_unwinding()) {
-    msrt_unwinding_pause();
-    ms_shield_enter();
-    return -1;
-  }
-  return 1;
+  return pause_unwind() ? -1 : 1;
 }
 void msstd_jr_drop_slot(const void *t, int64_t idx, void *slot) {
   const MsShape *s = ms_shape_at(t, (uint32_t)idx);
@@ -394,17 +388,12 @@ void *msstd_jr_shared_alloc(const void *t, int64_t elem_idx) {
 }
 void msstd_jr_list_op(int32_t op, void *slot, const void *t, int64_t elem_idx, int64_t count, int64_t *elem_sz_out) {
   const MsTypeDesc *el = desc_of(t, (uint32_t)elem_idx);
-  if (op == 0) {
+  if (op == 0 || op == 2) {
     MsList list = {0};
+    if (op == 2) memcpy(&list, slot, sizeof list);
     ms_list_reserve(&list, el->size, (size_t)count);
     memcpy(slot, &list, sizeof list);
-    *elem_sz_out = (int64_t)el->size;
-  } else if (op == 2) {
-    MsList list;
-    memcpy(&list, slot, sizeof list);
-    ms_list_reserve(&list, el->size, (size_t)count);
-    memcpy(slot, &list, sizeof list);
-    *elem_sz_out = (int64_t)list.cap;
+    *elem_sz_out = op == 0 ? (int64_t)el->size : (int64_t)list.cap;
   } else
     ms_list_drop_desc(slot, el);
 }
@@ -423,19 +412,10 @@ int32_t msstd_jr_map_op(int32_t op, void *slot, const void *t, int64_t ki, int64
   }
   if (v == NULL) {
     ms_map_insert(slot, k, NULL, a, NULL);
-    if (ms_unwinding()) {
-      msrt_unwinding_pause();
-      ms_shield_enter();
-      return -1;
-    }
-    return 1;
+    return pause_unwind() ? -1 : 1;
   }
   if (ms_map_insert_if_absent(slot, k, v, a, b)) return 1;
-  const bool unwound = ms_unwinding();
-  if (unwound) {
-    msrt_unwinding_pause();
-    ms_shield_enter();
-  }
+  const bool unwound = pause_unwind();
   ms_slot_drop(k, a);
   ms_slot_drop(v, b);
   return unwound ? -1 : 0;
@@ -462,7 +442,7 @@ uint8_t msstd_json_w_value(void *writer, const MsShapeTable *table, const void *
 uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8_t has_max_bytes, int64_t max_bytes,
                              uint8_t has_indent, int64_t indent, uint8_t strict, uint8_t html_safe, MsString *out,
                              MsErr *err) {
-  if (err != NULL) ms_err_set(err, ms_string_empty());
+  ms_err_set(err, ms_string_empty());
   const JsonWriteCb cb = (JsonWriteCb)atomic_load_explicit(&g_w_cb, memory_order_acquire);
   if (cb == NULL) return MS_STATUS_FAILED;
   uint8_t lost = 0, ok_w = 0;
@@ -479,34 +459,14 @@ uint8_t msstd_json_stringify(const MsShapeTable *table, const void *value, uint8
                             .out = out};
   return cb(&req);
 }
-uint8_t msstd_json_parse_tree(const MsString *text, uint8_t has_b, int64_t max_b, uint8_t has_d, int64_t max_d,
-                              uint8_t has_v, int64_t max_v, const MsTypeDesc *desc, JsonCtorFn ctor, uint8_t *out,
-                              MsErr *err) {
-  if (err != NULL) ms_err_set(err, ms_string_empty());
-  const JsonTreeCb cb = (JsonTreeCb)atomic_load_explicit(&g_tree_cb, memory_order_acquire);
-  if (cb == NULL) return MS_STATUS_FAILED;
-  const JsonReadReq req = {.text = text,
-                           .has_b = has_b,
-                           .max_b = max_b,
-                           .has_d = has_d,
-                           .max_d = max_d,
-                           .has_v = has_v,
-                           .max_v = max_v,
-                           .desc = desc,
-                           .ctor = (const void *)(uintptr_t)ctor,
-                           .out = out,
-                           .err = err};
-  return cb(&req);
-}
 uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8_t has_b, int64_t max_b, uint8_t has_d,
                           int64_t max_d, uint8_t has_v, int64_t max_v, uint8_t ignore_unknown, void *out, MsErr *err) {
-  if (err != NULL) ms_err_set(err, ms_string_empty());
+  ms_err_set(err, ms_string_empty());
   const MsShape *root = ms_shape_at(table, table->image->root);
   const MsShapeHook *hook = ms_shape_hook(table, table->image->root);
-  if ((root->flags & MS_SHAPE_JSON_TREE) != 0 && root->kind == MS_SHAPE_ALTERNATIVE && hook != NULL &&
-      hook->tree_ctor != NULL && hook->desc != NULL)
-    return msstd_json_parse_tree(text, has_b, max_b, has_d, max_d, has_v, max_v, hook->desc, hook->tree_ctor, out, err);
-  const JsonDecodeCb cb = (JsonDecodeCb)atomic_load_explicit(&g_dec_cb, memory_order_acquire);
+  const bool is_tree = (root->flags & MS_SHAPE_JSON_TREE) != 0 && root->kind == MS_SHAPE_ALTERNATIVE && hook != NULL &&
+                       hook->tree_ctor != NULL && hook->desc != NULL;
+  const JsonReadCb cb = (JsonReadCb)atomic_load_explicit(is_tree ? &g_tree_cb : &g_dec_cb, memory_order_acquire);
   if (cb == NULL) return MS_STATUS_FAILED;
   const JsonReadReq req = {.text = text,
                            .has_b = has_b,
@@ -515,12 +475,14 @@ uint8_t msstd_json_decode(const MsShapeTable *table, const MsString *text, uint8
                            .max_d = max_d,
                            .has_v = has_v,
                            .max_v = max_v,
-                           .table = table,
-                           .ignore_unknown = ignore_unknown,
+                           .table = is_tree ? NULL : table,
+                           .desc = is_tree ? hook->desc : NULL,
+                           .ctor = is_tree ? (const void *)(uintptr_t)hook->tree_ctor : NULL,
+                           .ignore_unknown = is_tree ? 0 : ignore_unknown,
                            .out = out,
                            .err = err};
   const uint8_t st = cb(&req);
-  if (st == 255) {
+  if (!is_tree && st == 255) {
     ms_shield_exit();
     msrt_unwinding_resume();
     return MS_STATUS_FAILED;

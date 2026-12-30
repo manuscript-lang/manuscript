@@ -670,12 +670,11 @@ int64_t msrt_fd_prep(int64_t fd, int64_t flags, int64_t *file_left) {
   if (fd < 0) return 0;
   int64_t res = (flags & 8) != 0 && ms_sys_fd_set_nonblocking((int)fd, true) ? 1 : 0;
   if ((flags & 1) != 0) {
-    uv_fs_t r;
-    if (uv_fs_fstat(NULL, &r, (uv_file)fd, NULL) == 0 && (r.statbuf.st_mode & S_IFMT) == S_IFREG) {
+    uv_stat_t st;
+    if (ms_fs_fstat((uv_file)fd, &st) == 0 && is_regular(&st)) {
       res |= 2;
-      *file_left = (int64_t)r.statbuf.st_size;
+      *file_left = (int64_t)st.st_size;
     }
-    uv_fs_req_cleanup(&r);
   }
   return res;
 }

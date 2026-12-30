@@ -29,22 +29,20 @@ _Static_assert(offsetof(MsFsEvent, kind) == 24, "MsFsEvent layout");
 typedef struct MsHostMetrics {
   uint64_t total_memory;
   uint64_t free_memory;
-  uint64_t available_memory;
   int64_t uptime_nanos;
   double load_1;
   double load_5;
   double load_15;
   uint64_t available_parallelism;
 } MsHostMetrics;
-_Static_assert(sizeof(MsHostMetrics) == 64, "MsHostMetrics size");
+_Static_assert(sizeof(MsHostMetrics) == 56, "MsHostMetrics size");
 _Static_assert(offsetof(MsHostMetrics, total_memory) == 0, "MsHostMetrics layout");
 _Static_assert(offsetof(MsHostMetrics, free_memory) == 8, "MsHostMetrics layout");
-_Static_assert(offsetof(MsHostMetrics, available_memory) == 16, "MsHostMetrics layout");
-_Static_assert(offsetof(MsHostMetrics, uptime_nanos) == 24, "MsHostMetrics layout");
-_Static_assert(offsetof(MsHostMetrics, load_1) == 32, "MsHostMetrics layout");
-_Static_assert(offsetof(MsHostMetrics, load_5) == 40, "MsHostMetrics layout");
-_Static_assert(offsetof(MsHostMetrics, load_15) == 48, "MsHostMetrics layout");
-_Static_assert(offsetof(MsHostMetrics, available_parallelism) == 56, "MsHostMetrics layout");
+_Static_assert(offsetof(MsHostMetrics, uptime_nanos) == 16, "MsHostMetrics layout");
+_Static_assert(offsetof(MsHostMetrics, load_1) == 24, "MsHostMetrics layout");
+_Static_assert(offsetof(MsHostMetrics, load_5) == 32, "MsHostMetrics layout");
+_Static_assert(offsetof(MsHostMetrics, load_15) == 40, "MsHostMetrics layout");
+_Static_assert(offsetof(MsHostMetrics, available_parallelism) == 48, "MsHostMetrics layout");
 
 typedef struct MsIfRow {
   MsString name;

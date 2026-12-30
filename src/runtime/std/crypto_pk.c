@@ -41,19 +41,27 @@ static Kind ec_kind(EVP_PKEY *key) {
   return K_NONE;
 }
 
+/* Encodes `key` as PKCS#8 DER into `*out`; returns length > 0 on success. Caller must OPENSSL_clear_free. */
+static int encode_pkcs8(EVP_PKEY *key, uint8_t **out) {
+  PKCS8_PRIV_KEY_INFO *info = EVP_PKEY2PKCS8(key);
+  if (info == NULL) return -1;
+  const int n = i2d_PKCS8_PRIV_KEY_INFO(info, out);
+  PKCS8_PRIV_KEY_INFO_free(info);
+  if (n <= 0 || *out == NULL) {
+    if (*out != NULL) OPENSSL_clear_free(*out, n > 0 ? (size_t)n : 0);
+    *out = NULL;
+    return -1;
+  }
+  return n;
+}
+
 /* True when `pkey` encodes to exactly `der` as PKCS#8. */
 static bool pkcs8_equal(EVP_PKEY *pkey, MsSpan der) {
-  PKCS8_PRIV_KEY_INFO *again = EVP_PKEY2PKCS8(pkey);
-  if (again == NULL) return false;
   uint8_t *enc = NULL;
-  const int n = i2d_PKCS8_PRIV_KEY_INFO(again, &enc);
-  PKCS8_PRIV_KEY_INFO_free(again);
-  if (enc == NULL) return false;
-  const bool same = n >= 0 && (size_t)n == der.len && (der.len == 0 || CRYPTO_memcmp(enc, der.ptr, der.len) == 0);
-  if (n > 0)
-    OPENSSL_clear_free(enc, (size_t)n);
-  else
-    OPENSSL_free(enc);
+  const int n = encode_pkcs8(pkey, &enc);
+  if (n <= 0) return false;
+  const bool same = (size_t)n == der.len && CRYPTO_memcmp(enc, der.ptr, der.len) == 0;
+  OPENSSL_clear_free(enc, (size_t)n);
   return same;
 }
 
@@ -118,54 +126,34 @@ static Key parse_public(MsSpan v) {
 
 /* ---- generation and export ---- */
 
-static uint8_t export_pkcs8(EVP_PKEY *key, MsBytes *out, MsErr *err) {
-  PKCS8_PRIV_KEY_INFO *info = EVP_PKEY2PKCS8(key);
-  if (info == NULL) return fail(MS_STATUS_INVALID_INPUT, err);
+static uint8_t generate_pkcs8(const char *alg, int rsa_bits, int ec_nid, MsBytes *out, MsErr *err) {
+  EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, alg, NULL);
+  if (ctx == NULL) return fail(MS_STATUS_INVALID_INPUT, err);
+  EVP_PKEY *key = NULL;
+  bool ok = EVP_PKEY_keygen_init(ctx) == 1;
+  if (ok && rsa_bits > 0) ok = EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, rsa_bits) > 0;
+  if (ok && ec_nid != 0) ok = EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx, ec_nid) > 0;
+  if (ok) ok = EVP_PKEY_generate(ctx, &key) == 1;
+  EVP_PKEY_CTX_free(ctx);
   uint8_t *der = NULL;
-  const int n = i2d_PKCS8_PRIV_KEY_INFO(info, &der);
-  PKCS8_PRIV_KEY_INFO_free(info);
-  if (n <= 0 || der == NULL) {
-    if (der != NULL) OPENSSL_clear_free(der, n > 0 ? (size_t)n : 0);
-    return fail(MS_STATUS_INVALID_INPUT, err);
-  }
+  const int n = ok && key != NULL ? encode_pkcs8(key, &der) : -1;
+  EVP_PKEY_free(key);
+  if (n <= 0) return fail(MS_STATUS_INVALID_INPUT, err);
   const uint8_t status = finish_bytes(der, (size_t)n, out);
   OPENSSL_clear_free(der, (size_t)n);
   return status;
 }
 
-static uint8_t export_generated(EVP_PKEY *key, bool generated, MsBytes *out, MsErr *err) {
-  if (!generated || key == NULL) {
-    EVP_PKEY_free(key);
-    return fail(MS_STATUS_INVALID_INPUT, err);
-  }
-  const uint8_t status = export_pkcs8(key, out, err);
-  EVP_PKEY_free(key);
-  return status;
-}
-
 uint8_t ms_rsa_generate(int64_t bits, MsBytes *out, MsErr *err) {
   if (bits < RSA_MIN_BITS || bits > RSA_MAX_BITS) return fail(MS_STATUS_INVALID_INPUT, err);
-  EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "RSA", NULL);
-  if (ctx == NULL) return fail(MS_STATUS_INVALID_INPUT, err);
-  EVP_PKEY *key = NULL;
-  const bool generated = EVP_PKEY_keygen_init(ctx) == 1 && EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, (int)bits) > 0 &&
-                         EVP_PKEY_generate(ctx, &key) == 1;
-  EVP_PKEY_CTX_free(ctx);
-  return export_generated(key, generated, out, err);
+  return generate_pkcs8("RSA", (int)bits, 0, out, err);
 }
 
 uint8_t ms_ec_generate(int64_t curve, MsBytes *out, MsErr *err) {
   static const int nids[] = {NID_X9_62_prime256v1, NID_secp384r1, NID_secp521r1};
   if (curve < 0 || curve > MS_CURVE_X25519) return fail(MS_STATUS_INVALID_INPUT, err);
   const bool x25519 = curve == MS_CURVE_X25519;
-  EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, x25519 ? "X25519" : "EC", NULL);
-  if (ctx == NULL) return fail(MS_STATUS_INVALID_INPUT, err);
-  EVP_PKEY *key = NULL;
-  const bool generated = EVP_PKEY_keygen_init(ctx) == 1 &&
-                         (x25519 || EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx, nids[curve]) > 0) &&
-                         EVP_PKEY_generate(ctx, &key) == 1;
-  EVP_PKEY_CTX_free(ctx);
-  return export_generated(key, generated, out, err);
+  return generate_pkcs8(x25519 ? "X25519" : "EC", 0, x25519 ? 0 : nids[curve], out, err);
 }
 
 /* The SubjectPublicKeyInfo of a private key. */
@@ -338,11 +326,19 @@ uint8_t ms_ecdh(const MsBytes *private_key, const MsBytes *peer_public_key, MsBy
 
 /* ---- RSA OAEP ---- */
 
-static uint8_t rsa_oaep(Key key, const EVP_MD *md, bool encrypt, MsSpan in, uint8_t fail_status, MsBytes *out,
-                        MsErr *err) {
-  const int max = key.pkey != NULL ? EVP_PKEY_get_size(key.pkey) : 0;
+uint8_t ms_rsa_oaep(uint8_t encrypt, const MsBytes *key_b, int64_t alg, const MsBytes *data, MsBytes *out, MsErr *err) {
+  const EVP_MD *md = md_of(alg);
+  if (md == NULL) return fail(MS_STATUS_UNSUPPORTED, err);
+  const Key key =
+      encrypt != 0 ? rsa_public_checked(parse_public(ms_bytes_span(key_b))) : parse_private(ms_bytes_span(key_b));
+  if (key.pkey == NULL || key.kind != K_RSA) {
+    EVP_PKEY_free(key.pkey);
+    return fail(MS_STATUS_INVALID_INPUT, err);
+  }
+  const uint8_t fail_status = encrypt != 0 ? MS_STATUS_INVALID_INPUT : MS_STATUS_AUTHENTICATION_FAILED;
+  const int max = EVP_PKEY_get_size(key.pkey);
   EVP_PKEY_CTX *ctx = max > 0 ? EVP_PKEY_CTX_new(key.pkey, NULL) : NULL;
-  const bool ready = ctx != NULL && (encrypt ? EVP_PKEY_encrypt_init(ctx) : EVP_PKEY_decrypt_init(ctx)) == 1 &&
+  const bool ready = ctx != NULL && (encrypt != 0 ? EVP_PKEY_encrypt_init(ctx) : EVP_PKEY_decrypt_init(ctx)) == 1 &&
                      EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_OAEP_PADDING) == 1 &&
                      EVP_PKEY_CTX_set_rsa_oaep_md(ctx, md) == 1 && EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1;
   if (!ready) {
@@ -350,35 +346,17 @@ static uint8_t rsa_oaep(Key key, const EVP_MD *md, bool encrypt, MsSpan in, uint
     EVP_PKEY_free(key.pkey);
     return fail(fail_status, err);
   }
+  const MsSpan in = ms_bytes_span(data);
   uint8_t *buf = ms_alloc((size_t)max);
   size_t n = (size_t)max;
-  const bool ok = (encrypt ? EVP_PKEY_encrypt : EVP_PKEY_decrypt)(ctx, buf, &n, crypto_non_null(in), in.len) == 1;
+  const bool ok = (encrypt != 0 ? EVP_PKEY_encrypt : EVP_PKEY_decrypt)(ctx, buf, &n, crypto_non_null(in), in.len) == 1;
   EVP_PKEY_CTX_free(ctx);
   EVP_PKEY_free(key.pkey);
   if (!ok) {
-    if (!encrypt) OPENSSL_cleanse(buf, (size_t)max);
+    if (encrypt == 0) OPENSSL_cleanse(buf, (size_t)max);
     ms_free(buf);
     return fail(fail_status, err);
   }
-  if (!encrypt && n < (size_t)max) OPENSSL_cleanse(buf + n, (size_t)max - n);
+  if (encrypt == 0 && n < (size_t)max) OPENSSL_cleanse(buf + n, (size_t)max - n);
   return take_bytes(buf, n, (size_t)max, out);
-}
-
-uint8_t ms_rsa_encrypt(const MsBytes *public_key, int64_t alg, const MsBytes *message, MsBytes *out, MsErr *err) {
-  const EVP_MD *md = md_of(alg);
-  if (md == NULL) return fail(MS_STATUS_UNSUPPORTED, err);
-  const Key key = rsa_public_checked(parse_public(ms_bytes_span(public_key)));
-  if (key.pkey == NULL) return fail(MS_STATUS_INVALID_INPUT, err);
-  return rsa_oaep(key, md, true, ms_bytes_span(message), MS_STATUS_INVALID_INPUT, out, err);
-}
-
-uint8_t ms_rsa_decrypt(const MsBytes *private_key, int64_t alg, const MsBytes *ciphertext, MsBytes *out, MsErr *err) {
-  const EVP_MD *md = md_of(alg);
-  if (md == NULL) return fail(MS_STATUS_UNSUPPORTED, err);
-  const Key key = parse_private(ms_bytes_span(private_key));
-  if (key.pkey == NULL || key.kind != K_RSA) {
-    EVP_PKEY_free(key.pkey);
-    return fail(MS_STATUS_INVALID_INPUT, err);
-  }
-  return rsa_oaep(key, md, false, ms_bytes_span(ciphertext), MS_STATUS_AUTHENTICATION_FAILED, out, err);
 }

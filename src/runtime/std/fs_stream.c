@@ -95,10 +95,7 @@ static uint8_t run_wait_fd(const MsStream *s, bool wr, MsErr *err) {
     if (ms_std_cancelled()) return ms_std_text("cancelled", err);
     return ms_task_read_limit_passed() ? ms_std_status(MS_STATUS_TIMED_OUT, err) : MS_STATUS_OK;
   }
-  const uint32_t r = ms_task_wait_fd(s->fd, wr ? MS_WAIT_WRITE : MS_WAIT_READ, -1);
-  if ((r & MS_WAIT_CANCELLED) != 0) return ms_std_text("cancelled", err);
-  if ((r & MS_WAIT_TIMEOUT) != 0 || ms_task_read_limit_passed()) return ms_std_status(MS_STATUS_TIMED_OUT, err);
-  return MS_STATUS_OK;
+  return ms_fs_wait_fd(s->fd, wr, true, err);
 }
 static uint8_t stream_xfer(const MsStream *s, IoJob *j, const char *op, bool text_err, size_t *done, MsErr *err) {
   j->fd = s->fd;
@@ -145,11 +142,7 @@ uint8_t msstd_fs_open(const MsBytes *path, int64_t mode_code, int64_t mode, void
   }
   if (j.found && j.status == MS_STATUS_OK) {
     MsStrBuild safe = ms_strbuild_new();
-    MsSpan name = j.path;
-    if (name.len != 0 && !ms_fs_text_ok(name)) {
-      ms_fs_append_lossy(&safe, name);
-      name = ms_strbuild_span(&safe);
-    }
+    const MsSpan name = ms_fs_safe_span(j.path, &safe);
     MsStream *s = ms_alloc_zeroed(sizeof *s);
     MsOpenFile *f = ms_alloc_zeroed(sizeof *f);
     uv_stat_t st;
@@ -212,27 +205,9 @@ uint8_t ms_io_read(void *h, int64_t off, uint8_t pos, uint8_t eof, uint64_t cap,
   if (cap == 0) return MS_STATUS_OK;
   const bool loop_fill = eof == 0 && (pos != 0 || !s->waitable);
   const int64_t start = pos != 0 ? off : stream_offset(s);
-  const size_t step_cap = cap < (uint64_t)STREAM_CHUNK ? (size_t)cap : (size_t)STREAM_CHUNK;
-  if (!loop_fill) {
-    uint8_t *buf = ms_alloc(step_cap);
-    IoJob j = {.at = start, .buf = buf, .len = step_cap, .loop_fill = false};
-    size_t n = 0;
-    st = stream_xfer(s, &j, "read", eof != 0, &n, err);
-    if (st != MS_STATUS_OK) {
-      ms_free(buf);
-      return st;
-    }
-    if (pos == 0) stream_advance(s, start, (int64_t)n, false);
-    if (n == 0) {
-      ms_free(buf);
-      return eof != 0 ? ms_std_status(MS_STATUS_NONE, err) : MS_STATUS_OK;
-    }
-    *out = (MsBytes){.ptr = buf, .len = n, .cap = step_cap};
-    return MS_STATUS_OK;
-  }
-  size_t bcap = step_cap, total = 0;
+  size_t bcap = cap < (uint64_t)STREAM_CHUNK ? (size_t)cap : (size_t)STREAM_CHUNK, total = 0;
   uint8_t *buf = ms_alloc(bcap);
-  while ((uint64_t)total < cap) {
+  do {
     const uint64_t rem = cap - (uint64_t)total;
     const size_t want = rem < (uint64_t)STREAM_CHUNK ? (size_t)rem : (size_t)STREAM_CHUNK;
     if (total + want > bcap) {
@@ -242,20 +217,20 @@ uint8_t ms_io_read(void *h, int64_t off, uint8_t pos, uint8_t eof, uint64_t cap,
       buf = ms_realloc(buf, ncap);
       bcap = ncap;
     }
-    IoJob j = {.at = start >= 0 ? start + (int64_t)total : -1, .buf = buf + total, .len = want, .loop_fill = true};
+    IoJob j = {.at = start >= 0 ? start + (int64_t)total : -1, .buf = buf + total, .len = want, .loop_fill = loop_fill};
     size_t n = 0;
-    st = stream_xfer(s, &j, "read", false, &n, err);
+    st = stream_xfer(s, &j, "read", eof != 0, &n, err);
     if (st != MS_STATUS_OK) {
       ms_free(buf);
       return st;
     }
     total += n;
     if (n < want) break;
-  }
+  } while (loop_fill && (uint64_t)total < cap);
   if (pos == 0) stream_advance(s, start, (int64_t)total, false);
   if (total == 0) {
     ms_free(buf);
-    return MS_STATUS_OK;
+    return eof != 0 ? ms_std_status(MS_STATUS_NONE, err) : MS_STATUS_OK;
   }
   *out = (MsBytes){.ptr = buf, .len = total, .cap = bcap};
   return MS_STATUS_OK;
@@ -296,46 +271,38 @@ uint8_t msstd_fs_file_write(void *h, int64_t offset, const MsBytes *data, uint8_
 }
 uint8_t msstd_io_close(void *h, MsErr *err) { return stream_close(stream_of(h), err); }
 
-typedef struct ReadFileJob {
-  uv_file fd;
-  int64_t at, max;
-  MsBytes data;
-  uint8_t status;
-  MsErr err;
-} ReadFileJob;
 static void read_file_job(void *d) {
-  ReadFileJob *j = d;
+  FsJob *j = d;
   uv_stat_t st;
   const bool have = ms_fs_fstat(j->fd, &st) == 0;
-  j->status = ms_fs_read_limited(j->fd, j->max, false, have ? &st : NULL, j->at < 0 ? NULL : &j->at, &j->data, &j->err);
+  j->status = ms_fs_read_limited(j->fd, j->b, false, have ? &st : NULL, j->a < 0 ? NULL : &j->a, &j->data, &j->err);
 }
 uint8_t ms_fs_file_read_whole(void *h, uint8_t has_max, uint64_t max, MsBytes *out, MsErr *err) {
   MsBytes data = {0};
   *out = (MsBytes){0};
   MsStream *s = stream_of(h);
-  int64_t lim = 0;
-  if (!ms_fs_limit(has_max, max, &lim)) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+  const int64_t lim = ms_fs_limit(has_max, max);
   uint8_t st = stream_admit(s, MS_ACCESS_READ, err);
   if (st != MS_STATUS_OK) return st;
   if (!s->waitable) {
-    ReadFileJob j = {.fd = s->fd, .at = stream_offset(s), .max = lim};
+    FsJob j = fs_job(ms_span_of(NULL, 0));
+    j.fd = s->fd;
+    j.a = stream_offset(s);
+    j.b = lim;
     if (ms_pool_on_thread())
       read_file_job(&j);
     else if (ms_pool_run_shielded(read_file_job, &j) != MS_POOL_DONE) {
       ms_err_release(&j.err);
       j.status = ms_std_text("cancelled", &j.err);
     }
-    if (j.at >= 0 && s->file != NULL) atomic_store(&s->file->at, j.at);
-    if (j.status != MS_STATUS_OK) {
-      ms_bytes_free(&j.data);
-      *err = j.err;
-      if (ms_std_cancelled()) {
-        ms_err_release(err);
-        return MS_STATUS_CANCELLED;
-      }
-      return j.status;
+    j.fd = -1;
+    if (j.a >= 0 && s->file != NULL) atomic_store(&s->file->at, j.a);
+    if (j.status == MS_STATUS_OK) {
+      data = j.data;
+      j.data = (MsBytes){0};
     }
-    data = j.data;
+    st = ms_fs_finish(&j, ms_span_of(NULL, 0), err);
+    if (st != MS_STATUS_OK) return st;
   } else {
     uv_stat_t stat;
     const bool have = ms_fs_fstat(s->fd, &stat) == 0;

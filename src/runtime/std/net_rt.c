@@ -1,14 +1,8 @@
-/* runtime/std/net_rt.c: IP/CIDR codecs, the network loop (DNS and the HTTP client), socket handles, mutex,
- * and TLS sessions. */
+/* runtime/std/net_rt.c: socket handles, address formatting, and system DNS lookups. */
 #ifndef __APPLE__
 #define _POSIX_C_SOURCE 200809L
 #endif
-#include "runtime/std/shape_text.h"
 #include "runtime/std/net_rt.h"
-#include <openssl/err.h>
-#include <openssl/ssl.h>
-#include <openssl/x509_vfy.h>
-#include <openssl/x509v3.h>
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
@@ -21,13 +15,9 @@
 #include "base/alloc.h"
 #include "base/cstr.h"
 #include "base/utf8.h"
-#include "runtime/core/alloc.h"
 #include "runtime/core/task.h"
-#include "runtime/core/unwind.h"
+#include "runtime/io/io.h"
 #include "runtime/std/fail.h"
-#include "runtime/sys/sys.h"
-
-typedef struct MsHttpMutex MsHttpMutex;
 
 int64_t ms_net_timeout(uint8_t has_to, int64_t to) { return has_to != 0 && to >= 0 ? to : -1; }
 
@@ -74,7 +64,7 @@ MsNetCore *ms_net_handle_core(const void *h) {
   const MsNetHandle *s = (const MsNetHandle *)h;
   return s->generation == atomic_load(&s->core->generation) ? s->core : consumed_core();
 }
-static void *ms_net_handle_upgraded(const void *h) {
+void *ms_net_handle_upgraded(const void *h) {
   MsNetCore *c = ms_net_handle_core(h);
   atomic_fetch_add(&c->generation, 1);
   atomic_store(&c->ends, 1);
@@ -93,6 +83,7 @@ void *msstd_net_handle_share(const void *h) {
   return ms_net_handle_new(c);
 }
 void *msstd_net_handle_alias(const void *h) { return ms_net_handle_new(ms_net_handle_core(h)); }
+void ms_net_listener_set_tls(const void *listener, void *ctx) { ms_net_handle_core(listener)->tls_ctx = ctx; }
 
 void ms_net_address_text(const struct sockaddr *address, MsString *out) {
   if (address->sa_family == AF_UNIX) {
@@ -142,227 +133,77 @@ uint8_t ms_net_finish(int status, const char *operation, MsErr *err) {
   return ms_std_uv_text(status, operation, ms_span_of(NULL, 0), err);
 }
 
-enum { TLS_NAME_BYTES = 256, TLS_ERROR_BYTES = 160, TLS_MAX_IO = 0x7fffffff };
-struct MsNetTlsCtx {
-  SSL_CTX *ssl;
-  atomic_uint references;
-  bool server;
-  uint8_t *alpn;
-  size_t alpn_length;
-};
-/* A session reads and writes the socket itself; `lock` serializes the tasks, on any thread, that use it. */
-struct MsNetTls {
-  SSL *ssl;
-  MsSpin lock;
-  char error[TLS_ERROR_BYTES];
-};
-
-static int select_alpn(SSL *ssl, const unsigned char **out, unsigned char *out_len, const unsigned char *offered,
-                       unsigned int offered_len, void *arg) {
-  (void)ssl;
-  const MsNetTlsCtx *ctx = arg;
-  unsigned char *chosen = NULL;
-  if (SSL_select_next_proto(&chosen, out_len, ctx->alpn, (unsigned int)ctx->alpn_length, offered, offered_len) !=
-      OPENSSL_NPN_NEGOTIATED)
-    return SSL_TLSEXT_ERR_NOACK;
-  *out = chosen;
-  return SSL_TLSEXT_ERR_OK;
+/* ---- system DNS lookup on the I/O pool ---- */
+typedef struct Lookup {
+  char *name;
+  char service[8];
+  int family, status;
+  MsList found; /* struct sockaddr_storage, without repeats */
+} Lookup;
+static void lookup_free(void *data) {
+  Lookup *l = data;
+  ms_list_free(&l->found);
+  ms_free(l->name);
+  ms_free(l);
 }
-void ms_net_tls_ctx_setup(void *ssl_ctx, uint8_t server) {
-  SSL_CTX *ctx = ssl_ctx;
-  SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
-  SSL_CTX_set_mode(ctx, SSL_MODE_RELEASE_BUFFERS | SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
-  SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
-  SSL_CTX_set_num_tickets(ctx, 0);
-  SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_NO_COMPRESSION | SSL_OP_NO_RENEGOTIATION);
-  if (server == 0) SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
-}
-int32_t ms_net_tls_ctx_system_roots(void *ssl_ctx) {
-#ifdef _WIN32
-  return SSL_CTX_load_verify_store((SSL_CTX *)ssl_ctx, "org.openssl.winstore://") == 1 ? 1 : 0;
-#else
-  return SSL_CTX_set_default_verify_paths((SSL_CTX *)ssl_ctx) == 1 ? 1 : 0;
-#endif
-}
-MsNetTlsCtx *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const uint8_t *alpn,
-                                 int64_t alpn_len) {
-  MsNetTlsCtx *ctx = ms_alloc_zeroed(sizeof *ctx);
-  atomic_init(&ctx->references, 1);
-  ctx->ssl = ssl_ctx;
-  ctx->server = server != 0;
-  /* A peer that closes TCP without close_notify ends the stream, as most HTTPS peers do. */
-  SSL_CTX_set_options(ctx->ssl, SSL_OP_IGNORE_UNEXPECTED_EOF);
-  if (has_alpn != 0) {
-    if (alpn_len > 0) {
-      ctx->alpn = ms_alloc((size_t)alpn_len);
-      memcpy(ctx->alpn, alpn, (size_t)alpn_len);
-      ctx->alpn_length = (size_t)alpn_len;
-    }
-    if (ctx->server)
-      SSL_CTX_set_alpn_select_cb(ctx->ssl, select_alpn, ctx);
-    else if (SSL_CTX_set_alpn_protos(ctx->ssl, ctx->alpn, (unsigned int)ctx->alpn_length) != 0) {
-      ERR_clear_error();
-      ms_net_tls_ctx_release(ctx);
-      return NULL;
-    }
+static void lookup_run(void *data) {
+  Lookup *l = data;
+  const struct addrinfo hints = {.ai_family = l->family, .ai_socktype = SOCK_STREAM};
+  uv_getaddrinfo_t req;
+  l->status = uv_getaddrinfo(NULL, &req, NULL, l->name, l->service[0] != 0 ? l->service : NULL, &hints);
+  for (const struct addrinfo *e = l->status == 0 ? req.addrinfo : NULL; e != NULL; e = e->ai_next) {
+    struct sockaddr_storage addr = {0};
+    memcpy(&addr, e->ai_addr, e->ai_addrlen < sizeof addr ? e->ai_addrlen : sizeof addr);
+    const MsSpan key = ms_span_of((const uint8_t *)&addr, sizeof addr);
+    bool dup = false;
+    for (size_t i = 0; i < l->found.len && !dup; i++)
+      dup = ms_span_equal(ms_span_of(l->found.ptr + i * sizeof addr, sizeof addr), key);
+    if (!dup) ms_list_push(&l->found, sizeof addr, &addr);
   }
-  return ctx;
+  if (l->status == 0) uv_freeaddrinfo(req.addrinfo);
+  if (l->status == 0 && l->found.len == 0) l->status = UV_EAI_NONAME;
 }
-MsNetTlsCtx *ms_net_tls_ctx_retain(MsNetTlsCtx *ctx) {
-  if (ctx != NULL) atomic_fetch_add(&ctx->references, 1);
-  return ctx;
-}
-void ms_net_tls_ctx_release(MsNetTlsCtx *ctx) {
-  if (ctx != NULL && atomic_fetch_sub(&ctx->references, 1) == 1) {
-    SSL_CTX_free(ctx->ssl);
-    ms_free(ctx->alpn);
-    ms_free(ctx);
+int ms_net_resolve(const char *name, int family, uint16_t port, int64_t deadline, MsList *addresses) {
+  Lookup *l = ms_alloc_zeroed(sizeof *l);
+  l->name = ms_cstr_from_span(ms_span_of_text(name));
+  l->family = family;
+  if (port != 0) (void)snprintf(l->service, sizeof l->service, "%u", (unsigned)port);
+  const int64_t left = deadline == MS_NO_DEADLINE ? -1 : deadline - ms_sched_now();
+  const MsPoolWait waited =
+      ms_pool_run(lookup_run, lookup_free, l, deadline == MS_NO_DEADLINE ? -1 : (left > 0 ? left : 0));
+  if (waited != MS_POOL_DONE) return waited == MS_POOL_CANCELLED ? MS_NET_CANCELLED : MS_NET_TIMED_OUT;
+  const int code = l->status;
+  if (code == 0) {
+    *addresses = l->found;
+    l->found = (MsList){0};
   }
+  lookup_free(l);
+  return code;
 }
-uint8_t ms_net_ssl_verified(const void *ssl) {
-  const SSL *s = ssl;
-  X509 *leaf = SSL_get1_peer_certificate(s);
-  const bool ok = leaf != NULL && SSL_get_verify_result(s) == X509_V_OK;
-  X509_free(leaf);
-  return ok ? 1 : 0;
-}
-void *ms_net_conn_ssl_lock(const void *h) {
-  MsNetTls *t = ms_net_handle_core(h)->tls;
-  if (t == NULL) return NULL;
-  ms_spin_lock(&t->lock);
-  return t->ssl;
-}
-void ms_net_conn_ssl_unlock(const void *h) {
-  MsNetTls *t = ms_net_handle_core(h)->tls;
-  if (t != NULL) ms_spin_unlock(&t->lock);
-}
-void ms_net_listener_set_tls(const void *listener, void *ctx) { ms_net_handle_core(listener)->tls_ctx = ctx; }
-void ms_net_tls_free(MsNetTls *tls) {
-  if (tls != NULL) {
-    SSL_free(tls->ssl);
-    ms_free(tls);
-  }
-}
-
-static bool set_server_name(SSL *ssl, MsSpan host) {
-  if (host.len >= 2 && host.ptr[0] == '[' && host.ptr[host.len - 1] == ']')
-    host = ms_span_of(host.ptr + 1, host.len - 2);
-  char name[TLS_NAME_BYTES];
-  if (host.len == 0 || host.len >= sizeof name || ms_span_has_byte(host, 0)) return false;
-  memcpy(name, host.ptr, host.len);
-  name[host.len] = 0;
-  SSL_set_hostflags(ssl, X509_CHECK_FLAG_NEVER_CHECK_SUBJECT);
-  ASN1_OCTET_STRING *addr = a2i_IPADDRESS(name);
-  const bool is_ip = addr != NULL;
-  ASN1_OCTET_STRING_free(addr);
-  return is_ip ? X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), name) == 1
-               : SSL_set_tlsext_host_name(ssl, name) == 1 && SSL_set1_host(ssl, name) == 1;
-}
-static MsNetTls *tls_new(MsNetTlsCtx *ctx, MsSpan host, uintptr_t sock) {
-  MsNetTls *tls = ms_alloc_zeroed(sizeof *tls);
-  tls->ssl = SSL_new(ctx->ssl);
-  if (tls->ssl == NULL || SSL_set_fd(tls->ssl, (int)sock) != 1) {
-    ms_net_tls_free(tls);
-    return NULL;
-  }
-  if (ctx->server) {
-    SSL_set_accept_state(tls->ssl);
-    return tls;
-  }
-  SSL_set_connect_state(tls->ssl);
-  if (!set_server_name(tls->ssl, host)) {
-    ms_net_tls_free(tls);
-    return NULL;
-  }
-  return tls;
-}
-/* The step after an SSL call that returned `result`, read under the session lock. */
-static MsNetTlsStep classify(MsNetTls *tls, int result) {
-  const int err = SSL_get_error(tls->ssl, result);
-  if (err == SSL_ERROR_WANT_READ) return MS_NET_TLS_WANT_READ;
-  if (err == SSL_ERROR_WANT_WRITE) return MS_NET_TLS_WANT_WRITE;
-  if (err == SSL_ERROR_ZERO_RETURN) return MS_NET_TLS_CLOSED;
-  const unsigned long code = ERR_get_error();
-  if (code != 0) ERR_error_string_n(code, tls->error, sizeof tls->error);
-  ERR_clear_error();
-  if (tls->error[0] == 0) (void)snprintf(tls->error, sizeof tls->error, "%s", "TLS I/O error");
-  return MS_NET_TLS_ERROR;
-}
-typedef enum { TLS_READ, TLS_WRITE, TLS_SHUTDOWN, TLS_HANDSHAKE } TlsCall;
-static MsNetTlsStep tls_call(MsNetTls *tls, TlsCall call, uint8_t *buf, size_t len, size_t *count) {
-  const int n = (int)(len > TLS_MAX_IO ? TLS_MAX_IO : len);
-  ms_spin_lock(&tls->lock);
-  ERR_clear_error(); /* SSL_get_error reads the thread's queue, which other OpenSSL users on this thread share */
-  const int r = call == TLS_READ       ? SSL_read(tls->ssl, buf, n)
-                : call == TLS_WRITE    ? SSL_write(tls->ssl, buf, n)
-                : call == TLS_SHUTDOWN ? (SSL_shutdown(tls->ssl) >= 0 ? 1 : -1)
-                                       : SSL_do_handshake(tls->ssl);
-  const MsNetTlsStep step = r > 0 ? MS_NET_TLS_DONE : classify(tls, r);
-  ms_spin_unlock(&tls->lock);
-  if (count != NULL) *count = r > 0 ? (size_t)r : 0;
-  return step;
-}
-MsNetTlsStep ms_net_tls_read(MsNetTls *tls, uint8_t *buf, size_t cap, size_t *count) {
-  return tls_call(tls, TLS_READ, buf, cap, count);
-}
-MsNetTlsStep ms_net_tls_write(MsNetTls *tls, const uint8_t *data, size_t len, size_t *count) {
-  return tls_call(tls, TLS_WRITE, (uint8_t *)(uintptr_t)data, len, count);
-}
-MsNetTlsStep ms_net_tls_shutdown(MsNetTls *tls) { return tls_call(tls, TLS_SHUTDOWN, NULL, 0, NULL); }
-MsSpan ms_net_tls_alpn(const MsNetTls *tls) {
-  const unsigned char *n = NULL;
-  unsigned int l = 0;
-  SSL_get0_alpn_selected(tls->ssl, &n, &l);
-  return ms_span_of(n, l);
-}
-/* Runs the handshake on the calling task, waiting on the socket between steps; a failure closes the socket. */
-static uint8_t upgrade(MsNetCore *core, MsNetTlsCtx *ctx, MsSpan host, int64_t timeout_ns, MsErr *err) {
+uint8_t msstd_net_lookup_sys(const MsString *name, int64_t fam, uint8_t has_max, int64_t max, uint8_t has_to,
+                             int64_t to, MsList *out, MsErr *err) {
+  const MsSpan text = ms_string_span(name);
   ms_err_set(err, ms_string_empty());
-  MsNetTls *tls = tls_new(ctx, host, core->sock);
-  if (tls == NULL) return MS_STATUS_INVALID_INPUT;
-  ms_spin_lock(&core->lock);
-  const bool fresh = core->tls == NULL && !atomic_load(&core->closed);
-  if (fresh) core->tls = tls;
-  ms_spin_unlock(&core->lock);
-  if (!fresh) {
-    ms_net_tls_free(tls);
-    return atomic_load(&core->closed) ? ms_net_finish(MS_NET_CLOSED, "tls handshake", err) : MS_STATUS_INVALID_INPUT;
+  if (text.len == 0 || ms_span_has_byte(text, 0) || (has_max != 0 && max < 0)) return MS_STATUS_INVALID_INPUT;
+  MsStackCStr host;
+  MsList found = {0};
+  int code = ms_net_resolve(ms_stack_cstr_init(&host, text), fam == 4 ? AF_INET : (fam == 6 ? AF_INET6 : AF_UNSPEC), 0,
+                            ms_sched_deadline_after(ms_net_timeout(has_to, to)), &found);
+  ms_stack_cstr_free(&host);
+  *out = (MsList){0};
+  if (code == 0 && found.len > 0) {
+    const size_t want = has_max != 0 && (size_t)max < found.len ? (size_t)max : found.len;
+    ms_list_reserve(out, sizeof(MsString), want);
   }
-  if (!ms_net_core_enter(core)) return ms_net_finish(MS_NET_CLOSED, "tls handshake", err);
-  const int64_t deadline = ms_sched_deadline_after(timeout_ns);
-  int code = 0;
-  for (;;) {
-    const bool reads = !atomic_load(&core->closed);
-    const MsNetTlsStep step = reads ? tls_call(tls, TLS_HANDSHAKE, NULL, 0, NULL) : MS_NET_TLS_ERROR;
-    if (!reads) code = MS_NET_CLOSED;
-    if (step == MS_NET_TLS_DONE || !reads) break;
-    if (step != MS_NET_TLS_WANT_READ && step != MS_NET_TLS_WANT_WRITE) {
-      code = step == MS_NET_TLS_CLOSED ? UV_ECONNRESET : UV_EPROTO;
-      break;
-    }
-    code = ms_net_wait(core, step == MS_NET_TLS_WANT_WRITE ? MS_NET_FOR_WRITE : MS_NET_FOR_READ, false, deadline);
-    if (code != 0) break;
+  const struct sockaddr_storage *addrs = (const struct sockaddr_storage *)(const void *)found.ptr;
+  for (size_t i = 0; code == 0 && i < found.len && (has_max == 0 || out->len < (size_t)max); i++) {
+    const struct sockaddr *sa = (const struct sockaddr *)(const void *)&addrs[i];
+    char text_ip[INET6_ADDRSTRLEN + 1];
+    if (uv_ip_name(sa, text_ip, sizeof text_ip) != 0) continue;
+    MsString item = ms_string_from_span(ms_span_of_text(text_ip));
+    ms_list_push(out, sizeof item, &item);
   }
-  (void)ms_net_core_leave(core, 0);
-  const uint8_t status = ms_net_finish(code, "tls handshake", err);
-  if (code == UV_EPROTO) {
-    ms_err_release(err);
-    ms_err_set(err, ms_string_from_span(ms_span_of_text(tls->error)));
-  }
-  if (status != MS_STATUS_OK) ms_net_core_close(core, false);
-  return status;
-}
-uint8_t ms_net_tls_serve(MsNetCore *core, int64_t to, MsErr *err) {
-  return upgrade(core, core->tls_ctx, ms_span_of(NULL, 0), to, err);
-}
-uint8_t msstd_net_tls_upgrade(const void *h, void *ctx_ptr, const MsString *server_name, uint8_t consume_old,
-                              uint8_t has_to, int64_t to, void **out, MsErr *err) {
-  *out = NULL;
-  ms_err_set(err, ms_string_empty());
-  if (ctx_ptr == NULL) return MS_STATUS_INVALID_INPUT;
-  const uint8_t st =
-      upgrade(ms_net_handle_core(h), ctx_ptr, ms_string_span(server_name), ms_net_timeout(has_to, to), err);
-  if (st == MS_STATUS_OK)
-    *out = consume_old != 0 ? ms_net_handle_upgraded(h) : ms_net_handle_new(ms_net_handle_core(h));
-  return st;
+  if (code == 0 && out->len == 0 && found.len > 0 && (has_max == 0 || max > 0)) code = UV_EAI_NONAME;
+  ms_list_free(&found);
+  return ms_net_finish(code, "lookup", err);
 }

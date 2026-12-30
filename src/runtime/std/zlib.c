@@ -56,15 +56,11 @@ uint32_t ms_zlib_adler32(uint32_t adler, const MsBytes *data) {
 
 /* ---- encoder ---- */
 
-static void encoder_end(Encoder *e) {
-  if (e->active) deflateEnd(&e->strm);
-  e->active = false;
-}
-
 void ms_zlib_encoder_free(void *h) {
   if (h == NULL) return;
-  encoder_end((Encoder *)h);
-  ms_free(h);
+  Encoder *e = (Encoder *)h;
+  if (e->active) deflateEnd(&e->strm);
+  ms_free(e);
 }
 
 uint8_t ms_zlib_encoder_new(int64_t format, int64_t level, void **out, MsErr *err) {
@@ -123,15 +119,11 @@ uint8_t ms_zlib_encode(void *h, const MsBytes *data, int64_t flush, int64_t max_
 
 /* ---- decoder ---- */
 
-static void decoder_end(Decoder *d) {
-  if (d->active) inflateEnd(&d->strm);
-  d->active = false;
-}
-
 void ms_zlib_decoder_free(void *h) {
   if (h == NULL) return;
-  decoder_end((Decoder *)h);
-  ms_free(h);
+  Decoder *d = (Decoder *)h;
+  if (d->active) inflateEnd(&d->strm);
+  ms_free(d);
 }
 
 /* `max_bytes` below zero means no limit. */
@@ -191,14 +183,14 @@ uint8_t ms_zlib_decode(void *h, const MsBytes *data, uint8_t eof, MsBytes *out, 
   if (!d->active) return MS_STATUS_OK;
   const MsSpan in = ms_bytes_span(data);
   size_t off = 0;
+  uint8_t st = MS_STATUS_OK;
   for (;;) {
     const bool consumed = off == in.len;
     if (d->done || (d->ended && !d->gzip)) {
       d->done = true;
       if (consumed || (d->ws && eof)) return MS_STATUS_OK;
-      ms_bytes_free(out);
-      *out = (MsBytes){0};
-      return decoder_fail(d, MS_STATUS_INVALID_DATA, err);
+      st = decoder_fail(d, MS_STATUS_INVALID_DATA, err);
+      break;
     }
     if (d->ended) {
       if (consumed) return MS_STATUS_OK;
@@ -209,12 +201,8 @@ uint8_t ms_zlib_decode(void *h, const MsBytes *data, uint8_t eof, MsBytes *out, 
     d->strm.next_in = (Bytef *)(uintptr_t)(in.ptr + off);
     d->strm.avail_in = take;
     int code = Z_OK;
-    const uint8_t st = inflate_pending(d, out, &code, err);
-    if (st != MS_STATUS_OK) {
-      ms_bytes_free(out);
-      *out = (MsBytes){0};
-      return st;
-    }
+    st = inflate_pending(d, out, &code, err);
+    if (st != MS_STATUS_OK) break;
     off += take - d->strm.avail_in;
     if (code == Z_STREAM_END) {
       d->ended = true;
@@ -222,9 +210,11 @@ uint8_t ms_zlib_decode(void *h, const MsBytes *data, uint8_t eof, MsBytes *out, 
     }
     if (off == in.len) {
       if (!eof) return MS_STATUS_OK;
-      ms_bytes_free(out);
-      *out = (MsBytes){0};
-      return decoder_fail(d, MS_STATUS_INVALID_DATA, err);
+      st = decoder_fail(d, MS_STATUS_INVALID_DATA, err);
+      break;
     }
   }
+  ms_bytes_free(out);
+  *out = (MsBytes){0};
+  return st;
 }

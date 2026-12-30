@@ -284,9 +284,7 @@ WS_GUID := "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 WS_DEFLATE_RESPONSE := "permessage-deflate; server_no_context_takeover; client_no_context_takeover"
 
 fn ws_accept_key(challenge &Bytes) String {
-	digest := ms_crypto_digest(HASH_SHA1, challenge.concat(WS_GUID.view_bytes())).get_or(
-		Bytes([])
-	)
+	digest := ms_crypto_digest(HASH_SHA1, challenge.concat(WS_GUID.view_bytes()))
 	return base64_encode(digest, url_safe: false, padded: true)
 }
 
