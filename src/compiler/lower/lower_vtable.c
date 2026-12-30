@@ -3,12 +3,12 @@
 #include "base/alloc.h"
 #include "base/float_parse.h"
 #include "compiler/lower/hir_lower_internal.h"
-#include "compiler/mir/mir_analysis.h"
-#include "compiler/mir/mir_c_abi.h"
 #include "compiler/check/methods.h"
 #include "base/sha256.h"
 
 /* ---- interface vtables and thunks ---- */
+
+static uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver);
 
 enum { LOWER_THUNK_PARAMS = 33 };
 typedef struct {
@@ -68,14 +68,26 @@ static MirValue thunk_clone_checked(Lower *cx, MirBuilder *b, MirValue v, MirTy 
                                     bool takes_recv, MirValue block) {
   const MirValue cloned = mir_b_clone(b, v, ty);
   if (mir_clone_can_unwind(cx->module, ty)) {
-    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
-    const MirBlock ok = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
+    const MirBlock ok = lower_branch_fail(b, lower_b_unwinding(cx, b), true, true);
     if (res != MIR_NONE) mir_b_alt_release(b, res, alt_id, case_idx, 1u);
     thunk_cleanup_moved(b, wrapped, moved, nparams, takes_recv, block);
     lower_ret_undef(b, b->func.ret_borrowed);
     mir_b_switch_to(b, ok);
   }
   return cloned;
+}
+
+static MirValue thunk_result_case(Lower *cx, MirBuilder *b, MirValue res, uint32_t src_id, uint32_t src_case,
+                                  bool src_bor, uint32_t dst_id, uint32_t dst_case, bool dst_bor, MirTy payload_ty,
+                                  MirTy sig_ret, const MirValue *wrapped, const bool *moved, uint32_t nparams,
+                                  bool takes_recv, MirValue block) {
+  MirValue v = src_bor ? mir_b_alt_get(b, res, src_id, src_case, 0, payload_ty)
+                       : mir_b_alt_take(b, res, src_id, src_case, 0, payload_ty);
+  if (src_bor && !dst_bor && mir_needs_clone(cx->module, payload_ty)) {
+    v = thunk_clone_checked(cx, b, v, payload_ty, res, src_id, src_case, wrapped, moved, nparams, takes_recv, block);
+  }
+  mir_b_alt_release(b, res, src_id, src_case, 1u);
+  return mir_b_emit(b, MOP_AltNew, &v, 1, mir_imm_case(dst_id, dst_case), sig_ret);
 }
 
 static MirValue thunk_result_to_owned(Lower *cx, MirBuilder *b, MirValue res, MirTy target_ret, MirTy sig_ret,
@@ -89,14 +101,8 @@ static MirValue thunk_result_to_owned(Lower *cx, MirBuilder *b, MirValue res, Mi
   const LowerPick pk = lower_pick_begin(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, 0)), sig_ret, MM_MOVE);
   MirValue ok_res = MIR_NONE;
   if (sa->cases[0].nfields == 1 && da->cases[0].nfields == 1) {
-    const MirTy ok_ty = sa->cases[0].fields[0].ty;
-    const bool sa_ok_bor = mir_owns(sa->borrowed, 0);
-    MirValue v = sa_ok_bor ? mir_b_alt_get(b, res, sd->id, 0, 0, ok_ty) : mir_b_alt_take(b, res, sd->id, 0, 0, ok_ty);
-    if (sa_ok_bor && !mir_owns(da->borrowed, 0) && mir_needs_clone(cx->module, ok_ty)) {
-      v = thunk_clone_checked(cx, b, v, ok_ty, res, sd->id, 0, wrapped, moved, nparams, takes_recv, block);
-    }
-    mir_b_alt_release(b, res, sd->id, 0, 1u);
-    ok_res = mir_b_emit(b, MOP_AltNew, &v, 1, mir_imm_case(dd->id, 0), sig_ret);
+    ok_res = thunk_result_case(cx, b, res, sd->id, 0, mir_owns(sa->borrowed, 0), dd->id, 0, mir_owns(da->borrowed, 0),
+                               sa->cases[0].fields[0].ty, sig_ret, wrapped, moved, nparams, takes_recv, block);
   } else {
     mir_b_alt_release(b, res, sd->id, 0, 0u);
     ok_res = mir_b_emit(b, MOP_AltNew, NULL, 0, mir_imm_case(dd->id, 0), sig_ret);
@@ -106,23 +112,13 @@ static MirValue thunk_result_to_owned(Lower *cx, MirBuilder *b, MirValue res, Mi
   MirValue err_res = MIR_NONE;
   if (sa->ncases == 3 && mir_owns(sa->borrowed, 2)) {
     const LowerPick epk = lower_pick_begin(b, mir_b_icmp(b, MCC_EQ, tag, mir_b_iconst(b, 2)), sig_ret, MM_MOVE);
-    MirValue err2 = mir_b_alt_get(b, res, sd->id, 2, 0, ety);
-    if (mir_needs_clone(cx->module, ety)) {
-      err2 = thunk_clone_checked(cx, b, err2, ety, res, sd->id, 2, wrapped, moved, nparams, takes_recv, block);
-    }
-    mir_b_alt_release(b, res, sd->id, 2, 1u);
-    lower_pick_else(b, &epk, mir_b_emit(b, MOP_AltNew, &err2, 1, mir_imm_case(dd->id, 1), sig_ret));
-    const MirValue err1 = mir_b_alt_take(b, res, sd->id, 1, 0, ety);
-    mir_b_alt_release(b, res, sd->id, 1, 1u);
-    err_res = lower_pick_end(b, &epk, mir_b_emit(b, MOP_AltNew, &err1, 1, mir_imm_case(dd->id, 1), sig_ret));
+    lower_pick_else(b, &epk, thunk_result_case(cx, b, res, sd->id, 2, true, dd->id, 1, false, ety, sig_ret, wrapped,
+                                               moved, nparams, takes_recv, block));
+    err_res = lower_pick_end(b, &epk, thunk_result_case(cx, b, res, sd->id, 1, false, dd->id, 1, false, ety, sig_ret,
+                                                        wrapped, moved, nparams, takes_recv, block));
   } else {
-    const bool sa_err_bor = mir_owns(sa->borrowed, 1);
-    MirValue err = sa_err_bor ? mir_b_alt_get(b, res, sd->id, 1, 0, ety) : mir_b_alt_take(b, res, sd->id, 1, 0, ety);
-    if (sa_err_bor && !mir_owns(da->borrowed, 1) && mir_needs_clone(cx->module, ety)) {
-      err = thunk_clone_checked(cx, b, err, ety, res, sd->id, 1, wrapped, moved, nparams, takes_recv, block);
-    }
-    mir_b_alt_release(b, res, sd->id, 1, 1u);
-    err_res = mir_b_emit(b, MOP_AltNew, &err, 1, mir_imm_case(dd->id, 1), sig_ret);
+    err_res = thunk_result_case(cx, b, res, sd->id, 1, mir_owns(sa->borrowed, 1), dd->id, 1, mir_owns(da->borrowed, 1),
+                                ety, sig_ret, wrapped, moved, nparams, takes_recv, block);
   }
   return lower_pick_end(b, &pk, err_res);
 }
@@ -182,8 +178,7 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsTy rec
         mir_needs_clone(cx->module, sig->ret)));
   const uint32_t nchk = target.nparams <= sig->nparams + 1 ? target.nparams : sig->nparams + 1;
   if (need_adapt) {
-    if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
-    const MirBlock ok = lower_branch_fail(&b, mir_b_call_rt(&b, cx->unwinding, NULL, 0), true, true);
+    const MirBlock ok = lower_branch_fail(&b, lower_b_unwinding(cx, &b), true, true);
     thunk_cleanup_moved(&b, wrapped, moved, nchk, takes_recv, block);
     lower_ret_undef(&b, b.func.ret_borrowed);
     mir_b_switch_to(&b, ok);
@@ -236,8 +231,7 @@ static uint32_t method_thunk(Lower *cx, uint32_t method, MirTy data_ty, MsTy rec
     if (clone_view_to_own) mir_b_drop(&b, res);
     res = cloned;
   }
-  for (uint32_t i = 1; i < target.nparams && i <= sig->nparams; i++) if (moved[i]) release_moved_iface(&b, wrapped[i]);
-  if (takes_recv) mir_b_free(&b, block);
+  thunk_cleanup_moved(&b, wrapped, moved, nchk, takes_recv, block);
   if (args != stack_args) ms_free(args);
   if (wrapped != stack_wrapped) ms_free(wrapped);
   if (moved != stack_moved) ms_free(moved);
@@ -323,8 +317,7 @@ uint32_t lower_vtable(Lower *cx, const LowerSubst *subst, MsTy recv, MsTy iface)
 }
 
 MirValue lower_place_read(Lower *cx, MirBuilder *b, MirValue addr, MirTy ret, bool nullable, bool ret_borrowed) {
-  if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, false);
-  const MirBlock ok = lower_branch_fail(b, mir_b_call_rt(b, cx->unwinding, NULL, 0), true, true);
+  const MirBlock ok = lower_branch_fail(b, lower_b_unwinding(cx, b), true, true);
   lower_ret_undef(b, ret_borrowed);
   mir_b_switch_to(b, ok);
   MirValue part = nullable ? lower_opt_view_at(b, addr, ret)
@@ -620,24 +613,26 @@ static bool encode_const(ConstEval *ev, const MsExpr *e, MirTy ty, ConstRecipe *
   cpush(out, (int64_t)bits); return true;
 }
 
-bool lower_constant_is_view(Lower *cx, const MsFacts *facts, const MsExpr *expr) {
+static bool encode_constant_view(Lower *cx, const MsFacts *facts, const MsExpr *expr, MirTy *ty_out, ConstRecipe *r) {
   if (expr == NULL || (expr->kind != MS_E_LIST && expr->kind != MS_E_MAP)) return false;
   ConstEval ev = {.cx = cx, .facts = facts, .check_ty = true};
   const MirTy ty = cnode_ty(&ev, expr);
   if (!mir_ty_is_list(cx->module, ty, NULL) && !mir_ty_is_map_or_set(cx->module, ty)) return false;
+  if (ty_out != NULL) *ty_out = ty;
+  return encode_const(&ev, expr, ty, r) && r->words.len != 0 && r->words.ptr[0] != 0;
+}
+
+bool lower_constant_is_view(Lower *cx, const MsFacts *facts, const MsExpr *expr) {
   ConstRecipe r = {0};
-  const bool ok = encode_const(&ev, expr, ty, &r) && r.words.len != 0 && r.words.ptr[0] != 0;
+  const bool ok = encode_constant_view(cx, facts, expr, NULL, &r);
   mir_int64list_free(&r.words);
   return ok;
 }
 
 MirValue lower_constant_view(Lower *cx, MirBuilder *b, const MsFacts *facts, const MsExpr *expr) {
-  if (expr->kind != MS_E_LIST && expr->kind != MS_E_MAP) return MIR_NONE;
-  ConstEval ev = {.cx = cx, .facts = facts, .check_ty = true};
-  const MirTy ty = cnode_ty(&ev, expr);
-  if (!mir_ty_is_list(cx->module, ty, NULL) && !mir_ty_is_map_or_set(cx->module, ty)) return MIR_NONE;
+  MirTy ty = MIR_NONE;
   ConstRecipe r = {0};
-  const bool ok = encode_const(&ev, expr, ty, &r) && r.words.len != 0 && r.words.ptr[0] != 0;
+  const bool ok = encode_constant_view(cx, facts, expr, &ty, &r);
   uint32_t id = 0;
   if (ok) {
     MirModule *m = cx->module; const uint32_t words = (uint32_t)r.words.len;
@@ -704,7 +699,7 @@ static void hash_qual_type(const MsCheckProgram *program, MsTy ty, MsSha256 *ctx
   hash_qual_type(program, row->result, ctx);
 }
 
-uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver) {
+static uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver) {
   MsSha256 ctx;
   ms_sha256_init(&ctx);
   ms_sha256_update(&ctx, ms_span_of_text("ms-vt-id-v1"));

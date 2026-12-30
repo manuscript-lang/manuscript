@@ -410,18 +410,9 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
     a[i] = hl_eval_op(hl, hl_call_arg_op(t, call, i), MIR_NONE, put && i == 1);
   MirValue res = MIR_NONE;
   if (ms_span_is_text(function_name, "mem_size")) {
-    const int64_t bytes = (int64_t)lower_type_mem(hl->cx->module, element_type).size;
-    res = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(bytes), MIR_UINT64);
+    res = lower_u64_const(hl->b, lower_type_mem(hl->cx->module, element_type).size);
   } else if (ms_span_is_text(function_name, "buf_is_plain")) {
-    MsTy checked_element_type;
-    const LowerSubst *substitution = hl->subst;
-    if (substitution != NULL) {
-      MsTyTable *types = &hl->cx->program->types;
-      checked_element_type =
-          ms_ty_subst(types, call->type_args[0], substitution->vars, substitution->args, substitution->count);
-    } else {
-      checked_element_type = call->type_args[0];
-    }
+    const MsTy checked_element_type = lower_apply_subst(hl->cx, hl->subst, call->type_args[0]);
     res = mir_b_bconst(hl->b, !mir_needs_drop(hl->cx->module, element_type) &&
                                   !mir_needs_clone(hl->cx->module, element_type) &&
                                   !ms_check_holds_resource(hl->cx->program, checked_element_type));
@@ -454,7 +445,7 @@ void hl_emit_raw_buf(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MsSy
 static MirValue hl_emit_empty_table(HirLowerCtx *hl, MirTy table_ty) {
   const uint32_t tid = mir_ty_data(hl->cx->module, table_ty)->id;
   const MirTypeDef *tdef = &hl->cx->module->type_defs.ptr[tid];
-  const MirValue z = mir_b_emit0(hl->b, MOP_Const, mir_imm_int(0), MIR_UINT64);
+  const MirValue z = lower_u64_const(hl->b, 0);
   const MirValue tf[6] = {mir_b_opt_none(hl->b, tdef->fields[0].ty), mir_b_opt_none(hl->b, tdef->fields[1].ty), z, z, z, z};
   return mir_b_emit(hl->b, MOP_TypeNew, tf, 6, mir_imm_type(tid), table_ty);
 }
@@ -479,7 +470,7 @@ MirValue hl_emit_collection_ctor(HirLowerCtx *hl, const HirTerm *t, const MsCall
     const MirValue opt_cap = hl_eval_op(hl, t->args[0], MIR_NONE, false);
     const bool is_opt = mir_ty_data(hl->cx->module, mir_b_ty(hl->b, opt_cap))->is_opt;
     const MirValue asked = is_opt ? mir_b_opt_get(hl->b, opt_cap, MIR_UINT64) : opt_cap;
-    const MirValue limit = mir_b_emit0(hl->b, MOP_Const, mir_imm_int((int64_t)1 << 27), MIR_UINT64);
+    const MirValue limit = lower_u64_const(hl->b, UINT64_C(1) << 27);
     const MirValue capped = mir_b_select(hl->b, mir_b_emit2(hl->b, MOP_Cmp, asked, limit, mir_imm_cc(MCC_UGT), MIR_BOOL),
                                          limit, asked);
     const MirValue capped_i = mir_b_emit1(hl->b, MOP_Conv, capped, mir_imm_none(), MIR_INT);
@@ -577,8 +568,7 @@ MirValue hl_emit_bound_native(HirLowerCtx *hl, const HirRvalue *rv, const MsRef 
                               MirValue cap0, const MirValue *pvals) {
   const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
   const MsExpr *mem = rv->expr != NULL && rv->expr->kind == MS_E_APPLY ? rv->expr->u.apply.left : rv->expr;
-  const MsTy fn_raw = ms_facts_type(hl->facts, rv->ref_id);
-  const MsTy fn_ms = ms_ty_subst(&hl->cx->program->types, fn_raw, hl->subst->vars, hl->subst->args, hl->subst->count);
+  const MsTy fn_ms = lower_apply_subst(hl->cx, hl->subst, ms_facts_type(hl->facts, rv->ref_id));
   const uint32_t nargs = d->nargs + 1u;
   HirLocalInfo locals[17];
   MsCallArg cargs[16];

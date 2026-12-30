@@ -21,10 +21,8 @@ typedef struct LowerTarget {
   const MsFunc *func;
   MsName name;
   MsTy ty, receiver;
-  MsTypeParams outer;
   const MsTy *variables;
   uint8_t receiver_flags;
-  bool entry;
   bool place; /* the function itself, which takes `hold` parameters by address and returns an address; unset, a
                  call reads the result through its reader (`lower_target_place`) */
 } LowerTarget;
@@ -41,16 +39,6 @@ typedef struct LowerSubst {
   const MsTy *vars, *args;
   size_t count;
 } LowerSubst;
-
-typedef struct LowerCapture {
-  uint8_t kind;
-  bool shared, cell;
-  MirTy c_view;
-  uint32_t index;
-  MsName name;
-  const MsExpr *use;
-  MirTy ty, elem;
-} LowerCapture;
 
 typedef struct LowerDefault {
   const MsExpr *expr;
@@ -79,7 +67,7 @@ typedef struct Lower {
   MirModule *module;
   MsStrBuild *error;
   uint32_t unwinding;
-  bool copy_probe, failed, verify_mode;
+  bool failed, verify_mode;
   LowerTyMap types, views;
   MsNames instance_keys, vtable_keys;
   LowerInstanceList instances;
@@ -105,11 +93,9 @@ void lower_release(Lower *cx);
 bool lower_pending(Lower *cx);
 bool lower_default_bodies(Lower *cx, bool *progressed);
 bool lower_glue_bodies(Lower *cx, bool *progressed);
-uint32_t lower_entry_status(Lower *cx, uint32_t entry);
 LowerTarget lower_symbol_target(const Lower *cx, MsSymbolId symbol);
 uint32_t lower_instance(Lower *cx, const LowerTarget *target, const MsTy *args, uint32_t nargs, const LowerSubst *caller);
 uint32_t lower_operation_method(Lower *cx, MsTy receiver, MsName name, const MsTy *args, uint32_t nargs, MsTy instantiated, bool place);
-MsTy lower_apply_subst(Lower *cx, const LowerSubst *subst, MsTy ty);
 const MsMethodEntry *lower_resolve_operation(Lower *cx, MsTy receiver, MsName name);
 uint32_t lower_method_function(Lower *cx, const MsMethodEntry *entry, MsTy receiver, const MsTy *args, uint32_t nargs, MsTy instantiated, const MsTy *targs, uint32_t ntargs, bool place);
 uint32_t lower_named_method(Lower *cx, MsTy receiver, MsHook hook);
@@ -122,7 +108,6 @@ MirTy lower_meta_case_partial_type(Lower *cx, MsTy enum_ms, uint32_t case_idx);
 MirTy lower_result_view(Lower *cx, const LowerSubst *subst, MsTy ty);
 void lower_type_text(Lower *cx, const LowerSubst *subst, MsTy ty, MsStrBuild *out);
 MsName lower_trace_name(Lower *cx, MsTy receiver, MsName name);
-void lower_set_uniform_fields(MirModule *m, uint32_t def_id, const char *fname, MirTy fty, uint32_t count);
 MirValue lower_shape(Lower *cx, MirBuilder *b, MirTy ty);
 
 /* ---- HIR lowering entry points (hir_lower.c, hir_lower_c.c) ---- */
@@ -136,7 +121,6 @@ MirValue lower_hir_vtable_native(Lower *cx, MirBuilder *b, MsTy recv, MsName op_
 /* ---- vtables, readers & static constants (lower_vtable.c) ---- */
 
 uint32_t lower_vtable(Lower *cx, const LowerSubst *subst, MsTy receiver, MsTy iface);
-uint64_t lower_vtable_type_id(const Lower *cx, MsTy iface, MsTy receiver);
 MirValue lower_place_read(Lower *cx, MirBuilder *b, MirValue addr, MirTy ret, bool nullable, bool ret_borrowed);
 uint32_t lower_operation_reader(Lower *cx, MirTy iface_ty, uint32_t index, bool nullable, const MirTy *params,
                                 uint32_t nparams, MirTy ret);
@@ -164,7 +148,7 @@ MirValue lower_b_rt1(Lower *cx, MirBuilder *b, const char *name, MirValue a, Mir
 MirValue lower_b_rt2(Lower *cx, MirBuilder *b, const char *name, MirValue a, MirValue c, MirTy ret);
 MirValue lower_b_rt3(Lower *cx, MirBuilder *b, const char *name, MirValue a, MirValue c, MirValue d, MirTy ret);
 uint32_t lower_ptr_reserve(Lower *cx, const char *what, uint32_t nparams, MirTy ret);
-uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const LowerCapture *captures, uint32_t count);
+uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const MirTy *captures, uint32_t count);
 bool lower_install_built(Lower *cx, uint32_t slot, MirBuilder *b, bool ok, MirFuncKind kind, MirLinkage linkage);
 LowerSubst lower_subst_copy(MsArena *arena, LowerSubst subst);
 uint32_t lower_drop_thunk(Lower *cx, const char *prefix, MirTy ty);
@@ -197,6 +181,43 @@ static inline MirMemLayout lower_c_mem(const MirModule *m, MirTy ty) {
 
 /* ---- inline helpers ---- */
 
+static inline MsTy lower_apply_subst(const Lower *cx, const LowerSubst *subst, MsTy ty) {
+  if (ty == MS_TY_NONE || subst == NULL || subst->count == 0 || !ms_ty_has_variable(&cx->program->types, ty)) return ty;
+  return ms_ty_subst(&cx->program->types, ty, subst->vars, subst->args, subst->count);
+}
+
+static inline void lower_set_module_name(const MsCheckProgram *program, uint32_t entry_module, MirModule *module) {
+  if (entry_module >= program->modules.len) return;
+  MsSpan stem = ms_names_span(program->names, program->modules.ptr[entry_module].file);
+  for (size_t at = stem.len; at > 0; at--) {
+    if (stem.ptr[at - 1] == '/' || stem.ptr[at - 1] == '\\') {
+      stem = (MsSpan){stem.ptr + at, stem.len - at};
+      break;
+    }
+  }
+  if (stem.len > 3 && ms_span_is_text((MsSpan){stem.ptr + stem.len - 3, 3}, ".ms")) stem.len -= 3;
+  module->name = mir_name(module, stem);
+}
+
+static inline MirValue lower_b_unwinding(Lower *cx, MirBuilder *b) {
+  if (cx->unwinding == MIR_NONE) cx->unwinding = lower_rt_extern(cx, "msrt_unwinding", NULL, 0, MIR_BOOL, true);
+  return mir_b_call_rt(b, cx->unwinding, NULL, 0);
+}
+
+static inline void lower_call_void_rt(Lower *cx, MirBuilder *b, const char *name) {
+  (void)mir_b_call_rt(b, lower_rt_extern(cx, name, NULL, 0, MIR_VOID, false), NULL, 0);
+}
+
+static inline MirBlock lower_b_new_block(MirBuilder *b, bool cold) {
+  const MirBlock bb = mir_b_new_block(b);
+  if (cold) mir_b_func(b)->blocks.ptr[bb].cold = true;
+  return bb;
+}
+
+static inline MirValue lower_u64_const(MirBuilder *b, uint64_t val) {
+  return mir_b_emit0(b, MOP_Const, mir_imm_int((int64_t)val), MIR_UINT64);
+}
+
 /* Whether a function with a body takes a parameter with `flags` by address because something outlives the call
  * and keeps stored borrows (`keeps`): its result, or what the caller passes for a `var` parameter. A `hold` parameter
  * is what those borrows point into, so the callee needs where the caller keeps it. Read from the signature alone, so
@@ -210,7 +231,7 @@ static inline bool lower_held_by_address(bool keeps, uint8_t flags) {
  * form. A call that only reads goes through the function's reader, a generated adapter that puts each held
  * argument in a slot, calls the function and loads the part. */
 static inline HirPlaceResult lower_target_place(const Lower *cx, const LowerTarget *t) {
-  return t->func == NULL || t->entry ? HIR_PLACE_NONE : hir_place_result(cx->program, t->module, t->node, t->func);
+  return t->func == NULL ? HIR_PLACE_NONE : hir_place_result(cx->program, t->module, t->node, t->func);
 }
 
 static inline MsSymbolId fn_symbol_at(const Lower *cx, MsNodeRef d) { return ms_check_decl_symbol(cx->program, d.module, d.node); }
@@ -224,11 +245,9 @@ static inline LowerTarget lower_method_target(const MsMethodEntry *e) {
       e->source->func.name,
       e->ty,
       e->receiver,
-      {NULL, 0},
       e->variables.ptr,
       (uint8_t)((e->source->mutating ? MS_PARAM_VAR : 0) | (e->source->consuming ? MS_PARAM_MOVE : 0) |
                 (e->source->holding ? MS_PARAM_HOLD : 0)),
-      false,
       false,
   };
 }
@@ -319,21 +338,9 @@ static inline MirValue lower_opt_view_at(MirBuilder *b, MirValue addr, MirTy opt
   return lower_pick_end(b, &pick, mir_b_opt_view(b, mir_b_load(b, addr, elem), opt));
 }
 
-/* A nullable view of the value a nullable borrow points at. */
-static inline MirValue lower_opt_view_through(MirBuilder *b, MirValue held, MirTy opt) {
-  const MirTy elem = mir_ty_data(b->module, opt)->elem, ref = mir_ty_data(b->module, mir_b_ty(b, held))->elem;
-  const LowerPick pick = lower_pick_begin(b, mir_b_opt_is_some(b, held), opt, MM_BORROW);
-  const MirValue addr = mir_b_emit1(b, MOP_Conv, mir_b_opt_get(b, held, ref), mir_imm_none(), MIR_PTR);
-  lower_pick_else(b, &pick,
-                  mir_ty_opt_boxed(b->module, elem) ? mir_b_emit1(b, MOP_Conv, addr, mir_imm_none(), opt)
-                                                    : mir_b_opt_view(b, mir_b_load(b, addr, elem), opt));
-  return lower_pick_end(b, &pick, mir_b_opt_none(b, opt));
-}
-
 static inline MirBlock lower_branch_fail(MirBuilder *b, MirValue cond, bool fail_when_true, bool cold) {
-  const MirBlock fail = mir_b_new_block(b), pass = mir_b_new_block(b);
+  const MirBlock fail = lower_b_new_block(b, cold), pass = mir_b_new_block(b);
   mir_b_cond_seal(b, cond, fail_when_true ? fail : pass, fail_when_true ? pass : fail);
-  if (cold) b->func.blocks.ptr[fail].cold = true;
   mir_b_switch_to(b, fail);
   return pass;
 }

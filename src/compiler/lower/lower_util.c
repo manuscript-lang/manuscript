@@ -90,7 +90,7 @@ uint32_t lower_ptr_reserve(Lower *cx, const char *what, uint32_t nparams, MirTy 
   return mir_add_func(cx->module, &func);
 }
 
-uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const LowerCapture *captures, uint32_t count) {
+uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const MirTy *captures, uint32_t count) {
   const MirTyData *data = mir_ty_data(cx->module, fn_ty);
   MirParam *params = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirParam, (size_t)data->nargs + 1);
   params[0] = (MirParam){MIR_PTR, (uint8_t)MM_BORROW};
@@ -104,7 +104,7 @@ uint32_t lower_closure_func(Lower *cx, MirTy fn_ty, const LowerCapture *captures
   func.linkage = ML_INTERNAL;
   func.ret_borrowed = data->ret_borrowed;
   func.captures = MS_ARENA_NEW_ARRAY(&cx->module->arena, MirTy, (size_t)count + 1);
-  for (uint32_t i = 0; i < count; i++) func.captures[i] = captures[i].ty;
+  for (uint32_t i = 0; i < count; i++) func.captures[i] = captures[i];
   func.ncaptures = count;
   return mir_add_func(cx->module, &func);
 }
