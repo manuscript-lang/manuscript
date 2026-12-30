@@ -21,7 +21,7 @@ MS_LIST_DEFINE(MirBlockLinksList, mir_block_links_list, MirBlockLinks)
 typedef struct MirBuilder {
   MirModule *module; MirFunc func; MirBlock cur; MirLoc loc;
   MirVarInfoList vars; MirDefMap defs; MirBlockLinksList links;
-  MirIdList forward, def_block, def_inst;
+  MirIdList forward;
   uint32_t depth; bool failed;
 } MirBuilder;
 
@@ -31,12 +31,6 @@ MS_NODISCARD bool mir_b_finish(MirBuilder *builder, uint32_t *id);
 
 static inline MirFunc *mir_b_func(MirBuilder *b) { return &b->func; }
 static inline MirTy mir_b_ty(const MirBuilder *b, MirValue v) { return mir_value_ty(&b->func, v); }
-static inline const MirInst *mir_b_def_inst(const MirBuilder *b, MirValue v, MirBlock *block_out) {
-  if (v >= b->def_block.len || b->def_block.ptr[v] == MIR_NONE) return NULL;
-  const MirBlock blk = b->def_block.ptr[v];
-  if (block_out != NULL) *block_out = blk;
-  return &b->func.blocks.ptr[blk].insts.ptr[b->def_inst.ptr[v]];
-}
 static inline void mir_b_set_loc(MirBuilder *b, MirLoc loc) { b->loc = loc; }
 static inline void mir_b_switch_to(MirBuilder *b, MirBlock blk) { b->cur = blk; }
 
@@ -59,7 +53,6 @@ void mir_b_br(MirBuilder *builder, MirBlock to, const MirValue *args, uint32_t n
 void mir_b_br_if(MirBuilder *builder, MirValue cond, MirBlock then, const MirValue *then_args, uint32_t nthen, MirBlock otherwise, const MirValue *else_args, uint32_t nelse);
 void mir_b_switch(MirBuilder *builder, MirValue value, const MirCase *cases, uint32_t ncases, MirBlock fallback);
 void mir_b_ret(MirBuilder *builder, MirValue value);
-void mir_b_fault(MirBuilder *builder, MirFault kind);
 void mir_b_unreachable(MirBuilder *builder);
 
 MirVar mir_b_declare_var(MirBuilder *builder, MirTy ty, MirMode mode);

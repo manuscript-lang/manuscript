@@ -4,6 +4,11 @@
 MS_LIST_DEFINE(StmtList, stmt_list, MsStmt *)
 typedef struct Args { MsArg *ptr; uint32_t len; } Args;
 
+MS_NODISCARD static bool parse_pattern(Parser *p, MsPattern **out);
+static MsStmt *parse_destructure(Parser *p, MsPattern *pat, MsName hidden);
+MS_NODISCARD static bool parse_statements(Parser *p, bool allow_value);
+MS_NODISCARD static bool parse_statement(Parser *p, bool allow_value, MsStmt **out);
+
 static bool plain_index(const MsExpr *e) {
   if (e->kind == MS_E_NAME || e->kind == MS_E_NUMBER) return true;
   if (e->kind == MS_E_MEMBER) return plain_index(e->u.member.left);
@@ -34,7 +39,7 @@ static MsExpr *clone_chain(Parser *p, const MsExpr *e) {
   return c;
 }
 
-MsExpr *parse_index_set(Parser *p, MsPos pos, MsExpr *left, MsExpr *index, MsExpr *value, bool reread) {
+static MsExpr *parse_index_set(Parser *p, MsPos pos, MsExpr *left, MsExpr *index, MsExpr *value, bool reread) {
   if (reread && (index->kind == MS_E_NAME || index->kind == MS_E_MEMBER)) {
     MsExpr *callee = parse_mk_member(p, index->pos, clone_chain(p, index), parse_intern(p, "clone")), *c = MS_ARENA_NEW(p->arena, MsExpr);
     *c = (MsExpr){.id = parse_new_id(p), .pos = index->pos, .end = index->end, .kind = MS_E_CALL, .u.call.callee = callee};
@@ -46,7 +51,7 @@ MsExpr *parse_index_set(Parser *p, MsPos pos, MsExpr *left, MsExpr *index, MsExp
   return parse_mk_call(p, pos, member, args, 2);
 }
 
-MS_NODISCARD bool parse_assign_target(Parser *p, MsToken start, MsExpr *e, MsStmt *st) {
+MS_NODISCARD static bool parse_assign_target(Parser *p, MsToken start, MsExpr *e, MsStmt *st) {
   if (e->kind == MS_E_NAME) {
     MsSpan n = ms_names_span(p->names, e->u.sym);
     if (!ms_span_is_text(n, "self") && !ms_span_is_text(n, "fixture")) { st->u.assign.member_target = false; st->u.assign.name = e->u.sym; return true; }
@@ -54,7 +59,7 @@ MS_NODISCARD bool parse_assign_target(Parser *p, MsToken start, MsExpr *e, MsStm
   return parse_fail(p, start, ms_span_of_text("assignment requires a local binding name or type field; the left side of '=' must be a name or a.field; to change a collection element, write xs[index] = value on a List or m[key] = value on a Map"));
 }
 
-bool parse_compound_assignment(const Parser *p) {
+static bool parse_compound_assignment(const Parser *p) {
   MsBinaryOp op;
   if (!parse_arith_op(parse_kind(p), &op) || p->at + 1 >= p->ntokens) return false;
   MsToken nx = p->tokens[p->at + 1];
@@ -69,7 +74,7 @@ MS_NODISCARD static bool compound_rhs(Parser *p, MsToken op, MsExpr *copy, MsBin
   *bop_out = bop; *value_out = e; return true;
 }
 
-MS_NODISCARD bool parse_compound(Parser *p, MsToken start, MsExpr *e, MsStmt *st) {
+MS_NODISCARD static bool parse_compound(Parser *p, MsToken start, MsExpr *e, MsStmt *st) {
   MsToken op = parse_peek(p), equal = parse_ahead(p, 1);
   MsExpr *copy = ms_plain_chain(e) ? clone_chain(p, e) : NULL, *l = NULL, *ix = NULL, *value = NULL; MsBinaryOp bop;
   if (copy != NULL && ms_expr_index(e, &l, &ix)) {
@@ -609,17 +614,17 @@ MS_NODISCARD static bool pattern_inner(Parser *p, MsPattern **out) {
   return parse_fail(p, t, parse_fmt(p, "expected a binding name, list pattern, or type pattern, found %S; write a name, [a, b], or {x, y}", parse_describe(p, t)));
 }
 
-MS_NODISCARD bool parse_pattern(Parser *p, MsPattern **out) {
+MS_NODISCARD static bool parse_pattern(Parser *p, MsPattern **out) {
   if (!parse_enter(p)) return false;
   MsPattern *r = NULL;
   if (!pattern_inner(p, &r)) return false;
   p->depth--; *out = r; return true;
 }
 
-MsStmt *parse_finish_stmt(Parser *p, const MsStmt *st) {
+static MsStmt *parse_finish_stmt(Parser *p, const MsStmt *st) {
   MsStmt *s = MS_ARENA_NEW(p->arena, MsStmt); *s = *st; s->id = parse_new_id(p); return s;
 }
-MsStmt *parse_destructure(Parser *p, MsPattern *pat, MsName hidden) {
+static MsStmt *parse_destructure(Parser *p, MsPattern *pat, MsName hidden) {
   return parse_finish_stmt(p, &((MsStmt){.pos = pat->pos, .kind = MS_S_BIND, .u.bind = {.pattern = pat, .value = parse_mk_name(p, pat->pos, hidden)}}));
 }
 
@@ -647,7 +652,7 @@ bool parse_binding_ahead(const Parser *p) {
   }
 }
 
-MS_NODISCARD bool parse_binding(Parser *p, bool is_mutable, const MsPos *group, MsPos pos, MsStmt **out) {
+MS_NODISCARD static bool parse_binding(Parser *p, bool is_mutable, const MsPos *group, MsPos pos, MsStmt **out) {
   MsPattern *pat = NULL; MsTypeRef *ty = NULL; MsExpr *value = NULL;
   if (!parse_pattern(p, &pat)) return false;
   const bool named = pat->kind == MS_P_NAME;
@@ -697,7 +702,7 @@ MS_NODISCARD static bool binding_group(Parser *p, MsToken keyword, MsStmts *out)
   return true;
 }
 
-MS_NODISCARD bool parse_statements(Parser *p, bool allow_value) {
+MS_NODISCARD static bool parse_statements(Parser *p, bool allow_value) {
   MsStmt *s = NULL;
   if (!parse_statement(p, allow_value, &s)) return false;
   parse_push_ptr(p, s);
@@ -814,7 +819,7 @@ MS_NODISCARD static bool for_statement(Parser *p, MsStmt *st, MsStmt **out) {
   *out = parse_finish_stmt(p, st); return true;
 }
 
-MS_NODISCARD bool parse_statement(Parser *p, bool allow_value, MsStmt **out) {
+MS_NODISCARD static bool parse_statement(Parser *p, bool allow_value, MsStmt **out) {
   const MsToken t = parse_peek(p); MsStmt st = {.pos = t.pos}; *out = NULL;
   if ((t.kind == MS_T_Name || t.kind == MS_T_Underscore || t.kind == MS_T_LBracket || t.kind == MS_T_LBrace) && parse_binding_ahead(p)) {
     MsStmt *s = NULL;

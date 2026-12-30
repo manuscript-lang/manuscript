@@ -17,7 +17,7 @@ typedef struct Expander {
   MirModule *module; MirFunc *func; bool checks;
   uint32_t join_open, join_extend, join_close, join_format, join_uformat, post_index, post_div_zero, post_div_ovf, post_rem_zero, post_int_range, fault_base, next, site_cap;
   MirBlockList out, faults; MirIdList joined; MsArena scratch;
-  const uint32_t *uses; const MirInst **site_by_val;
+  const MirInst **site_by_val;
 } Expander;
 
 static MirValue emit(Expander *e, MirBlockData *b, MirOp op, const MirValue *args, uint32_t nargs, MirImm imm, MirTy ty, MirLoc loc) { return mir_block_emit(e->module, e->func, b, op, args, nargs, imm, ty, loc); }

@@ -193,17 +193,6 @@ static void find_invariant_slots(const MirFunc *f, const bool *in_loop, const Mi
   }
 }
 
-static MirTarget clone_loop_target(MirModule *m, const MirTarget *src, const MirBlock *bmap, const MirValue *vmap,
-                                   uint32_t nv) {
-  MirTarget t = *src;
-  if (bmap[t.block] != MIR_NONE) t.block = bmap[t.block];
-  t.args = mir_args_copy(m, src->args, src->nargs);
-  for (uint32_t k = 0; k < t.nargs; k++) {
-    if (t.args[k] < nv && vmap[t.args[k]] != MIR_NONE) t.args[k] = vmap[t.args[k]];
-  }
-  return t;
-}
-
 static bool is_outside_val(const MirFunc *f, const MirDomTree *dom, const MirBlock *def_blk, MirBlock hdr, MirValue v) {
   if (v < f->nparams) return true;
   return def_blk[v] != MIR_NONE && def_blk[v] != hdr && mir_tree_dominates(dom, def_blk[v], hdr);
@@ -467,21 +456,7 @@ static bool try_version_loop(MirModule *m, MirFunc *f, MsArena *a, const MirPred
       }
       mir_inst_list_push(&fb->insts, ci);
     }
-    MirTerm t = ob->term;
-    if (opt_term_has_val(&t) && t.value < nv && vmap[t.value] != MIR_NONE) t.value = vmap[t.value];
-    if (t.kind == MT_BR) {
-      t.a = clone_loop_target(m, &ob->term.a, bmap, vmap, nv);
-    } else if (t.kind == MT_CONDBR) {
-      t.a = clone_loop_target(m, &ob->term.a, bmap, vmap, nv);
-      t.b = clone_loop_target(m, &ob->term.b, bmap, vmap, nv);
-    } else if (t.kind == MT_SWITCH) {
-      t.b = clone_loop_target(m, &ob->term.b, bmap, vmap, nv);
-      t.cases = MS_ARENA_NEW_ARRAY(&m->arena, MirCase, (size_t)t.ncases + 1);
-      for (uint32_t c = 0; c < t.ncases; c++) {
-        t.cases[c] = (MirCase){ob->term.cases[c].value, clone_loop_target(m, &ob->term.cases[c].target, bmap, vmap, nv)};
-      }
-    }
-    fb->term = t;
+    fb->term = opt_term_clone_remap(m, &ob->term, bmap, vmap, nv);
   }
 
   /* Wire guard block G and redirect preheader edge pre -> hdr to pre -> G. */

@@ -3,6 +3,8 @@
 
 #include "base/alloc.h"
 #include "base/dylib.h"
+#include "base/list.h"
+#include "base/map.h"
 #include "base/ostext.h"
 #include "abi/fault.h"
 
@@ -229,45 +231,31 @@ static bool parse_module(Ref context, MsSpan input, Ref *module, MsStrBuild *why
 
 /* ---- inlinedAt scope extraction after LLVM optimization ---- */
 
+MS_LIST_DEFINE(LlvmScopeList, llvm_scope_list, LlvmInlinedScope)
+
+static uint64_t scope_key_hash(const LlvmInlinedScope *k) {
+  const uint64_t h = ((uint64_t)k->orig_scope << 32) ^ ((uint64_t)k->parent << 16) ^ (uint64_t)k->call_line ^
+                     (k->parent_is_root ? 1u : 0u);
+  return ms_hash_int(h);
+}
+
+static bool scope_key_eq(const LlvmInlinedScope *a, const LlvmInlinedScope *b) {
+  return a->orig_scope == b->orig_scope && a->parent == b->parent && a->call_line == b->call_line &&
+         a->parent_is_root == b->parent_is_root;
+}
+
+MS_MAP_DEFINE(LlvmScopeMap, llvm_scope_map, LlvmInlinedScope, uint32_t, scope_key_hash, scope_key_eq)
+
 typedef struct ScopeTable {
   uint32_t scope_base;
-  LlvmInlinedScope *scopes;
-  uint32_t nscopes, cap;
-  uint32_t *buckets; /* open-addressed table: 0 empty, else index + 1 into `scopes` */
-  uint32_t nbuckets;
+  LlvmScopeList scopes;
+  LlvmScopeMap map;
 } ScopeTable;
-
-static uint32_t scope_hash(uint32_t orig, uint32_t parent, uint32_t call_line, bool parent_is_root) {
-  uint64_t h = ((uint64_t)orig << 32) ^ ((uint64_t)parent << 16) ^ (uint64_t)call_line ^ (parent_is_root ? 1u : 0u);
-  h ^= h >> 33;
-  h *= UINT64_C(0xff51afd7ed558ccd);
-  h ^= h >> 33;
-  return (uint32_t)h;
-}
-
-static void scope_table_grow(ScopeTable *t) {
-  const uint32_t next = t->nbuckets == 0 ? 64 : t->nbuckets * 2;
-  uint32_t *nb = ms_alloc_zeroed((size_t)next * sizeof *nb);
-  const uint32_t mask = next - 1;
-  for (uint32_t i = 0; i < t->nscopes; i++) {
-    const LlvmInlinedScope *e = &t->scopes[i];
-    uint32_t slot = scope_hash(e->orig_scope, e->parent, e->call_line, e->parent_is_root) & mask;
-    while (nb[slot] != 0) {
-      slot = (slot + 1) & mask;
-    }
-    nb[slot] = i + 1;
-  }
-  ms_free(t->buckets);
-  t->buckets = nb;
-  t->nbuckets = next;
-}
 
 static Ref skip_zero_locs(Ref loc) {
   while (loc != NULL && api.LLVMDILocationGetLine(loc) == 0) {
     Ref next = api.LLVMDILocationGetInlinedAt(loc);
-    if (next == NULL) {
-      break;
-    }
+    if (next == NULL) break;
     loc = next;
   }
   return loc;
@@ -275,44 +263,23 @@ static Ref skip_zero_locs(Ref loc) {
 
 static uint32_t intern_inlined_loc(ScopeTable *t, Ref loc) {
   Ref at = skip_zero_locs(api.LLVMDILocationGetInlinedAt(loc));
-  if (at == NULL || api.LLVMDILocationGetLine(at) == 0) {
-    return 0;
-  }
+  if (at == NULL || api.LLVMDILocationGetLine(at) == 0) return 0;
   const uint32_t orig = api.LLVMDILocationGetColumn(loc);
   const uint32_t call_line = api.LLVMDILocationGetLine(at);
   Ref above = skip_zero_locs(api.LLVMDILocationGetInlinedAt(at));
   const bool parent_is_root = above == NULL || api.LLVMDILocationGetLine(above) == 0;
   const uint32_t parent = parent_is_root ? api.LLVMDILocationGetColumn(at) : intern_inlined_loc(t, at);
-  if (orig == 0 || (!parent_is_root && parent == 0)) {
-    return 0;
-  }
-  if (t->nscopes * 2 >= t->nbuckets) {
-    scope_table_grow(t);
-  }
-  const uint32_t mask = t->nbuckets - 1;
-  uint32_t slot = scope_hash(orig, parent, call_line, parent_is_root) & mask;
-  while (t->buckets[slot] != 0) {
-    const uint32_t idx = t->buckets[slot] - 1;
-    const LlvmInlinedScope *e = &t->scopes[idx];
-    if (e->orig_scope == orig && e->parent == parent && e->call_line == call_line &&
-        e->parent_is_root == parent_is_root) {
-      return t->scope_base + idx + 1;
-    }
-    slot = (slot + 1) & mask;
-  }
+  if (orig == 0 || (!parent_is_root && parent == 0)) return 0;
+  const LlvmInlinedScope key = {
+      .orig_scope = orig, .parent = parent, .call_line = call_line, .parent_is_root = parent_is_root};
+  const uint32_t *found = llvm_scope_map_get(&t->map, key);
+  if (found != NULL) return *found;
   /* DWARF `.loc` column is 16-bit (0..65535); stop interning once saturated so column never wraps. */
-  if (t->scope_base + t->nscopes >= UINT16_MAX) {
-    return 0;
-  }
-  if (t->nscopes == t->cap) {
-    t->cap = t->cap == 0 ? 32 : t->cap * 2;
-    t->scopes = ms_realloc(t->scopes, (size_t)t->cap * sizeof *t->scopes);
-  }
-  const uint32_t idx = t->nscopes++;
-  t->scopes[idx] = (LlvmInlinedScope){.orig_scope = orig, .parent = parent, .call_line = call_line,
-                                      .parent_is_root = parent_is_root};
-  t->buckets[slot] = idx + 1;
-  return t->scope_base + idx + 1;
+  if (t->scope_base + (uint32_t)t->scopes.len >= UINT16_MAX) return 0;
+  llvm_scope_list_push(&t->scopes, key);
+  const uint32_t sid = t->scope_base + (uint32_t)t->scopes.len;
+  llvm_scope_map_put(&t->map, key, sid);
+  return sid;
 }
 
 static void extract_inlined_scopes(Ref context, Ref module, uint32_t scope_base, LlvmInlinedScope **out_scopes,
@@ -322,15 +289,11 @@ static void extract_inlined_scopes(Ref context, Ref module, uint32_t scope_base,
     for (Ref bb = api.LLVMGetFirstBasicBlock(fn); bb != NULL; bb = api.LLVMGetNextBasicBlock(bb)) {
       for (Ref inst = api.LLVMGetFirstInstruction(bb); inst != NULL; inst = api.LLVMGetNextInstruction(inst)) {
         Ref loc = api.LLVMInstructionGetDebugLoc(inst);
-        if (loc == NULL) {
-          continue;
-        }
+        if (loc == NULL) continue;
         Ref real = skip_zero_locs(loc);
         Ref at = skip_zero_locs(api.LLVMDILocationGetInlinedAt(real));
         if (at == NULL || api.LLVMDILocationGetLine(at) == 0) {
-          if (real != loc) {
-            api.LLVMInstructionSetDebugLoc(inst, real);
-          }
+          if (real != loc) api.LLVMInstructionSetDebugLoc(inst, real);
           continue;
         }
         const uint32_t sid = intern_inlined_loc(&tab, real);
@@ -340,9 +303,9 @@ static void extract_inlined_scopes(Ref context, Ref module, uint32_t scope_base,
       }
     }
   }
-  ms_free(tab.buckets);
-  *out_scopes = tab.scopes;
-  *out_nscopes = tab.nscopes;
+  llvm_scope_map_free(&tab.map);
+  *out_scopes = tab.scopes.ptr;
+  *out_nscopes = (uint32_t)tab.scopes.len;
 }
 
 bool llvm_compile(const LlvmSettings *settings, MsSpan ir, LlvmBuffer *out, MsStrBuild *why) {

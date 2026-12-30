@@ -48,19 +48,22 @@ bool emit_c_scalar_needs_conv(MirLeaf leaf) {
   return leaf != MIR_LEAF_I64 && leaf != MIR_LEAF_F64 && leaf != MIR_LEAF_PTR;
 }
 
-void emit_c_callback_widen(EmitCx *cx, MirValue val, MirLeaf leaf) {
-  MsStrBuild *out = cx->out;
-  switch (leaf) {
-  case MIR_LEAF_I8: ms_strbuild_printf(out, "  %%v%u = icmp ne i8 %%cp%u, 0\n", val, val); break;
-  case MIR_LEAF_N8: ms_strbuild_printf(out, "  %%v%u = sext i8 %%cp%u to i64\n", val, val); break;
-  case MIR_LEAF_U8: ms_strbuild_printf(out, "  %%v%u = zext i8 %%cp%u to i64\n", val, val); break;
-  case MIR_LEAF_N16: ms_strbuild_printf(out, "  %%v%u = sext i16 %%cp%u to i64\n", val, val); break;
-  case MIR_LEAF_U16: ms_strbuild_printf(out, "  %%v%u = zext i16 %%cp%u to i64\n", val, val); break;
-  case MIR_LEAF_N32: ms_strbuild_printf(out, "  %%v%u = sext i32 %%cp%u to i64\n", val, val); break;
-  case MIR_LEAF_U32: ms_strbuild_printf(out, "  %%v%u = zext i32 %%cp%u to i64\n", val, val); break;
-  case MIR_LEAF_F32: ms_strbuild_printf(out, "  %%v%u = fpext float %%cp%u to double\n", val, val); break;
-  default: break;
+static void emit_widen_from(EmitCx *cx, MirValue dst, const char *src_fmt, MirLeaf leaf) {
+  const EmitLeafKind *kind = emit_leaf_kind(leaf);
+  if (kind->widen == EMIT_BOOL) {
+    ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i8 %s, 0\n", dst, src_fmt);
+    return;
   }
+  if (kind->widen != EMIT_SAME) {
+    const char *op = kind->widen == EMIT_SEXT ? "sext" : (kind->widen == EMIT_FPEXT ? "fpext" : "zext");
+    ms_strbuild_printf(cx->out, "  %%v%u = %s %s %s to %s\n", dst, op, kind->mem, src_fmt, kind->reg);
+  }
+}
+
+void emit_c_callback_widen(EmitCx *cx, MirValue val, MirLeaf leaf) {
+  char src[24];
+  emit_register_name(src, sizeof src, "cp", val);
+  emit_widen_from(cx, val, src, leaf);
 }
 
 void emit_c_callback_param(EmitCx *cx, MsStrBuild *out, MirLeaf leaf, MirValue val, bool define, bool first) {
@@ -70,34 +73,40 @@ void emit_c_callback_param(EmitCx *cx, MsStrBuild *out, MirLeaf leaf, MirValue v
   else { ms_strbuild_append_byte(out, ' '); emit_name(cx, out, val, 0); }
 }
 
-void emit_c_callback_ret(EmitCx *cx, MirValue val, MirLeaf leaf) {
-  MsStrBuild *out = cx->out;
-  if (!emit_c_scalar_needs_conv(leaf)) {
-    ms_strbuild_printf(out, "  ret %s %%v%u\n", emit_leaf_type(leaf), val);
-    return;
-  }
+static const char *emit_c_scalar_narrow(EmitCx *cx, MirLeaf leaf, MirValue val, uint32_t leaf_idx, const char *tag,
+                                        uint32_t *num_out) {
   const uint32_t n = cx->next++;
   const char *op = leaf == MIR_LEAF_I8 ? "zext i1 " : leaf == MIR_LEAF_F32 ? "fptrunc double " : "trunc i64 ";
   const char *to = leaf == MIR_LEAF_I8 ? "i8" : leaf == MIR_LEAF_F32 ? "float" : emit_leaf_kind(leaf)->mem;
-  ms_strbuild_printf(out, "  %%cr%u = %s%%v%u to %s\n  ret %s %%cr%u\n", n, op, val, to, to, n);
+  ms_strbuild_printf(cx->out, "  %%%s%u = %s", tag, n, op);
+  emit_name(cx, cx->out, val, leaf_idx);
+  ms_strbuild_printf(cx->out, " to %s\n", to);
+  *num_out = n;
+  return to;
+}
+
+void emit_c_callback_ret(EmitCx *cx, MirValue val, MirLeaf leaf) {
+  if (!emit_c_scalar_needs_conv(leaf)) {
+    ms_strbuild_printf(cx->out, "  ret %s %%v%u\n", emit_leaf_type(leaf), val);
+    return;
+  }
+  uint32_t n = 0;
+  const char *to = emit_c_scalar_narrow(cx, leaf, val, 0, "cr", &n);
+  ms_strbuild_printf(cx->out, "  ret %s %%cr%u\n", to, n);
 }
 
 static void emit_c_scalar_argument(EmitCx *cx, MsStrBuild *args, MirLeaf leaf, MirValue value, uint32_t leaf_idx, bool vararg) {
   const char *sep = ms_strbuild_length(args) > 0 ? ", " : "";
   if (vararg && leaf == MIR_LEAF_F32) leaf = MIR_LEAF_F64;
   const char *param_ty = emit_c_scalar_param_type(leaf);
-  if (leaf == MIR_LEAF_I64 || leaf == MIR_LEAF_F64 || leaf == MIR_LEAF_PTR) {
+  if (!emit_c_scalar_needs_conv(leaf)) {
     char name[40];
     emit_leaf_as(cx, leaf, value, leaf_idx, name, sizeof name);
     ms_strbuild_printf(args, "%s%s %s", sep, param_ty, name);
     return;
   }
-  const uint32_t n = cx->next++;
-  const char *op = leaf == MIR_LEAF_I8 ? "zext i1 " : leaf == MIR_LEAF_F32 ? "fptrunc double " : "trunc i64 ";
-  const char *to = leaf == MIR_LEAF_I8 ? "i8" : leaf == MIR_LEAF_F32 ? "float" : emit_leaf_kind(leaf)->mem;
-  ms_strbuild_printf(cx->out, "  %%ca%u = %s", n, op);
-  emit_name(cx, cx->out, value, leaf_idx);
-  ms_strbuild_printf(cx->out, " to %s\n", to);
+  uint32_t n = 0;
+  (void)emit_c_scalar_narrow(cx, leaf, value, leaf_idx, "ca", &n);
   ms_strbuild_printf(args, "%s%s %%ca%u", sep, param_ty, n);
 }
 
@@ -227,16 +236,10 @@ static bool result_casts(EmitCx *cx, MirValue res, MirLeaf raw) {
 }
 
 static void widen_rt_result(EmitCx *cx, MirValue res, MirLeaf raw) {
-  const EmitLeafKind *kind = emit_leaf_kind(raw);
-  if (kind->widen == EMIT_SAME) {
-    char name[24];
-    emit_text_name(name, sizeof name, "v", res, "r", MIR_NONE);
-    emit_define_leaf(cx, res, 0, raw, ms_span_of_text(name));
-    return;
-  }
-  if (kind->widen == EMIT_BOOL) { ms_strbuild_printf(cx->out, "  %%v%u = icmp ne i8 %%v%ur, 0\n", res, res); return; }
-  const char *op = kind->widen == EMIT_SEXT ? "sext" : (kind->widen == EMIT_FPEXT ? "fpext" : "zext");
-  ms_strbuild_printf(cx->out, "  %%v%u = %s %s %%v%ur to %s\n", res, op, kind->mem, res, kind->reg);
+  char name[24];
+  emit_text_name(name, sizeof name, "v", res, "r", MIR_NONE);
+  if (emit_leaf_kind(raw)->widen == EMIT_SAME) emit_define_leaf(cx, res, 0, raw, ms_span_of_text(name));
+  else emit_widen_from(cx, res, name, raw);
 }
 
 static void rt_argument(EmitCx *cx, MsStrBuild *args, MirTy type, MirValue value, const char *area, bool c_float) {
@@ -487,33 +490,33 @@ void emit_call_to(EmitCx *cx, const MirInst *inst, const char *callee, const cha
   if (result_leaves > 1) emit_leaves_at(cx, inst->res, "%R", EMIT_LOAD);
 }
 
-void emit_unwinding_address(EmitCx *cx) {
+static void emit_unwinding_ptr(EmitCx *cx, const char *p, const char *s) {
   ms_strbuild_printf(cx->out,
-                     "  %%ubf = call ptr @llvm.frameaddress.p0(i32 0)\n  %%ubs = ptrtoint ptr %%ubf to i64\n"
-                     "  %%ubo = call i64 asm \"\", \"=r,0\"(i64 %%ubs) nounwind memory(none)\n"
-                     "  %%ubm = and i64 %%ubo, %lld\n  %%ubc = add i64 %%ubm, %lld\n"
-                     "  %%ubhp = inttoptr i64 %%ubc to ptr\n  %%ubh = load ptr, ptr %%ubhp, !invariant.load !%d\n"
-                     "  %%ubp = getelementptr i8, ptr %%ubh, i64 %d\n",
-                     -(long long)MS_STACK_REGION, (long long)(MS_STACK_REGION - MS_STACK_CELL_HDR),
-                     EMIT_METADATA_EMPTY, MS_HDR_UNWINDING);
+                     "  %%%sf%s = call ptr @llvm.frameaddress.p0(i32 0)\n  %%%ss%s = ptrtoint ptr %%%sf%s to i64\n"
+                     "  %%%so%s = call i64 asm \"\", \"=r,0\"(i64 %%%ss%s) nounwind memory(none)\n"
+                     "  %%%sm%s = and i64 %%%so%s, %lld\n  %%%sc%s = add i64 %%%sm%s, %lld\n"
+                     "  %%%shp%s = inttoptr i64 %%%sc%s to ptr\n  %%%sh%s = load ptr, ptr %%%shp%s, !invariant.load !%d\n"
+                     "  %%%sp%s = getelementptr i8, ptr %%%sh%s, i64 %d\n",
+                     p, s, p, s, p, s, p, s, p, s, p, s, p, s, -(long long)MS_STACK_REGION, p, s, p, s,
+                     (long long)(MS_STACK_REGION - MS_STACK_CELL_HDR), p, s, p, s, p, s, p, s, EMIT_METADATA_EMPTY, p, s, p, s,
+                     MS_HDR_UNWINDING);
 }
+
+void emit_unwinding_address(EmitCx *cx) { emit_unwinding_ptr(cx, "ub", ""); }
 
 void emit_assume_unwinding(EmitCx *cx) {
   const uint32_t n = cx->next++;
+  char ptr[24];
   if (cx->unwind_byte) {
-    ms_strbuild_printf(cx->out, "  %%us%u = load i8, ptr %%ubp, !tbaa !%d\n  %%uw%u = icmp ne i8 %%us%u, 0\n  call void @llvm.assume(i1 %%uw%u)\n",
-                       n, EMIT_TBAA_FLAG_TAG, n, n, n);
-    return;
+    __builtin_memcpy(ptr, "%ubp", 5);
+  } else {
+    char id[16];
+    snprintf(id, sizeof id, "%u", n);
+    emit_unwinding_ptr(cx, "us", id);
+    snprintf(ptr, sizeof ptr, "%%usp%u", n);
   }
-  ms_strbuild_printf(cx->out,
-                     "  %%usf%u = call ptr @llvm.frameaddress.p0(i32 0)\n  %%uss%u = ptrtoint ptr %%usf%u to i64\n"
-                     "  %%uso%u = call i64 asm \"\", \"=r,0\"(i64 %%uss%u) nounwind memory(none)\n"
-                     "  %%usm%u = and i64 %%uso%u, %lld\n  %%usc%u = add i64 %%usm%u, %lld\n"
-                     "  %%ushp%u = inttoptr i64 %%usc%u to ptr\n  %%ush%u = load ptr, ptr %%ushp%u, !invariant.load !%d\n"
-                     "  %%usp%u = getelementptr i8, ptr %%ush%u, i64 %d\n"
-                     "  %%us%u = load i8, ptr %%usp%u, !tbaa !%d\n  %%uw%u = icmp ne i8 %%us%u, 0\n  call void @llvm.assume(i1 %%uw%u)\n",
-                     n, n, n, n, n, n, n, -(long long)MS_STACK_REGION, n, n, (long long)(MS_STACK_REGION - MS_STACK_CELL_HDR),
-                     n, n, n, n, EMIT_METADATA_EMPTY, n, n, MS_HDR_UNWINDING, n, n, EMIT_TBAA_FLAG_TAG, n, n, n);
+  ms_strbuild_printf(cx->out, "  %%us%u = load i8, ptr %s, !tbaa !%d\n  %%uw%u = icmp ne i8 %%us%u, 0\n  call void @llvm.assume(i1 %%uw%u)\n",
+                     n, ptr, EMIT_TBAA_FLAG_TAG, n, n, n);
 }
 
 static bool call_runtime(EmitCx *cx, const MirInst *inst, uint32_t block, uint32_t index) {

@@ -127,13 +127,7 @@ bool opt_closure_spec(MirModule *m) {
 /* ---- leaf inlining (Debug Cranelift fast path) ---- */
 
 enum { LEAF_MAX_INSTS = 24 };
-typedef struct LeafMap { const MirValue *value; const MirBlock *block; uint32_t scope_base; bool hidden; } LeafMap;
-
-static MirTarget leaf_map_target(MirModule *m, const LeafMap *map, const MirTarget *t) {
-  MirTarget out = {.block = map->block[t->block], .nargs = t->nargs, .args = MS_ARENA_NEW_ARRAY(&m->arena, MirValue, (size_t)t->nargs + 1)};
-  for (uint32_t i = 0; i < t->nargs; i++) out.args[i] = map->value[t->args[i]];
-  return out;
-}
+typedef struct LeafMap { const MirValue *value; const MirBlock *block; uint32_t nv, scope_base; bool hidden; } LeafMap;
 
 static MirLoc leaf_map_loc(const LeafMap *map, MirLoc l, MirLoc call) {
   if (l.scope == 0 && (map->hidden || l.line == 0)) return call;
@@ -152,18 +146,12 @@ static void leaf_copy_block(MirModule *m, MirFunc *f, const LeafMap *map, const 
     in.args = args; in.res = in.res == MIR_NONE ? MIR_NONE : map->value[in.res]; in.loc = leaf_map_loc(map, in.loc, call->loc);
     mir_inst_list_push(&blk.insts, in);
   }
-  MirTerm t = cb->term;
-  if (t.kind == MT_BR) t.a = leaf_map_target(m, map, &cb->term.a);
-  else if (t.kind == MT_CONDBR) { t.value = map->value[t.value]; t.a = leaf_map_target(m, map, &cb->term.a); t.b = leaf_map_target(m, map, &cb->term.b); }
-  else if (t.kind == MT_SWITCH) {
-    t.value = map->value[t.value]; t.b = leaf_map_target(m, map, &cb->term.b);
-    t.cases = MS_ARENA_NEW_ARRAY(&m->arena, MirCase, (size_t)t.ncases + 1);
-    for (uint32_t c = 0; c < t.ncases; c++) t.cases[c] = (MirCase){cb->term.cases[c].value, leaf_map_target(m, map, &cb->term.cases[c].target)};
-  } else if (t.kind == MT_RET) {
+  MirTerm t = opt_term_clone_remap(m, &cb->term, map->block, map->value, map->nv);
+  if (t.kind == MT_RET) {
     if (call->res == MIR_NONE) {
       opt_term_set_br(&t, (MirTarget){.block = cont, .args = NULL, .nargs = 0});
     } else {
-      MirValue arg = t.value == MIR_NONE ? MIR_NONE : map->value[t.value];
+      MirValue arg = t.value;
       if (arg == MIR_NONE) { arg = mir_new_value(f, MIR_VOID); mir_inst_list_push(&blk.insts, opt_inst_make(m, MOP_Const, NULL, 0, (MirImm){0}, arg, leaf_map_loc(map, cb->term_loc, call->loc))); }
       opt_term_set_br(&t, (MirTarget){.block = cont, .args = mir_args_copy(m, &arg, 1), .nargs = 1});
     }
@@ -196,7 +184,7 @@ static void leaf_inline_at(MirModule *m, MirFunc *f, uint32_t bi, uint32_t ii, c
   for (uint32_t v = 0; v < callee->values.len; v++) values[v] = mir_new_value(f, callee->values.ptr[v]);
   MirBlock *blocks = MS_ARENA_NEW_ARRAY(&scratch, MirBlock, (size_t)callee->blocks.len + 1);
   for (uint32_t k = 0; k < callee->blocks.len; k++) blocks[k] = mir_new_block(f);
-  const LeafMap map = {values, blocks, scope_base, hidden};
+  const LeafMap map = {values, blocks, (uint32_t)callee->values.len, scope_base, hidden};
   for (uint32_t k = 0; k < callee->blocks.len; k++) leaf_copy_block(m, f, &map, &callee->blocks.ptr[k], blocks[k], cont, &call);
   head = &f->blocks.ptr[bi];
   opt_term_set_br(&head->term, (MirTarget){.block = blocks[0], .args = call.args, .nargs = call.nargs});
@@ -309,7 +297,7 @@ bool opt_strip_depth(MirModule *m) {
     }                                                                                                        \
   } while (0)
 
-void opt_external_roots(const MirModule *m, bool *out) {
+static void opt_external_roots(const MirModule *m, bool *out) {
   for (uint32_t i = 0; i < m->funcs.len; i++) if (m->funcs.ptr[i].linkage == ML_EXPORT) out[i] = true;
 #define MARK(id) do { out[(id)] = true; } while (0)
 #define MARK1(id1) do { if ((id1) != 0) out[(id1) - 1] = true; } while (0)
@@ -686,46 +674,13 @@ bool opt_bytetake(MirModule *m) {
     DropAt *drops = MS_ARENA_NEW_ARRAY(&arena, DropAt, tot + 1);
     bool *reached = MS_ARENA_NEW_ARRAY(&arena, bool, f->blocks.len + 1);
     MirBlock *stack = MS_ARENA_NEW_ARRAY(&arena, MirBlock, f->blocks.len + 1);
-    const uint32_t nv = (uint32_t)f->values.len;
-    uint32_t *uoff = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)nv + 2);
-    bool *uterm = MS_ARENA_NEW_ARRAY(&arena, bool, (size_t)nv + 1);
-    for (uint32_t b = 0; b < f->blocks.len; b++) {
-      const MirBlockData *blk = &f->blocks.ptr[b];
-      opt_mark_term_values(&blk->term, uterm);
-      for (uint32_t i = 0; i < blk->insts.len; i++) {
-        const MirInst *in = &blk->insts.ptr[i];
-        for (uint32_t k = 0; k < in->nargs; k++) {
-          const MirValue v = in->args[k];
-          if (v >= nv) continue;
-          bool dup = false;
-          for (uint32_t j = 0; j < k; j++) if (in->args[j] == v) { dup = true; break; }
-          if (!dup) uoff[v + 1]++;
-        }
-      }
-    }
-    for (uint32_t v = 0; v < nv; v++) uoff[v + 1] += uoff[v];
-    DropAt *uses = MS_ARENA_NEW_ARRAY(&arena, DropAt, (size_t)uoff[nv] + 1);
-    uint32_t *ucur = MS_ARENA_NEW_ARRAY(&arena, uint32_t, (size_t)nv + 1);
-    __builtin_memcpy(ucur, uoff, sizeof(uint32_t) * nv);
-    for (uint32_t b = 0; b < f->blocks.len; b++) {
-      const MirBlockData *blk = &f->blocks.ptr[b];
-      for (uint32_t i = 0; i < blk->insts.len; i++) {
-        const MirInst *in = &blk->insts.ptr[i];
-        for (uint32_t k = 0; k < in->nargs; k++) {
-          const MirValue v = in->args[k];
-          if (v >= nv) continue;
-          bool dup = false;
-          for (uint32_t j = 0; j < k; j++) if (in->args[j] == v) { dup = true; break; }
-          if (!dup) uses[ucur[v]++] = (DropAt){b, i};
-        }
-      }
-    }
+    const OptValueUses vu = opt_value_uses(&arena, f);
     uint32_t count = 0, ndrops = 0;
     for (uint32_t b = 0; b < f->blocks.len; b++) {
       for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len; i++) {
         const MirInst *call = &f->blocks.ptr[b].insts.ptr[i];
         if (call->nargs == 0 || opt_ext_role(m, call) != MR_TAKES_DYING || !mir_bits_test(&owned, call->args[0]) || tree.idom[b] == MIR_NONE) continue;
-        const MirValue v = call->args[0]; bool ok = v < nv && !uterm[v];
+        const MirValue v = call->args[0]; bool ok = v < vu.nv && !vu.in_term[v];
         for (uint32_t k = 1; k < call->nargs && ok; k++) ok = call->args[k] != v;
         if (!ok) continue;
         __builtin_memset(reached, 0, f->blocks.len);
@@ -736,8 +691,8 @@ bool opt_bytetake(MirModule *m) {
         }
         if (reached[b]) ok = false;
         const uint32_t first = ndrops;
-        for (uint32_t ui = uoff[v]; ui < uoff[v + 1] && ok; ui++) {
-          const uint32_t pb = uses[ui].block, pi = uses[ui].index;
+        for (uint32_t ui = vu.off[v]; ui < vu.off[v + 1] && ok; ui++) {
+          const uint32_t pb = vu.sites[ui].block, pi = vu.sites[ui].index;
           if (pb == b && pi == i) continue;
           const MirInst *use = &f->blocks.ptr[pb].insts.ptr[pi];
           const bool later = reached[pb] || (pb == b && pi > i);

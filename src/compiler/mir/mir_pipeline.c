@@ -69,7 +69,7 @@ static void lower_str_drops(LowerCx *cx, MirFunc *func) {
   }
   if (slot != MIR_NONE) {
     const MirInst made = mir_inst(MOP_Slot, mir_imm_ty(MIR_STR), slot, func->loc, mir_args_copy(cx->module, NULL, 0), 0);
-    mir_block_insert(&func->blocks.ptr[0], mir_entry_insert_at(func), &made);
+    mir_block_insert(&func->blocks.ptr[0], 0u, &made);
   }
 }
 
@@ -224,8 +224,6 @@ static void mir_lower_ops_ex(MirModule *module, const MirGlue *glue, bool profil
   mir_layouts_free(&cx.layouts);
 }
 
-void mir_lower_ops(MirModule *module, const MirGlue *glue) { mir_lower_ops_ex(module, glue, false); }
-
 /* ---- pipeline driver ---- */
 
 static bool verified(const MirModule *module, const char *pass, MsStrBuild *error) {
@@ -283,24 +281,29 @@ bool mir_pipeline_prepare(MirModule *module, const MirPipelineOptions *options, 
   return !options->verify || verified(module, "prepare", error);
 }
 
-static void insert_prof_ops(MirModule *module, const uint32_t *fn_ids, uint32_t orig_nfuncs) {
+static void insert_op_counters(MirModule *module, const uint32_t *fn_ids, uint32_t nfuncs) {
   const MirTy params[2] = {MIR_INT, MIR_INT};
-  const uint32_t ops_rt = mir_extern_get(module, ms_span_of_text("msrt_prof_ops"), params, 2, MIR_VOID, true, MR_NONE);
-  for (uint32_t i = 0; i < orig_nfuncs; i++) {
-    const uint32_t fn_id = fn_ids[i];
-    if (fn_id == 0) continue;
+  const uint32_t rt = mir_extern_get(module, ms_span_of_text(fn_ids != NULL ? "msrt_prof_ops" : "msrt_ops_add"),
+                                     params, fn_ids != NULL ? 2 : 1, MIR_VOID, true, MR_NONE);
+  for (uint32_t i = 0; i < nfuncs; i++) {
+    const uint32_t fn_id = fn_ids != NULL ? fn_ids[i] : 0;
+    if (fn_ids != NULL && fn_id == 0) continue;
     MirFunc *func = &module->funcs.ptr[i];
     for (uint32_t block = 0; block < func->blocks.len; block++) {
       MirBlockData *b = &func->blocks.ptr[block];
       const MirLoc loc = b->insts.len > 0 ? b->insts.ptr[0].loc : b->term_loc;
-      const MirValue id_v = mir_new_value(func, MIR_INT), cnt_v = mir_new_value(func, MIR_INT);
-      const MirValue done = mir_new_value(func, MIR_VOID);
-      const MirValue args[2] = {id_v, cnt_v};
-      const MirInst ci = mir_inst(MOP_Const, mir_imm_int((int64_t)fn_id), id_v, loc, mir_args_copy(module, NULL, 0), 0);
+      const MirValue cnt_v = mir_new_value(func, MIR_INT), done = mir_new_value(func, MIR_VOID);
       const MirInst cc = mir_inst(MOP_Const, mir_imm_int((int64_t)b->insts.len + 1), cnt_v, loc, mir_args_copy(module, NULL, 0), 0);
-      const MirInst call = mir_inst(MOP_Call, mir_imm_ext(ops_rt), done, loc, mir_args_copy(module, args, 2), 2);
-      const uint32_t at = block == 0 ? mir_entry_insert_at(func) : 0;
-      mir_block_insert(b, at, &call); mir_block_insert(b, at, &cc); mir_block_insert(b, at, &ci);
+      if (fn_ids != NULL) {
+        const MirValue id_v = mir_new_value(func, MIR_INT);
+        const MirValue args[2] = {id_v, cnt_v};
+        const MirInst ci = mir_inst(MOP_Const, mir_imm_int((int64_t)fn_id), id_v, loc, mir_args_copy(module, NULL, 0), 0);
+        const MirInst call = mir_inst(MOP_Call, mir_imm_ext(rt), done, loc, mir_args_copy(module, args, 2), 2);
+        mir_block_insert(b, 0u, &call); mir_block_insert(b, 0u, &cc); mir_block_insert(b, 0u, &ci);
+      } else {
+        const MirInst call = mir_inst(MOP_Call, mir_imm_ext(rt), done, loc, mir_args_copy(module, &cnt_v, 1), 1);
+        mir_block_insert(b, 0u, &call); mir_block_insert(b, 0u, &cc);
+      }
     }
   }
 }
@@ -324,8 +327,7 @@ static void insert_prof_scopes(MirModule *module, const uint32_t *fn_ids, uint32
     const MirInst ci = mir_inst(MOP_Const, mir_imm_int((int64_t)fn_id), id_v, eloc, mir_args_copy(module, NULL, 0), 0);
     const MirInst cn = mir_inst(MOP_Const, mir_imm_str(str_id), nm_v, eloc, mir_args_copy(module, NULL, 0), 0);
     const MirInst ec = mir_inst(MOP_Call, mir_imm_ext(enter_rt), prev, eloc, mir_args_copy(module, eargs, 2), 2);
-    const uint32_t at = mir_entry_insert_at(func);
-    mir_block_insert(entry, at, &ec); mir_block_insert(entry, at, &cn); mir_block_insert(entry, at, &ci);
+    mir_block_insert(entry, 0u, &ec); mir_block_insert(entry, 0u, &cn); mir_block_insert(entry, 0u, &ci);
     for (uint32_t bi = 0; bi < func->blocks.len; bi++) {
       MirBlockData *b = &func->blocks.ptr[bi];
       if (b->term.kind != MT_RET && b->term.kind != MT_FAULT) continue;
@@ -347,20 +349,9 @@ bool mir_pipeline_finish(MirModule *module, const MirPipelineOptions *options, M
       const MirFunc *f = &module->funcs.ptr[i];
       if (!f->glue && !f->c_abi && f->blocks.len > 0) fn_ids[i] = next_id++;
     }
-    insert_prof_ops(module, fn_ids, orig_nfuncs);
+    insert_op_counters(module, fn_ids, orig_nfuncs);
   } else if (options->count_ops) {
-    const MirTy int_param = MIR_INT; const uint32_t add_rt = mir_extern_get(module, ms_span_of_text("msrt_ops_add"), &int_param, 1, MIR_VOID, true, MR_NONE);
-    for (uint32_t i = 0; i < module->funcs.len; i++) {
-      MirFunc *func = &module->funcs.ptr[i];
-      for (uint32_t block = 0; block < func->blocks.len; block++) {
-        MirBlockData *b = &func->blocks.ptr[block]; const MirLoc loc = b->insts.len > 0 ? b->insts.ptr[0].loc : b->term_loc;
-        const MirValue count = mir_new_value(func, MIR_INT), done = mir_new_value(func, MIR_VOID);
-        const MirInst c = mir_inst(MOP_Const, mir_imm_int((int64_t)b->insts.len + 1), count, loc, mir_args_copy(module, NULL, 0), 0);
-        const MirInst call = mir_inst(MOP_Call, mir_imm_ext(add_rt), done, loc, mir_args_copy(module, &count, 1), 1);
-        const uint32_t at = block == 0 ? mir_entry_insert_at(func) : 0;
-        mir_block_insert(b, at, &call); mir_block_insert(b, at, &c);
-      }
-    }
+    insert_op_counters(module, NULL, orig_nfuncs);
   }
   (void)mir_expand(module, options->checks);
   if ((options->verify || options->verify_final) && !verified(module, "expand", error)) { ms_arena_free(&prof_scratch); return false; }

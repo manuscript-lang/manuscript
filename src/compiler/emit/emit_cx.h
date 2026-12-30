@@ -23,9 +23,8 @@ typedef struct EmitLeafKind { const char *reg, *mem; EmitWiden widen; } EmitLeaf
 typedef struct EmitAddr { char text[40]; } EmitAddr;
 
 typedef enum EmitBuiltin {
-  EMIT_ALLOC, EMIT_REALLOC, EMIT_STRING_FREE,
-  EMIT_POST_INT_OVERFLOW, EMIT_POST_INT_RANGE, EMIT_POST_DIV_ZERO, EMIT_POST_REM_ZERO,
-  EMIT_POST_DIV_OVERFLOW, EMIT_POST_INDEX, EMIT_FAULT_POSTED, EMIT_BUILTIN_COUNT
+  EMIT_ALLOC, EMIT_POST_INT_OVERFLOW, EMIT_POST_INT_RANGE, EMIT_POST_DIV_ZERO, EMIT_POST_REM_ZERO,
+  EMIT_FAULT_POSTED, EMIT_BUILTIN_COUNT
 } EmitBuiltin;
 
 typedef struct EmitCx {
@@ -85,13 +84,15 @@ const EmitLeafKind *emit_leaf_kind(MirLeaf leaf);
 const char *emit_leaf_type(MirLeaf leaf);
 const char *emit_value_register_type(EmitCx *cx, MirValue value);
 void emit_name(const EmitCx *cx, MsStrBuild *out, MirValue value, uint32_t leaf);
-void emit_scalar_name(EmitCx *cx, MsStrBuild *out, MirValue value);
 void emit_append_escaped(MsStrBuild *out, MsSpan text);
 void emit_symbol(MsStrBuild *out, MsSpan name);
 void emit_label(MsStrBuild *out, uint32_t block, uint32_t part);
 void emit_function_symbol(const EmitCx *cx, uint32_t id);
-void emit_register_name(char *out, size_t capacity, const char *prefix, uint32_t number);
 void emit_text_name(char *out, size_t capacity, const char *prefix, uint32_t number, const char *suffix, uint32_t second);
+static inline void emit_register_name(char *out, size_t capacity, const char *prefix, uint32_t number) {
+  emit_text_name(out, capacity, prefix, number, NULL, MIR_NONE);
+}
+bool emit_func_has_cycle(const MirFunc *func);
 bool emit_extern_param_types(EmitCx *cx, const MirExtern *def, uint32_t count, MsStrBuild *out);
 bool emit_data_op(EmitCx *cx, const MirInst *inst, bool *handled);
 
@@ -104,10 +105,8 @@ typedef enum EmitTransfer { EMIT_LOAD, EMIT_STORE, EMIT_STORE_ZERO } EmitTransfe
 bool emit_zero_result(EmitCx *cx, const MirBlockData *block, const uint32_t *uses);
 void emit_leaves_at(EmitCx *cx, MirValue value, const char *base, EmitTransfer transfer);
 void emit_store_value(EmitCx *cx, MirValue value, const char *base);
-void emit_load_value(EmitCx *cx, MirValue value, const char *base);
 void emit_leaf_as(EmitCx *cx, MirLeaf want, MirValue value, uint32_t leaf, char *name, size_t capacity);
 void emit_define_leaf(EmitCx *cx, MirValue res, uint32_t leaf, MirLeaf have, MsSpan source);
-void emit_define_offset(EmitCx *cx, MirValue res, MirValue base, const char *offset);
 void emit_alloc(EmitCx *cx, MirValue res, const char *bytes, char *name, size_t capacity);
 void emit_pointer(EmitCx *cx, MirValue value, char *name, size_t capacity);
 void emit_copy_leaf(EmitCx *cx, MirValue dst, uint32_t out_index, MirValue src, uint32_t src_index);
@@ -142,18 +141,14 @@ bool emit_alt_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_closure_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_iface_op(EmitCx *cx, const MirInst *inst, bool *handled);
 bool emit_string_op(EmitCx *cx, const MirInst *inst, bool *handled);
-bool emit_ty_contains_ptr(const MirModule *m, MirTy ty);
 bool emit_func_allows_var_noalias(const MirModule *m, const MirFunc *func);
 
-/* ---- emit_func.c / emit_debug.c ---- */
+/* ---- emit_func.c ---- */
 uint32_t emit_block_target(const EmitCx *cx, uint32_t block);
 bool emit_function(EmitCx *cx, uint32_t index);
 void emit_function_decl(EmitCx *cx, uint32_t index);
 void emit_debug_init(EmitDebug *debug);
 void emit_debug_free(EmitDebug *debug);
-uint32_t emit_debug_subprogram(EmitCx *cx, uint32_t index);
-void emit_debug_place(EmitCx *cx, size_t from, MirLoc loc);
-void emit_debug_params(EmitCx *cx);
 void emit_debug_finish(const EmitCx *cx, MsSpan source);
 bool link_asm_tables_cgu(MsArena *arena, const MirModule *module, const MirCgu *cgu, const MirTableInfo *info,
                          const LlvmInlinedScope *llvm_scopes, uint32_t nllvm_scopes, MsSpan assembly, MsStrBuild *out, MsStrBuild *why);

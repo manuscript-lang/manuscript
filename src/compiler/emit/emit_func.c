@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <string.h>
 
+static uint32_t emit_debug_subprogram(EmitCx *cx, uint32_t index);
+static void emit_debug_place(EmitCx *cx, size_t from, MirLoc loc);
+static void emit_debug_params(EmitCx *cx);
+
 static bool writes_nothing(const MirFunc *f, const uint32_t *uses, uint32_t block) {
   const MirBlockData *b = &f->blocks.ptr[block];
   if (block == 0 || b->params.len != 0 || b->term.kind != MT_BR || b->term.a.nargs != 0 || b->term.a.block == block ||
@@ -294,26 +298,6 @@ static bool func_unwind_hint(const EmitCx *cx, const MirFunc *f) {
   for (size_t b = 0; b < f->blocks.len; b++) if ((insts += (uint32_t)f->blocks.ptr[b].insts.len) > 60) return false;
   return insts > 0;
 }
-static bool func_has_loop(const MirFunc *f) {
-  const uint32_t nb = (uint32_t)f->blocks.len;
-  if (nb == 0) return false;
-  MsArena a = ms_arena_new();
-  uint8_t *color = MS_ARENA_NEW_ARRAY(&a, uint8_t, nb);
-  uint32_t *blk = MS_ARENA_NEW_ARRAY(&a, uint32_t, nb), *edge = MS_ARENA_NEW_ARRAY(&a, uint32_t, nb), top = 1;
-  blk[0] = 0; edge[0] = 0; color[0] = 1;
-  bool cyc = false;
-  while (top > 0 && !cyc) {
-    const uint32_t b = blk[top - 1], k = edge[top - 1];
-    const MirTerm *t = &f->blocks.ptr[b].term;
-    if (k >= mir_term_ntargets(t)) { color[b] = 2; top--; continue; }
-    edge[top - 1] = k + 1;
-    const uint32_t s = mir_term_target_const(t, k)->block;
-    if (color[s] == 1) cyc = true;
-    else if (color[s] == 0) { color[s] = 1; blk[top] = s; edge[top++] = 0; }
-  }
-  ms_arena_free(&a);
-  return cyc;
-}
 static bool emit_always_faults(EmitCx *cx, uint32_t index) {
   if (cx->always_faults == NULL) return func_always_faults(cx->module, &cx->module->funcs.ptr[index]);
   if (cx->always_faults[index] == 0) cx->always_faults[index] = func_always_faults(cx->module, &cx->module->funcs.ptr[index]) ? 2 : 1;
@@ -324,7 +308,7 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
   MsStrBuild *out = cx->out;
   bool exported = func->linkage == ML_EXPORT || cx->module->entry == index, first = true;
   const bool cold = !exported && emit_always_faults(cx, index);
-  const bool var_noalias = emit_func_allows_var_noalias(cx->module, func) && func_has_loop(func);
+  const bool var_noalias = emit_func_allows_var_noalias(cx->module, func) && emit_func_has_cycle(func);
   MsSpan result = emit_leaves(cx, func->ret);
   const char *linkage = cx->avail ? (exported ? "available_externally " : "available_externally hidden ")
                                   : (exported ? "" : (define && !cx->multi ? "internal " : "hidden "));
@@ -366,7 +350,7 @@ static void write_sig(EmitCx *cx, uint32_t index, bool define, uint32_t subprogr
     ms_strbuild_printf(out, ")%s nounwind%s\n", cold ? " cold noinline" : "", cx->pure ? " willreturn nofree nosync memory(none)" : "");
     return;
   }
-  const bool big_loopfree = func->blocks.len >= 700 && !func_has_loop(func);
+  const bool big_loopfree = func->blocks.len >= 700 && !emit_func_has_cycle(func);
   const char *inl = big_loopfree ? " noinline optnone"
                          : cold ? " cold noinline"
                          : func->inline_hint == MINL_NEVER ? " noinline"
@@ -579,7 +563,7 @@ static uint32_t scope_node(const EmitCx *cx, uint32_t file) {
   return d->block_nodes[file];
 }
 
-uint32_t emit_debug_subprogram(EmitCx *cx, uint32_t index) {
+static uint32_t emit_debug_subprogram(EmitCx *cx, uint32_t index) {
   EmitDebug *d = cx->debug;
   const MirFunc *func = &cx->module->funcs.ptr[index];
   if (d->file_nodes == NULL) {
@@ -634,7 +618,7 @@ static void tag_text(MsStrBuild *out, size_t from, uint32_t node) {
   if (len > sizeof stack) ms_strbuild_free(&heap);
 }
 
-void emit_debug_place(EmitCx *cx, size_t from, MirLoc loc) {
+static void emit_debug_place(EmitCx *cx, size_t from, MirLoc loc) {
   if (cx->debug == NULL || ms_strbuild_length(cx->out) == from) return;
   bool known = !mir_loc_none(loc) && loc.line != 0;
   tag_text(cx->out, from, location_node(cx->debug, known ? loc.line : cx->body_line,
@@ -655,7 +639,7 @@ static uint32_t basic_type(EmitCx *cx, MirTy ty) {
   return d->basic_types[kind];
 }
 
-void emit_debug_params(EmitCx *cx) {
+static void emit_debug_params(EmitCx *cx) {
   EmitDebug *d = cx->debug;
   const MirFunc *func = cx->func;
   if (d == NULL) return;

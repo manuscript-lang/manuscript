@@ -83,9 +83,15 @@ void opt_block_set_insts(MirBlockData *b, const MirInst *src, uint32_t n) {
   mir_block_set_insts(b, &list);
 }
 
-MirTarget opt_target_clone(MirModule *m, const MirTarget *t) {
+MirTarget opt_target_clone_remap(MirModule *m, const MirTarget *t, const MirBlock *bmap, const MirValue *vmap, uint32_t nv) {
   MirTarget c = *t;
+  if (bmap != NULL && bmap[c.block] != MIR_NONE) c.block = bmap[c.block];
   c.args = mir_args_copy(m, t->args, t->nargs);
+  if (vmap != NULL) {
+    for (uint32_t k = 0; k < c.nargs; k++) {
+      if (c.args[k] < nv && vmap[c.args[k]] != MIR_NONE) c.args[k] = vmap[c.args[k]];
+    }
+  }
   return c;
 }
 
@@ -95,16 +101,20 @@ MirInst opt_inst_make(MirModule *m, MirOp op, const MirValue *args, uint32_t nar
   return mir_inst(op, imm, res, loc, mir_args_copy(m, args, nargs), nargs);
 }
 
-static void clone_term(MirModule *m, MirTerm *t) {
-  t->a.args = mir_args_copy(m, t->a.args, t->a.nargs);
-  t->b.args = mir_args_copy(m, t->b.args, t->b.nargs);
-  if (t->ncases == 0) { t->cases = NULL; return; }
-  MirCase *cases = MS_ARENA_NEW_ARRAY(&m->arena, MirCase, t->ncases);
-  for (uint32_t i = 0; i < t->ncases; i++) {
-    cases[i] = t->cases[i];
-    cases[i].target.args = mir_args_copy(m, cases[i].target.args, cases[i].target.nargs);
+MirTerm opt_term_clone_remap(MirModule *m, const MirTerm *src, const MirBlock *bmap, const MirValue *vmap, uint32_t nv) {
+  MirTerm t = *src;
+  if (vmap != NULL && opt_term_has_val(&t) && t.value < nv && vmap[t.value] != MIR_NONE) t.value = vmap[t.value];
+  if (t.kind == MT_BR || t.kind == MT_CONDBR) t.a = opt_target_clone_remap(m, &src->a, bmap, vmap, nv);
+  if (t.kind == MT_CONDBR || t.kind == MT_SWITCH) t.b = opt_target_clone_remap(m, &src->b, bmap, vmap, nv);
+  if (t.kind == MT_SWITCH) {
+    t.cases = t.ncases == 0 ? NULL : MS_ARENA_NEW_ARRAY(&m->arena, MirCase, t.ncases);
+    for (uint32_t i = 0; i < t.ncases; i++) {
+      t.cases[i] = (MirCase){src->cases[i].value, opt_target_clone_remap(m, &src->cases[i].target, bmap, vmap, nv)};
+    }
+  } else {
+    t.cases = NULL;
   }
-  t->cases = cases;
+  return t;
 }
 
 void opt_func_deep_clone(MirModule *m, const MirFunc *f, MirFunc *out) {
@@ -112,13 +122,9 @@ void opt_func_deep_clone(MirModule *m, const MirFunc *f, MirFunc *out) {
   for (uint32_t bi = 0; bi < out->blocks.len; bi++) {
     MirBlockData *b = &out->blocks.ptr[bi];
     for (uint32_t ii = 0; ii < b->insts.len; ii++) b->insts.ptr[ii].args = mir_args_copy(m, b->insts.ptr[ii].args, b->insts.ptr[ii].nargs);
-    clone_term(m, &b->term);
+    b->term = opt_term_clone_remap(m, &b->term, NULL, NULL, 0);
   }
 }
-
-typedef struct TermFind { MirValue v; bool found; } TermFind;
-static void term_find_cb(void *ctx, MirValue value) { TermFind *f = ctx; if (value == f->v) f->found = true; }
-bool opt_term_uses(const MirTerm *term, MirValue v) { TermFind f = {.v = v}; mir_term_each_value(term, term_find_cb, &f); return f.found; }
 
 bool opt_func_has_op(const MirFunc *f, MirOp op) {
   for (uint32_t b = 0; b < f->blocks.len; b++)
@@ -172,7 +178,7 @@ bool *opt_blocks_between(MsArena *arena, const MirFunc *f, const MirPreds *preds
   return fwd;
 }
 
-uint32_t *opt_csr_prefix(MsArena *arena, uint32_t *start, uint32_t n) {
+static uint32_t *opt_csr_prefix(MsArena *arena, uint32_t *start, uint32_t n) {
   for (uint32_t i = 0; i < n; i++) start[i + 1] += start[i];
   uint32_t *fill = MS_ARENA_NEW_ARRAY_UNINIT(arena, uint32_t, (size_t)n + 1);
   if (n > 0) __builtin_memcpy(fill, start, sizeof(uint32_t) * n);
@@ -255,6 +261,37 @@ void opt_cache_put(MsArena *a, OptCache *c, const uint64_t *k, uint32_t nk, uint
 
 static void mark_term_flag_cb(void *ctx, MirValue v) { ((bool *)ctx)[v] = true; }
 void opt_mark_term_values(const MirTerm *t, bool *flags) { mir_term_each_value(t, mark_term_flag_cb, flags); }
+
+OptValueUses opt_value_uses(MsArena *arena, const MirFunc *f) {
+  const uint32_t nv = (uint32_t)f->values.len;
+  OptValueUses u = {.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nv + 2),
+                    .in_term = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)nv + 1),
+                    .nv = nv};
+  uint32_t *cur = NULL;
+  for (uint32_t pass = 0; pass < 2; pass++) {
+    for (uint32_t b = 0; b < f->blocks.len; b++) {
+      const MirBlockData *blk = &f->blocks.ptr[b];
+      if (pass == 0) opt_mark_term_values(&blk->term, u.in_term);
+      for (uint32_t i = 0; i < blk->insts.len; i++) {
+        const MirInst *in = &blk->insts.ptr[i];
+        for (uint32_t k = 0; k < in->nargs; k++) {
+          const MirValue v = in->args[k];
+          if (v >= nv) continue;
+          bool dup = false;
+          for (uint32_t j = 0; j < k; j++) if (in->args[j] == v) { dup = true; break; }
+          if (dup) continue;
+          if (pass == 0) u.off[v + 1]++;
+          else u.sites[cur[v]++] = (OptUseSite){b, i};
+        }
+      }
+    }
+    if (pass == 0) {
+      cur = opt_csr_prefix(arena, u.off, nv);
+      u.sites = MS_ARENA_NEW_ARRAY_UNINIT(arena, OptUseSite, (size_t)u.off[nv] + 1);
+    }
+  }
+  return u;
+}
 
 /* ---- unwind check pruning & non-parking shield elision ---- */
 
@@ -357,7 +394,7 @@ static void func_loop_step(void *context, size_t worker, size_t fi) {
   if (loop->pass(view, f)) atomic_store(&loop->changed, true);
 }
 
-bool opt_for_each_func(MirModule *m, bool (*pass)(MirModule *view, MirFunc *f)) {
+static bool opt_for_each_func(MirModule *m, bool (*pass)(MirModule *view, MirFunc *f)) {
   if (m->single_thread) {
     bool changed = false;
     for (uint32_t fi = 0; fi < m->funcs.len; fi++) if (m->funcs.ptr[fi].blocks.len != 0) changed |= pass(m, &m->funcs.ptr[fi]);
@@ -385,7 +422,7 @@ bool opt_for_each_func(MirModule *m, bool (*pass)(MirModule *view, MirFunc *f)) 
 static MsString off_list;
 static void pass_off_load(void) { if (!ms_env_get("MS_OPT_OFF", &off_list)) off_list = ms_string_empty(); }
 
-bool opt_pass_off(const char *name) {
+static bool opt_pass_off(const char *name) {
   const MsSpan list = ms_string_span(&off_list);
   for (size_t at = 0; at < list.len;) {
     size_t end = at;
@@ -470,18 +507,25 @@ void mir_optimize_config(MsStrBuild *out) {
   ms_strbuild_append(out, list);
 }
 
+static bool opt_verify_result(const MirModule *m, bool verify, const char *label, MsStrBuild *error) {
+  if (!verify) return true;
+  MirVerifyErrors errors = {0};
+  const bool ok = mir_verify_module(m, false, &errors);
+  if (!ok) {
+    ms_strbuild_printf(error, "module does not verify after %s:\n", label);
+    format_verify_errors(&errors, error);
+  }
+  mir_verify_errors_free(&errors);
+  return ok;
+}
+
 bool mir_optimize(MirModule *m, bool verify, MsStrBuild *error) {
   if (!m->single_thread) mir_optimize_prepare_env();
   m->drops_cached = true;
   run_steps(m, early_steps, MS_COUNT_OF(early_steps));
   (void)opt_for_each_func(m, function_step);
   run_steps(m, late_steps, MS_COUNT_OF(late_steps));
-  if (!verify) return true;
-  MirVerifyErrors errors = {0};
-  const bool ok = mir_verify_module(m, false, &errors);
-  if (!ok) { ms_strbuild_append_text(error, "module does not verify after optimising:\n"); format_verify_errors(&errors, error); }
-  mir_verify_errors_free(&errors);
-  return ok;
+  return opt_verify_result(m, verify, "optimising", error);
 }
 
 bool mir_optimize_local(MirModule *m, bool verify, MsStrBuild *error) {
@@ -489,15 +533,7 @@ bool mir_optimize_local(MirModule *m, bool verify, MsStrBuild *error) {
   m->drops_cached = true;
   (void)opt_for_each_func(m, function_step);
   if (!opt_pass_off("opt_known_alt_drops")) (void)opt_for_each_func(m, opt_known_alt_drops_func);
-  if (!verify) return true;
-  MirVerifyErrors errors = {0};
-  const bool ok = mir_verify_module(m, false, &errors);
-  if (!ok) {
-    ms_strbuild_append_text(error, "module does not verify after local optimising:\n");
-    format_verify_errors(&errors, error);
-  }
-  mir_verify_errors_free(&errors);
-  return ok;
+  return opt_verify_result(m, verify, "local optimising", error);
 }
 
 static bool opt_inst_borrows_inputs(const MirModule *m, const MirFunc *f, const MirInst *inst) {

@@ -94,56 +94,74 @@ static MirValue sf_diff_overlap(MirBuilder *b, MirValue x, MirValue y, MirValue 
   return sf_or(b, head, tail);
 }
 
-static void sf_affix(MirBuilder *b, uint32_t slow_ext, bool end, bool equal) {
+static void sf_affix(MirBuilder *b, uint32_t slow_ext, bool end, bool equal, uint32_t lit_len) {
   MirValue ps[2];
   mir_b_params(b, ps, 2);
-  const MirBlock slow = mir_b_new_block(b), fits = mir_b_new_block(b), empty = mir_b_new_block(b);
-  const MirBlock wide = mir_b_new_block(b), mid = mir_b_new_block(b), tiny = mir_b_new_block(b);
-  const MirBlock no = mir_b_new_block(b), check = mir_b_new_block(b);
-  const MirBlock four_chk = mir_b_new_block(b), four = mir_b_new_block(b);
+  const MirBlock check = mir_b_new_block(b), no = mir_b_new_block(b);
   if (equal) {
     /* Separate non-escaping slots let LLVM SROA keep inline equality in registers. */
     const MirValue ts = mir_b_slot_with(b, MIR_STR, ps[0], false), qs = mir_b_slot_with(b, MIR_STR, ps[1], false);
     const MirBlock both = mir_b_new_block(b), other = mir_b_new_block(b);
     const MirValue tw1 = sf_load(b, ts, SF_WORD, MIR_INT), qw1 = sf_load(b, qs, SF_WORD, MIR_INT);
-    mir_b_cond_enter(b, sf_and(b, sf_str_is_inline(b, tw1), sf_str_is_inline(b, qw1)), both, other);
+    const MirValue cond = lit_len > 0 ? sf_str_is_inline(b, tw1) : sf_and(b, sf_str_is_inline(b, tw1), sf_str_is_inline(b, qw1));
+    mir_b_cond_enter(b, cond, both, other);
     const MirValue eq0 = mir_b_icmp(b, MCC_EQ, sf_load(b, ts, 0, MIR_INT), sf_load(b, qs, 0, MIR_INT));
     mir_b_ret(b, sf_and(b, eq0, mir_b_icmp(b, MCC_EQ, tw1, qw1)));
     mir_b_switch_to(b, other);
   }
   const SfBytes t = sf_str_bytes(b, mir_b_slot_with(b, MIR_STR, ps[0], false));
-  const SfBytes p = sf_str_bytes(b, mir_b_slot_with(b, MIR_STR, ps[1], false));
+  const MirValue pslot = mir_b_slot_with(b, MIR_STR, ps[1], false);
+  const SfBytes p = lit_len > 0 ? (SfBytes){pslot, mir_b_iconst(b, (int64_t)lit_len)} : sf_str_bytes(b, pslot);
   mir_b_cond_seal(b, mir_b_icmp(b, equal ? MCC_NE : MCC_GT, p.len, t.len), no, check);
   mir_b_switch_to(b, check);
-  mir_b_cond_seal(b, sf_icmp_k(b, MCC_GT, p.len, 16), slow, fits);
-  mir_b_switch_to(b, fits);
-  const MirValue zero = mir_b_iconst(b, 0);
-  const MirValue win = end ? sf_past(b, t.data, mir_b_binop(b, MOP_ISub, t.len, p.len)) : t.data;
-  mir_b_cond_seal(b, mir_b_icmp(b, MCC_EQ, p.len, zero), empty, mid);
-  mir_b_switch_to(b, mid);
-  mir_b_cond_seal(b, sf_icmp_k(b, MCC_GE, p.len, 8), wide, four_chk);
-  mir_b_switch_to(b, four_chk);
-  mir_b_cond_enter(b, sf_icmp_k(b, MCC_GE, p.len, 4), four, tiny);
-  mir_b_switch_to(b, wide);
-  mir_b_ret(b, sf_icmp_k(b, MCC_EQ, sf_diff_overlap(b, win, p.data, p.len, 8), 0));
-  mir_b_switch_to(b, four);
-  mir_b_ret(b, sf_icmp_k(b, MCC_EQ, sf_diff_overlap(b, win, p.data, p.len, 4), 0));
-  mir_b_switch_to(b, tiny);
-  const MirValue ks[3] = {zero, sf_shift(b, MB_LSHR, p.len, 1), sf_int(b, MOP_ISub, p.len, 1)};
-  MirValue diff = zero;
-  for (uint32_t k = 0; k < 3; k++) diff = sf_or(b, diff, mir_b_binop(b, MOP_Xor, sf_byte(b, win, ks[k]), sf_byte(b, p.data, ks[k])));
-  mir_b_ret(b, sf_icmp_k(b, MCC_EQ, diff, 0));
-  mir_b_switch_to(b, empty);
-  mir_b_ret(b, mir_b_bconst(b, true));
+  if (lit_len > 0) {
+    const MirValue win = end ? sf_past(b, t.data, mir_b_binop(b, MOP_ISub, t.len, p.len)) : t.data;
+    if (lit_len >= 8) {
+      mir_b_ret(b, sf_icmp_k(b, MCC_EQ, sf_diff_overlap(b, win, p.data, p.len, 8), 0));
+    } else if (lit_len >= 4) {
+      mir_b_ret(b, sf_icmp_k(b, MCC_EQ, sf_diff_overlap(b, win, p.data, p.len, 4), 0));
+    } else {
+      MirValue diff = mir_b_iconst(b, 0);
+      for (uint32_t k = 0; k < lit_len; k++) {
+        const MirValue off = mir_b_iconst(b, (int64_t)k);
+        diff = sf_or(b, diff, mir_b_binop(b, MOP_Xor, sf_byte(b, win, off), sf_byte(b, p.data, off)));
+      }
+      mir_b_ret(b, sf_icmp_k(b, MCC_EQ, diff, 0));
+    }
+  } else {
+    const MirBlock slow = mir_b_new_block(b), fits = mir_b_new_block(b), empty = mir_b_new_block(b);
+    const MirBlock wide = mir_b_new_block(b), mid = mir_b_new_block(b), tiny = mir_b_new_block(b);
+    const MirBlock four_chk = mir_b_new_block(b), four = mir_b_new_block(b);
+    mir_b_cond_seal(b, sf_icmp_k(b, MCC_GT, p.len, 16), slow, fits);
+    mir_b_switch_to(b, fits);
+    const MirValue zero = mir_b_iconst(b, 0);
+    const MirValue win = end ? sf_past(b, t.data, mir_b_binop(b, MOP_ISub, t.len, p.len)) : t.data;
+    mir_b_cond_seal(b, mir_b_icmp(b, MCC_EQ, p.len, zero), empty, mid);
+    mir_b_switch_to(b, mid);
+    mir_b_cond_seal(b, sf_icmp_k(b, MCC_GE, p.len, 8), wide, four_chk);
+    mir_b_switch_to(b, four_chk);
+    mir_b_cond_enter(b, sf_icmp_k(b, MCC_GE, p.len, 4), four, tiny);
+    mir_b_switch_to(b, wide);
+    mir_b_ret(b, sf_icmp_k(b, MCC_EQ, sf_diff_overlap(b, win, p.data, p.len, 8), 0));
+    mir_b_switch_to(b, four);
+    mir_b_ret(b, sf_icmp_k(b, MCC_EQ, sf_diff_overlap(b, win, p.data, p.len, 4), 0));
+    mir_b_switch_to(b, tiny);
+    const MirValue ks[3] = {zero, sf_shift(b, MB_LSHR, p.len, 1), sf_int(b, MOP_ISub, p.len, 1)};
+    MirValue diff = zero;
+    for (uint32_t k = 0; k < 3; k++) diff = sf_or(b, diff, mir_b_binop(b, MOP_Xor, sf_byte(b, win, ks[k]), sf_byte(b, p.data, ks[k])));
+    mir_b_ret(b, sf_icmp_k(b, MCC_EQ, diff, 0));
+    mir_b_switch_to(b, empty);
+    mir_b_ret(b, mir_b_bconst(b, true));
+    mir_b_switch_to(b, slow);
+    mir_b_ret(b, mir_b_call_rt(b, slow_ext, ps, 2));
+  }
   mir_b_switch_to(b, no);
   mir_b_ret(b, mir_b_bconst(b, false));
-  mir_b_switch_to(b, slow);
-  mir_b_ret(b, mir_b_call_rt(b, slow_ext, ps, 2));
 }
 
-static void sf_eq(MirBuilder *b, uint32_t slow) { sf_affix(b, slow, false, true); }
-static void sf_starts_with(MirBuilder *b, uint32_t slow) { sf_affix(b, slow, false, false); }
-static void sf_ends_with(MirBuilder *b, uint32_t slow) { sf_affix(b, slow, true, false); }
+static void sf_eq(MirBuilder *b, uint32_t slow) { sf_affix(b, slow, false, true, 0); }
+static void sf_starts_with(MirBuilder *b, uint32_t slow) { sf_affix(b, slow, false, false, 0); }
+static void sf_ends_with(MirBuilder *b, uint32_t slow) { sf_affix(b, slow, true, false, 0); }
 
 /* ---- compare ---- */
 
@@ -531,38 +549,7 @@ static uint32_t sf_build_affix_lit(MirModule *m, SfKind kind, uint32_t lit_len) 
   const bool equal = kind == SF_EQ, end = kind == SF_ENDS_WITH;
   MirBuilder b;
   sf_init(&b, m, equal ? "string_eq_lit" : end ? "string_ends_with_lit" : "string_starts_with_lit", ps, 2, MIR_BOOL);
-  MirValue args[2];
-  mir_b_params(&b, args, 2);
-  const MirBlock check = mir_b_new_block(&b), no = mir_b_new_block(&b);
-  if (equal) {
-    const MirValue ts = mir_b_slot_with(&b, MIR_STR, args[0], false), qs = mir_b_slot_with(&b, MIR_STR, args[1], false);
-    const MirBlock inl = mir_b_new_block(&b), other = mir_b_new_block(&b);
-    const MirValue tw1 = sf_load(&b, ts, SF_WORD, MIR_INT), qw1 = sf_load(&b, qs, SF_WORD, MIR_INT);
-    mir_b_cond_enter(&b, sf_str_is_inline(&b, tw1), inl, other);
-    const MirValue eq0 = mir_b_icmp(&b, MCC_EQ, sf_load(&b, ts, 0, MIR_INT), sf_load(&b, qs, 0, MIR_INT));
-    mir_b_ret(&b, sf_and(&b, eq0, mir_b_icmp(&b, MCC_EQ, tw1, qw1)));
-    mir_b_switch_to(&b, other);
-  }
-  const SfBytes t = sf_str_bytes(&b, mir_b_slot_with(&b, MIR_STR, args[0], false));
-  const MirValue pslot = mir_b_slot_with(&b, MIR_STR, args[1], false);
-  const MirValue plen = mir_b_iconst(&b, (int64_t)lit_len);
-  mir_b_cond_seal(&b, mir_b_icmp(&b, equal ? MCC_NE : MCC_LT, t.len, plen), no, check);
-  mir_b_switch_to(&b, check);
-  const MirValue win = end ? sf_past(&b, t.data, mir_b_binop(&b, MOP_ISub, t.len, plen)) : t.data;
-  if (lit_len >= 8) {
-    mir_b_ret(&b, sf_icmp_k(&b, MCC_EQ, sf_diff_overlap(&b, win, pslot, plen, 8), 0));
-  } else if (lit_len >= 4) {
-    mir_b_ret(&b, sf_icmp_k(&b, MCC_EQ, sf_diff_overlap(&b, win, pslot, plen, 4), 0));
-  } else {
-    MirValue diff = mir_b_iconst(&b, 0);
-    for (uint32_t k = 0; k < lit_len; k++) {
-      const MirValue off = mir_b_iconst(&b, (int64_t)k);
-      diff = sf_or(&b, diff, mir_b_binop(&b, MOP_Xor, sf_byte(&b, win, off), sf_byte(&b, pslot, off)));
-    }
-    mir_b_ret(&b, sf_icmp_k(&b, MCC_EQ, diff, 0));
-  }
-  mir_b_switch_to(&b, no);
-  mir_b_ret(&b, mir_b_bconst(&b, false));
+  sf_affix(&b, MIR_NONE, end, equal, lit_len);
   return sf_finish(&b);
 }
 
@@ -615,8 +602,7 @@ bool opt_strfast(MirModule *m) {
 
 typedef struct SvFirst {
   bool ok;
-  MirBlock call_blk, load_blk;
-  MirValue buf_v, opt_ptr_v, len_v, conv_v, ptr_v, chk_v, fsite_v, mul_v, addr_v, load_v;
+  MirValue buf_v, opt_ptr_v, len_v, conv_v, ptr_v, chk_v, mul_v, addr_v, load_v;
   uint32_t fsite_idx;
 } SvFirst;
 
@@ -638,78 +624,31 @@ static bool sv_pure_between(const MirBlockData *blk, uint32_t from, uint32_t to)
   return true;
 }
 
-typedef struct SvUses {
-  uint32_t *off;
-  const MirInst **inst;
-  bool *in_term;
-  uint32_t nv;
-} SvUses;
-
-static void sv_term_mark_cb(void *ctx, MirValue v) {
-  SvUses *u = ctx;
-  if (v < u->nv) u->in_term[v] = true;
+static const MirInst *sv_use_inst(const MirFunc *f, const OptValueUses *u, uint32_t idx) {
+  return &f->blocks.ptr[u->sites[idx].block].insts.ptr[u->sites[idx].index];
 }
 
-static SvUses sv_build_uses(MsArena *arena, const MirFunc *f) {
-  const uint32_t nv = (uint32_t)f->values.len;
-  SvUses u = {.off = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nv + 2),
-              .in_term = MS_ARENA_NEW_ARRAY(arena, bool, (size_t)nv + 1),
-              .nv = nv};
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    mir_term_each_value(&blk->term, sv_term_mark_cb, &u);
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i];
-      for (uint32_t k = 0; k < in->nargs; k++) {
-        const MirValue v = in->args[k];
-        if (v >= nv) continue;
-        bool dup = false;
-        for (uint32_t j = 0; j < k; j++) if (in->args[j] == v) { dup = true; break; }
-        if (!dup) u.off[v + 1]++;
-      }
-    }
-  }
-  for (uint32_t v = 0; v < nv; v++) u.off[v + 1] += u.off[v];
-  u.inst = MS_ARENA_NEW_ARRAY(arena, const MirInst *, (size_t)u.off[nv] + 1);
-  uint32_t *cur = MS_ARENA_NEW_ARRAY(arena, uint32_t, (size_t)nv + 1);
-  __builtin_memcpy(cur, u.off, sizeof(uint32_t) * nv);
-  for (uint32_t b = 0; b < f->blocks.len; b++) {
-    const MirBlockData *blk = &f->blocks.ptr[b];
-    for (uint32_t i = 0; i < blk->insts.len; i++) {
-      const MirInst *in = &blk->insts.ptr[i];
-      for (uint32_t k = 0; k < in->nargs; k++) {
-        const MirValue v = in->args[k];
-        if (v >= nv) continue;
-        bool dup = false;
-        for (uint32_t j = 0; j < k; j++) if (in->args[j] == v) { dup = true; break; }
-        if (!dup) u.inst[cur[v]++] = in;
-      }
-    }
-  }
-  return u;
-}
-
-static bool sv_ptr_read_only(const SvUses *u, MirValue opt_p) {
+static bool sv_ptr_read_only(const MirFunc *f, const OptValueUses *u, MirValue opt_p) {
   if (opt_p >= u->nv || u->in_term[opt_p]) return false;
   for (uint32_t p = u->off[opt_p]; p < u->off[opt_p + 1]; p++) {
-    const MirInst *pi = u->inst[p];
+    const MirInst *pi = sv_use_inst(f, u, p);
     if (pi->op != MOP_AltGet || mir_alt_is_tag(pi) || pi->res == MIR_NONE) return false;
     const MirValue raw_p = pi->res;
     if (raw_p >= u->nv || u->in_term[raw_p]) return false;
     for (uint32_t r = u->off[raw_p]; r < u->off[raw_p + 1]; r++) {
-      const MirInst *ri = u->inst[r];
+      const MirInst *ri = sv_use_inst(f, u, r);
       if (ri->op == MOP_Load && ri->nargs == 1 && ri->args[0] == raw_p) continue;
       if (ri->op != MOP_PtrAdd || ri->args[0] != raw_p || ri->res == MIR_NONE) return false;
       const MirValue ep = ri->res;
       if (ep >= u->nv || u->in_term[ep]) return false;
       for (uint32_t t = u->off[ep]; t < u->off[ep + 1]; t++) {
-        const MirInst *ti = u->inst[t];
+        const MirInst *ti = sv_use_inst(f, u, t);
         if (ti->op == MOP_Load && ti->nargs == 1 && ti->args[0] == ep) continue;
         if (ti->op != MOP_Conv || ti->nargs != 1 || ti->args[0] != ep || ti->res == MIR_NONE) return false;
         const MirValue rv = ti->res;
         if (rv >= u->nv || u->in_term[rv]) return false;
         for (uint32_t w = u->off[rv]; w < u->off[rv + 1]; w++) {
-          const MirInst *wi = u->inst[w];
+          const MirInst *wi = sv_use_inst(f, u, w);
           if (wi->op != MOP_Load || wi->nargs != 1 || wi->args[0] != rv) return false;
         }
       }
@@ -718,11 +657,11 @@ static bool sv_ptr_read_only(const SvUses *u, MirValue opt_p) {
   return true;
 }
 
-static bool sv_list_val_read_only(const SvUses *u, uint32_t list_ty_id, uint32_t buf_ty_id, MirValue lv,
-                                  uint32_t *nbufs, MirValue *single_buf) {
+static bool sv_list_val_read_only(const MirFunc *f, const OptValueUses *u, uint32_t list_ty_id, uint32_t buf_ty_id,
+                                  MirValue lv, uint32_t *nbufs, MirValue *single_buf) {
   if (lv >= u->nv || u->in_term[lv]) return false;
   for (uint32_t i = u->off[lv]; i < u->off[lv + 1]; i++) {
-    const MirInst *in = u->inst[i];
+    const MirInst *in = sv_use_inst(f, u, i);
     if (mir_drop_plain(in) || mir_release_is_forget(in)) continue;
     if (in->op != MOP_TypeGet || in->imm.a != list_ty_id || in->imm.b != 0 || in->res == MIR_NONE) return false;
     (*nbufs)++;
@@ -730,26 +669,26 @@ static bool sv_list_val_read_only(const SvUses *u, uint32_t list_ty_id, uint32_t
     const MirValue bv = in->res;
     if (bv >= u->nv || u->in_term[bv]) return false;
     for (uint32_t y = u->off[bv]; y < u->off[bv + 1]; y++) {
-      const MirInst *ui = u->inst[y];
+      const MirInst *ui = sv_use_inst(f, u, y);
       if (ui->op != MOP_TypeGet || ui->imm.a != buf_ty_id || (ui->imm.b != 0 && ui->imm.b != 1) || ui->res == MIR_NONE)
         return false;
-      if (ui->imm.b == 0 && !sv_ptr_read_only(u, ui->res)) return false;
+      if (ui->imm.b == 0 && !sv_ptr_read_only(f, u, ui->res)) return false;
     }
   }
   return true;
 }
 
-static bool sv_only_dropped(const SvUses *u, MirValue v) {
+static bool sv_only_dropped(const MirFunc *f, const OptValueUses *u, MirValue v) {
   if (v >= u->nv || u->in_term[v]) return false;
   for (uint32_t i = u->off[v]; i < u->off[v + 1]; i++) {
-    const MirInst *in = u->inst[i];
+    const MirInst *in = sv_use_inst(f, u, i);
     if (!mir_drop_plain(in) && !mir_release_is_forget(in)) return false;
   }
   return true;
 }
 
 static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst *const *defs, const uint32_t *uses,
-                             const SvUses *u, MirValue list_v, MirBlock call_blk, uint32_t call_idx, SvFirst *first) {
+                             const OptValueUses *u, MirValue list_v, MirBlock call_blk, uint32_t call_idx, SvFirst *first) {
   first->ok = false;
   if (list_v >= u->nv || u->in_term[list_v]) return false;
   const uint32_t list_ty_id = mir_ty_data(m, mir_value_ty(f, list_v))->id;
@@ -758,7 +697,7 @@ static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst
   MirValue single_buf = MIR_NONE, slot = MIR_NONE;
   bool direct = true;
   for (uint32_t i = u->off[list_v]; i < u->off[list_v + 1]; i++) {
-    const MirInst *in = u->inst[i];
+    const MirInst *in = sv_use_inst(f, u, i);
     if (mir_store_is_put(in) && in->nargs == 2 && in->args[1] == list_v && defs[in->args[0]] != NULL &&
         defs[in->args[0]]->op == MOP_Slot) {
       if (slot != MIR_NONE) return false;
@@ -772,20 +711,20 @@ static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst
   if (!direct) {
     if (slot == MIR_NONE || slot >= u->nv || u->in_term[slot]) return false;
     for (uint32_t i = u->off[slot]; i < u->off[slot + 1]; i++) {
-      const MirInst *in = u->inst[i];
+      const MirInst *in = sv_use_inst(f, u, i);
       if (mir_store_is_put(in) && in->nargs == 2 && in->args[0] == slot && in->args[1] == list_v) continue;
       if (mir_drop_cond(in) && in->args[1] == slot) continue;
       if (mir_load_is_take(in) && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
-          sv_only_dropped(u, in->res))
+          sv_only_dropped(f, u, in->res))
         continue;
       if (in->op == MOP_Load && !mir_load_is_take(in) && in->nargs == 1 && in->args[0] == slot && in->res != MIR_NONE &&
-          sv_list_val_read_only(u, list_ty_id, buf_ty_id, in->res, &nbufs, &single_buf))
+          sv_list_val_read_only(f, u, list_ty_id, buf_ty_id, in->res, &nbufs, &single_buf))
         continue;
       return false;
     }
     return nbufs > 0;
   }
-  if (!sv_list_val_read_only(u, list_ty_id, buf_ty_id, list_v, &nbufs, &single_buf) || nbufs == 0) return false;
+  if (!sv_list_val_read_only(f, u, list_ty_id, buf_ty_id, list_v, &nbufs, &single_buf) || nbufs == 0) return false;
   /* Check if this is the single `[0]` pattern (SV_FIRST): one .buf extraction in call_blk followed by bounds.chk(0, len). */
   if (nbufs != 1) return true;
   const MirBlockData *cb = &f->blocks.ptr[call_blk];
@@ -834,7 +773,7 @@ static bool sv_buf_read_only(const MirModule *m, const MirFunc *f, const MirInst
         }
       }
       if (load_v != MIR_NONE && uses[addr_v] == 1 && (mul_v == MIR_NONE || uses[mul_v] == 1)) {
-        *first = (SvFirst){true, call_blk, lb, single_buf, opt_p, len_v, conv_v, ptr_v, chk_v, fsite_v, mul_v, addr_v, load_v, fsite_idx};
+        *first = (SvFirst){true, single_buf, opt_p, len_v, conv_v, ptr_v, chk_v, mul_v, addr_v, load_v, fsite_idx};
       }
     }
   }
@@ -879,7 +818,7 @@ static bool sv_rewrite_one(MirModule *m, MirFunc *f, uint32_t split_ext) {
   const uint32_t *uses = mir_use_counts(&scratch, f);
   const MirInst **defs = NULL;
   opt_defs(&scratch, f, &defs, NULL);
-  const SvUses u = sv_build_uses(&scratch, f);
+  const OptValueUses u = opt_value_uses(&scratch, f);
   bool changed = false;
   for (uint32_t b = 0; b < f->blocks.len && !changed; b++) {
     for (uint32_t i = 0; i < f->blocks.ptr[b].insts.len && !changed; i++) {

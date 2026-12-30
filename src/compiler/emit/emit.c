@@ -50,12 +50,6 @@ void emit_name(const EmitCx *cx, MsStrBuild *out, MirValue value, uint32_t leaf)
   if (leaf != 0) { ms_strbuild_append_byte(out, '.'); ms_strbuild_append_u64(out, leaf); }
 }
 
-void emit_scalar_name(EmitCx *cx, MsStrBuild *out, MirValue value) {
-  if (emit_value_leaves(cx, value).len != 1) ms_fatal(MS_FATAL_INVARIANT, "emit_scalar_name on a value with no single register");
-  ms_strbuild_append_text(out, "%v");
-  ms_strbuild_append_u64(out, value);
-}
-
 void emit_append_escaped(MsStrBuild *out, MsSpan text) {
   for (size_t i = 0; i < text.len; i++) {
     uint8_t byte = text.ptr[i];
@@ -112,15 +106,6 @@ void emit_text_name(char *out, size_t cap, const char *prefix, uint32_t n, const
   at = put_u32(out, at, cap, n);
   at = put_str(out, at, cap, suffix);
   if (second != MIR_NONE) at = put_u32(out, at, cap, second);
-  out[at] = '\0';
-}
-
-void emit_register_name(char *out, size_t cap, const char *prefix, uint32_t n) {
-  if (cap == 0) return;
-  size_t at = 0;
-  if (at + 1 < cap) out[at++] = '%';
-  at = put_str(out, at, cap, prefix);
-  at = put_u32(out, at, cap, n);
   out[at] = '\0';
 }
 
@@ -277,14 +262,25 @@ void emit_entry_main(const MirModule *module, bool tables, MsStrBuild *out) {
                      tables ? "@ms_tables = external global i8\n" : "", tables ? "@ms_tables" : "null");
 }
 
-static bool acyclic_from(const MirFunc *func, uint8_t *color, MirBlock block) {
-  if (color[block] != 0) return color[block] == 2;
-  color[block] = 1;
-  const MirTerm *term = &func->blocks.ptr[block].term;
-  for (uint32_t k = 0; k < mir_term_ntargets(term); k++)
-    if (!acyclic_from(func, color, mir_term_target_const(term, k)->block)) return false;
-  color[block] = 2;
-  return true;
+bool emit_func_has_cycle(const MirFunc *func) {
+  const uint32_t nb = (uint32_t)func->blocks.len;
+  if (nb == 0) return false;
+  MsArena a = ms_arena_new();
+  uint8_t *color = MS_ARENA_NEW_ARRAY(&a, uint8_t, nb);
+  uint32_t *blk = MS_ARENA_NEW_ARRAY(&a, uint32_t, nb), *edge = MS_ARENA_NEW_ARRAY(&a, uint32_t, nb), top = 1;
+  blk[0] = 0; edge[0] = 0; color[0] = 1;
+  bool cyc = false;
+  while (top > 0 && !cyc) {
+    const uint32_t b = blk[top - 1], k = edge[top - 1];
+    const MirTerm *t = &func->blocks.ptr[b].term;
+    if (k >= mir_term_ntargets(t)) { color[b] = 2; top--; continue; }
+    edge[top - 1] = k + 1;
+    const uint32_t s = mir_term_target_const(t, k)->block;
+    if (color[s] == 1) cyc = true;
+    else if (color[s] == 0) { color[s] = 1; blk[top] = s; edge[top++] = 0; }
+  }
+  ms_arena_free(&a);
+  return cyc;
 }
 
 static bool emit_hint_pure(EmitCx *cx, EmitHints *hints, uint32_t index) {
@@ -305,7 +301,7 @@ static bool emit_hint_pure(EmitCx *cx, EmitHints *hints, uint32_t index) {
                                : mir_inst_effects(inst) == 0 && !mir_op_is_call((MirOp)inst->op);
     }
   }
-  if (pure) pure = acyclic_from(func, MS_ARENA_NEW_ARRAY(&hints->arena, uint8_t, func->blocks.len ? func->blocks.len : 1), 0);
+  if (pure) pure = !emit_func_has_cycle(func);
   hints->purity[index] = pure ? 2 : 3;
   return pure;
 }
@@ -391,14 +387,10 @@ static const char INTRINSICS[] =
  * each body so a native unit only gets fallback declarations it actually uses. */
 static const struct { const char *name, *decl; } BUILTINS[EMIT_BUILTIN_COUNT] = {
     [EMIT_ALLOC] = {"msrt_alloc", "declare ptr @msrt_alloc(i64)\n"},
-    [EMIT_REALLOC] = {"msrt_realloc", "declare i64 @msrt_realloc(i64, i64)\n"},
-    [EMIT_STRING_FREE] = {"msrt_string_free", "declare void @msrt_string_free(ptr)\n"},
     [EMIT_POST_INT_OVERFLOW] = {"msrt_post_int_overflow", "declare void @msrt_post_int_overflow() cold nounwind\n"},
     [EMIT_POST_INT_RANGE] = {"msrt_post_int_range", "declare void @msrt_post_int_range() cold nounwind\n"},
     [EMIT_POST_DIV_ZERO] = {"msrt_post_div_zero", "declare void @msrt_post_div_zero() cold nounwind\n"},
     [EMIT_POST_REM_ZERO] = {"msrt_post_rem_zero", "declare void @msrt_post_rem_zero() cold nounwind\n"},
-    [EMIT_POST_DIV_OVERFLOW] = {"msrt_post_div_overflow", "declare void @msrt_post_div_overflow(i64, i64) cold nounwind\n"},
-    [EMIT_POST_INDEX] = {"msrt_post_index", "declare void @msrt_post_index(i64, i64) cold nounwind\n"},
     [EMIT_FAULT_POSTED] = {"msrt_fault_posted", "declare void @msrt_fault_posted() cold noreturn nounwind\n"},
 };
 

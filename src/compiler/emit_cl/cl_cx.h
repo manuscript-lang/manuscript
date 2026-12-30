@@ -39,7 +39,7 @@ typedef struct ClModule {
 
 typedef enum ClPost {
   CLX_POST_INT_OVERFLOW, CLX_POST_INT_RANGE, CLX_POST_DIV_ZERO, CLX_POST_REM_ZERO,
-  CLX_POST_INDEX, CLX_POST_FAULT_POSTED, CLX_POST_COUNT
+  CLX_POST_FAULT_POSTED, CLX_POST_COUNT
 } ClPost;
 
 typedef struct ClCx {
@@ -97,7 +97,7 @@ bool clx_checked_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_memory_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_string_op(ClCx *cx, const MirInst *inst, bool *handled);
 
-/* ---- calls, C ABI, closures, interfaces (cl_call.c) ---- */
+/* ---- calls, C ABI, closures, interfaces (cl_ops.c) ---- */
 void clx_frame_areas(ClCx *cx);
 cl_val clx_widen_result(ClCx *cx, MirLeaf leaf, cl_val raw, bool is_c);
 cl_type clx_rt_leaf_type(MirLeaf leaf, bool is_c);
@@ -107,19 +107,13 @@ bool clx_c_sig(ClCx *cx, const MirExtern *def, cl_sig *out);
 bool clx_call_op(ClCx *cx, const MirInst *inst, bool *handled);
 bool clx_iface_op(ClCx *cx, const MirInst *inst, bool *handled);
 
-/* ---- options and function lowering ---- */
-void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
-bool clx_alt_op(ClCx *cx, const MirInst *inst, bool *handled);
-bool clx_lower_function(ClCx *cx);
-
 /* ---- module, static data, records, lists (cl_module.c) ---- */
+void clx_copy_run(ClCx *cx, MirValue dst, uint32_t to, MirValue src, uint32_t from, uint32_t count);
 cl_val clx_alloc(ClCx *cx, uint32_t bytes);
 cl_func clx_extern_func(ClModule *mod, uint32_t external);
 bool clx_extern_aliased(ClModule *mod, uint32_t external);
 cl_sig clx_extern_signature(ClCx *cx, const MirExtern *def);
 cl_func clx_runtime_func(ClModule *mod, const char *name, uint32_t nargs, bool has_result);
 cl_func clx_post_func(ClModule *mod, ClPost post);
-bool clx_data_op(ClCx *cx, const MirInst *inst, bool *handled);
-bool clx_record_op(ClCx *cx, const MirInst *inst, bool *handled);
 
 #endif

@@ -9,7 +9,6 @@
 #include "base/safe.h"
 
 #define MIR_NONE UINT32_MAX
-#define MIR_COUNTER_LIMIT (INT64_MAX / 2)
 #define MIR_SCOPE_SHIFT 20
 
 typedef struct MsStrBuild MsStrBuild;
@@ -56,7 +55,7 @@ typedef struct MirTyTable { MsNames keys; MirTyDataList kinds; } MirTyTable;
 
 enum {
   MIR_E_READS = 1, MIR_E_WRITES = 2, MIR_E_FAULTS = 4, MIR_E_OWNERSHIP = 8,
-  MIR_E_ALLOC = 16, MIR_E_IO = 32, MIR_E_OOM = 64
+  MIR_E_ALLOC = 16, MIR_E_IO = 32
 };
 
 typedef enum MirOp {
@@ -87,10 +86,6 @@ static inline bool mir_cc_holds(MirCc cc, int64_t a, int64_t b) {
   return false;
 }
 
-static inline MirCc mir_cc_negated(MirCc cc) {
-  static const MirCc t[] = {MCC_NE, MCC_EQ, MCC_GE, MCC_GT, MCC_LE, MCC_LT, MCC_UGE, MCC_UGT, MCC_ULE, MCC_ULT};
-  return (uint32_t)cc < MS_COUNT_OF(t) ? t[cc] : cc;
-}
 static inline MirCc mir_cc_unsigned(MirCc cc) {
   static const MirCc t[] = {MCC_EQ, MCC_NE, MCC_ULT, MCC_ULE, MCC_UGT, MCC_UGE, MCC_ULT, MCC_ULE, MCC_UGT, MCC_UGE};
   return (uint32_t)cc < MS_COUNT_OF(t) ? t[cc] : cc;

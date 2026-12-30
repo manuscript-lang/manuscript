@@ -29,7 +29,7 @@ void *parse_finish(Parser *p, size_t m, uint32_t *len, size_t size, size_t align
 }
 
 void parse_bytes_append(Parser *p, MsSpan text) { if (text.len != 0) __builtin_memcpy(scratch_list_extend(p->bytes, text.len), text.ptr, text.len); }
-MsSpan parse_bytes_take(Parser *p, size_t mark) { const MsSpan t = ms_arena_copy(p->arena, parse_bytes_since(p, mark)); p->bytes->len = mark; return t; }
+static MsSpan parse_bytes_take(Parser *p, size_t mark) { const MsSpan t = ms_arena_copy(p->arena, parse_bytes_since(p, mark)); p->bytes->len = mark; return t; }
 MsName parse_numbered_name(Parser *p, const char *prefix, uint32_t number) { return ms_names_intern(p->names, parse_fmt(p, "%s%u", prefix, number)); }
 
 static MsSpan describe_tok(Parser *p, MsToken t, bool specific) {
@@ -94,7 +94,7 @@ bool parse_fail_fix_range(Parser *p, MsToken first, MsToken last, MsSpan message
 }
 bool parse_fail_fix(Parser *p, MsToken t, MsSpan message, MsSpan replacement) { return parse_fail_fix_range(p, t, t, message, replacement); }
 
-bool parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan message, const char *word) {
+static bool parse_fail_word_operator(Parser *p, MsToken first, MsToken last, MsSpan message, const char *word) {
   MsStrBuild b = ms_strbuild_new();
   if (first.lo > 0 && ms_ascii_is_ident(p->source.ptr[first.lo - 1])) ms_strbuild_append_byte(&b, ' ');
   ms_strbuild_append_text(&b, word);
