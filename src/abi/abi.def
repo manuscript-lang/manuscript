@@ -12,7 +12,6 @@ end
 struct MsHostMetrics
   total_memory u64
   free_memory u64
-  available_memory u64
   uptime_nanos i64
   load_1 f64
   load_5 f64

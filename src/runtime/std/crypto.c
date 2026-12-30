@@ -38,33 +38,28 @@ static void crypto_cache_register_exit(void) {
   if (!atomic_exchange(&crypto_cache_exit_registered, true)) ms_release_at_exit(crypto_cache_teardown);
 }
 
+#define FETCH_CACHED(T, slot, fetch_fn, free_fn, name)                                          \
+  do {                                                                                          \
+    T *cur = atomic_load_explicit((slot), memory_order_acquire);                                \
+    if (cur != NULL) return cur;                                                                \
+    T *fresh = fetch_fn(NULL, (name), NULL);                                                    \
+    if (fresh == NULL) return NULL;                                                             \
+    T *expected = NULL;                                                                         \
+    if (atomic_compare_exchange_strong_explicit((slot), &expected, fresh, memory_order_acq_rel, \
+                                                memory_order_acquire)) {                        \
+      crypto_cache_register_exit();                                                             \
+      return fresh;                                                                             \
+    }                                                                                           \
+    free_fn(fresh);                                                                             \
+    return expected;                                                                            \
+  } while (0)
+
 static EVP_MAC *fetch_cached_mac(_Atomic(EVP_MAC *) *slot, const char *name) {
-  EVP_MAC *mac = atomic_load_explicit(slot, memory_order_acquire);
-  if (mac != NULL) return mac;
-  EVP_MAC *fresh = EVP_MAC_fetch(NULL, name, NULL);
-  if (fresh == NULL) return NULL;
-  EVP_MAC *expected = NULL;
-  if (atomic_compare_exchange_strong_explicit(slot, &expected, fresh, memory_order_acq_rel, memory_order_acquire)) {
-    crypto_cache_register_exit();
-    return fresh;
-  }
-  EVP_MAC_free(fresh);
-  return expected;
+  FETCH_CACHED(EVP_MAC, slot, EVP_MAC_fetch, EVP_MAC_free, name);
 }
 
 static EVP_KDF *fetch_cached_hkdf(void) {
-  EVP_KDF *kdf = atomic_load_explicit(&cached_hkdf_kdf, memory_order_acquire);
-  if (kdf != NULL) return kdf;
-  EVP_KDF *fresh = EVP_KDF_fetch(NULL, "HKDF", NULL);
-  if (fresh == NULL) return NULL;
-  EVP_KDF *expected = NULL;
-  if (atomic_compare_exchange_strong_explicit(&cached_hkdf_kdf, &expected, fresh, memory_order_acq_rel,
-                                              memory_order_acquire)) {
-    crypto_cache_register_exit();
-    return fresh;
-  }
-  EVP_KDF_free(fresh);
-  return expected;
+  FETCH_CACHED(EVP_KDF, &cached_hkdf_kdf, EVP_KDF_fetch, EVP_KDF_free, "HKDF");
 }
 
 /* ---- random ---- */
@@ -94,39 +89,39 @@ uint8_t ms_random_u64(int64_t *out, MsErr *err) {
 
 /* ---- digests, MACs, key derivation ---- */
 
-uint8_t ms_crypto_digest(int64_t alg, const MsBytes *data, MsBytes *out, MsErr *err) {
+void ms_crypto_digest(int64_t alg, const MsBytes *data, MsBytes *out) {
   const EVP_MD *md = md_of(alg);
-  if (md == NULL) return ms_std_status(MS_STATUS_UNSUPPORTED, err);
   uint8_t buf[EVP_MAX_MD_SIZE];
   unsigned size = 0;
   const MsSpan in = ms_bytes_span(data);
-  if (EVP_Digest(crypto_non_null(in), in.len, buf, &size, md, NULL) == 0) return ms_std_status(MS_STATUS_FAILED, err);
-  return finish_bytes(buf, size, out);
-}
-
-/* HMAC of `data` under `key` with the digest `alg` into `buf`; the MAC length, or 0 on failure. */
-static size_t hmac_raw(int64_t alg, MsSpan key, MsSpan data, uint8_t buf[EVP_MAX_MD_SIZE]) {
-  EVP_MAC *mac = fetch_cached_mac(&cached_hmac_mac, "HMAC");
-  EVP_MAC_CTX *ctx = mac != NULL ? EVP_MAC_CTX_new(mac) : NULL;
-  if (ctx == NULL) return 0;
-  OSSL_PARAM params[2] = {OSSL_PARAM_construct_utf8_string("digest", (char *)(uintptr_t)hash_names[alg], 0),
-                          OSSL_PARAM_construct_end()};
-  size_t n = 0;
-  const bool ok = EVP_MAC_init(ctx, crypto_non_null(key), key.len, params) == 1 &&
-                  EVP_MAC_update(ctx, crypto_non_null(data), data.len) == 1 &&
-                  EVP_MAC_final(ctx, buf, &n, EVP_MAX_MD_SIZE) == 1;
-  EVP_MAC_CTX_free(ctx);
-  return ok ? n : 0;
+  if (md != NULL && EVP_Digest(crypto_non_null(in), in.len, buf, &size, md, NULL) != 0)
+    *out = ms_bytes_from_span(ms_span_of(buf, size));
+  else
+    *out = (MsBytes){0};
 }
 
 static bool known_alg(int64_t alg) { return alg >= 0 && alg < MS_HASH_COUNT; }
 
+static uint8_t mac_oneshot(_Atomic(EVP_MAC *) *slot, const char *name, const OSSL_PARAM *params, MsSpan key,
+                           MsSpan data, MsBytes *out, MsErr *err) {
+  EVP_MAC *mac = fetch_cached_mac(slot, name);
+  EVP_MAC_CTX *ctx = mac != NULL ? EVP_MAC_CTX_new(mac) : NULL;
+  if (ctx == NULL) return ms_std_status(MS_STATUS_FAILED, err);
+  uint8_t buf[EVP_MAX_MD_SIZE];
+  size_t n = 0;
+  const bool ok = EVP_MAC_init(ctx, crypto_non_null(key), key.len, params) == 1 &&
+                  EVP_MAC_update(ctx, crypto_non_null(data), data.len) == 1 &&
+                  EVP_MAC_final(ctx, buf, &n, sizeof buf) == 1;
+  EVP_MAC_CTX_free(ctx);
+  if (!ok) return ms_std_status(MS_STATUS_FAILED, err);
+  return finish_bytes(buf, n, out);
+}
+
 uint8_t ms_crypto_hmac(int64_t alg, const MsBytes *key, const MsBytes *data, MsBytes *out, MsErr *err) {
   if (!known_alg(alg)) return ms_std_status(MS_STATUS_UNSUPPORTED, err);
-  uint8_t buf[EVP_MAX_MD_SIZE];
-  const size_t n = hmac_raw(alg, ms_bytes_span(key), ms_bytes_span(data), buf);
-  if (n == 0) return ms_std_status(MS_STATUS_FAILED, err);
-  return finish_bytes(buf, n, out);
+  const OSSL_PARAM params[2] = {OSSL_PARAM_construct_utf8_string("digest", (char *)(uintptr_t)hash_names[alg], 0),
+                                OSSL_PARAM_construct_end()};
+  return mac_oneshot(&cached_hmac_mac, "HMAC", params, ms_bytes_span(key), ms_bytes_span(data), out, err);
 }
 
 uint8_t ms_crypto_pbkdf2(int64_t alg, const MsBytes *password, const MsBytes *salt, int64_t iterations, int64_t length,
@@ -191,16 +186,6 @@ typedef struct Hasher {
   EVP_MAC_CTX *mac_init, *mac_cur;
 } Hasher;
 
-void ms_crypto_hasher_free(void *o) {
-  if (o == NULL) return;
-  Hasher *h = (Hasher *)o;
-  EVP_MD_CTX_free(h->md_cur);
-  EVP_MD_CTX_free(h->md_init);
-  EVP_MAC_CTX_free(h->mac_cur);
-  EVP_MAC_CTX_free(h->mac_init);
-  ms_free(h);
-}
-
 static void hasher_fail(Hasher *h) {
   EVP_MD_CTX_free(h->md_cur);
   EVP_MD_CTX_free(h->md_init);
@@ -208,6 +193,12 @@ static void hasher_fail(Hasher *h) {
   EVP_MAC_CTX_free(h->mac_init);
   h->md_cur = h->md_init = NULL;
   h->mac_cur = h->mac_init = NULL;
+}
+
+void ms_crypto_hasher_free(void *o) {
+  if (o == NULL) return;
+  hasher_fail((Hasher *)o);
+  ms_free(o);
 }
 
 static void hasher_start_md(Hasher *h, const EVP_MD *md) {
@@ -286,35 +277,21 @@ static const EVP_CIPHER *aes_cipher(int64_t mode, size_t key_len) {
 
 static bool aes_key_ok(MsSpan key) { return key.len == 16 || key.len == 24 || key.len == 32; }
 
-/* `data` through `ctx` into `buf` (room for len + one block); the bytes produced, or -1. */
+/* `data` through `ctx` into `buf` (NULL for AAD; otherwise room for len + one block); bytes produced, or -1. */
 static int64_t aes_update(EVP_CIPHER_CTX *ctx, uint8_t *buf, MsSpan data, bool decrypt) {
   int64_t total = 0;
   size_t off = 0;
   while (off < data.len) {
     const int take = (int)(data.len - off > (1u << 30) ? (1u << 30) : data.len - off);
     int n = 0;
-    const int ok = decrypt ? EVP_DecryptUpdate(ctx, buf + total, &n, data.ptr + off, take)
-                           : EVP_EncryptUpdate(ctx, buf + total, &n, data.ptr + off, take);
+    uint8_t *dst = buf != NULL ? buf + total : NULL;
+    const int ok = decrypt ? EVP_DecryptUpdate(ctx, dst, &n, data.ptr + off, take)
+                           : EVP_EncryptUpdate(ctx, dst, &n, data.ptr + off, take);
     if (ok == 0) return -1;
     total += n;
     off += (size_t)take;
   }
   return total;
-}
-
-/* Shared AEAD execution; entry points retain their algorithm-specific validation. */
-static bool aead_aad(EVP_CIPHER_CTX *ctx, MsSpan aad, bool decrypt) {
-  size_t off = 0;
-  int out_len = 0;
-  while (off < aad.len) {
-    const size_t rem = aad.len - off;
-    const int chunk = rem > (1u << 30) ? (int)(1u << 30) : (int)rem;
-    const int rc = decrypt ? EVP_DecryptUpdate(ctx, NULL, &out_len, aad.ptr + off, chunk)
-                           : EVP_EncryptUpdate(ctx, NULL, &out_len, aad.ptr + off, chunk);
-    if (rc == 0) return false;
-    off += (size_t)chunk;
-  }
-  return true;
 }
 
 static uint8_t aead_seal(const EVP_CIPHER *cipher, MsSpan key, MsSpan nonce, MsSpan data, MsSpan aad, MsBytes *out,
@@ -325,7 +302,7 @@ static uint8_t aead_seal(const EVP_CIPHER *cipher, MsSpan key, MsSpan nonce, MsS
   int64_t n = -1;
   int tail = 0;
   bool ok = ctx != NULL && EVP_EncryptInit_ex(ctx, cipher, NULL, key.ptr, nonce.ptr) != 0;
-  if (ok && aad.len != 0) ok = aead_aad(ctx, aad, false);
+  if (ok && aad.len != 0) ok = aes_update(ctx, NULL, aad, false) >= 0;
   if (ok) ok = (n = aes_update(ctx, buf, data, false)) >= 0;
   if (ok) ok = EVP_EncryptFinal_ex(ctx, buf + n, &tail) != 0;
   if (ok) ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_GET_TAG, GCM_TAG, buf + n + tail) != 0;
@@ -348,7 +325,7 @@ static uint8_t aead_open(const EVP_CIPHER *cipher, MsSpan key, MsSpan nonce, MsS
   int64_t n = -1;
   int tail = 0;
   bool ok = ctx != NULL && EVP_DecryptInit_ex(ctx, cipher, NULL, key.ptr, nonce.ptr) != 0;
-  if (ok && aad.len != 0) ok = aead_aad(ctx, aad, true);
+  if (ok && aad.len != 0) ok = aes_update(ctx, NULL, aad, true) >= 0;
   if (ok) ok = (n = aes_update(ctx, buf, ms_span_of(data.ptr, len), true)) >= 0;
   if (ok) ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_AEAD_SET_TAG, GCM_TAG, tag) != 0;
   if (ok) ok = EVP_DecryptFinal_ex(ctx, tag, &tail) > 0;
@@ -361,24 +338,6 @@ static uint8_t aead_open(const EVP_CIPHER *cipher, MsSpan key, MsSpan nonce, MsS
     return ms_std_status(MS_STATUS_AUTHENTICATION_FAILED, err);
   }
   return take_bytes(buf, (size_t)n, len, out);
-}
-
-uint8_t ms_aes_seal(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b, const MsBytes *aad_b,
-                    MsBytes *out, MsErr *err) {
-  const MsSpan key = ms_bytes_span(key_b), nonce = ms_bytes_span(nonce_b), data = ms_bytes_span(data_b),
-               aad = ms_bytes_span(aad_b);
-  if (!aes_key_ok(key) || nonce.len != GCM_NONCE || data.len > 68719476704ull)
-    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  return aead_seal(aes_cipher(MS_AES_GCM, key.len), key, nonce, data, aad, out, err);
-}
-
-uint8_t ms_aes_open(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b, const MsBytes *aad_b,
-                    MsBytes *out, MsErr *err) {
-  const MsSpan key = ms_bytes_span(key_b), nonce = ms_bytes_span(nonce_b), data = ms_bytes_span(data_b),
-               aad = ms_bytes_span(aad_b);
-  if (!aes_key_ok(key) || nonce.len != GCM_NONCE) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  if (data.len < GCM_TAG) return ms_std_status(MS_STATUS_AUTHENTICATION_FAILED, err);
-  return aead_open(aes_cipher(MS_AES_GCM, key.len), key, nonce, data, aad, out, err);
 }
 
 /* CTR, and CBC with PKCS#7 padding added when encrypting and checked and removed when decrypting. */
@@ -433,11 +392,29 @@ uint8_t ms_aes_stream(int64_t mode, uint8_t decrypt, const MsBytes *key_b, const
   return take_bytes(buf, len, cap, out);
 }
 
-/* ---- ChaCha20, Poly1305 and ChaCha20-Poly1305 ---- */
+/* ---- ChaCha20, Poly1305 and AEAD ---- */
 
 static bool chacha_fits_counter(uint64_t counter, size_t len) {
   const uint64_t blocks = ((uint64_t)len + 63ull) / 64ull;
   return counter + blocks <= 4294967296ull;
+}
+
+/* `alg`: MS_AES_GCM (0) for AES-GCM, non-zero for ChaCha20-Poly1305. */
+uint8_t ms_aead(int64_t alg, uint8_t open, const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b,
+                const MsBytes *aad_b, MsBytes *out, MsErr *err) {
+  const MsSpan key = ms_bytes_span(key_b), nonce = ms_bytes_span(nonce_b), data = ms_bytes_span(data_b),
+               aad = ms_bytes_span(aad_b);
+  const bool gcm = alg == MS_AES_GCM;
+  if (nonce.len != GCM_NONCE || (gcm ? !aes_key_ok(key) : key.len != 32))
+    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+  if (open != 0) {
+    if (data.len < GCM_TAG) return ms_std_status(gcm ? MS_STATUS_AUTHENTICATION_FAILED : MS_STATUS_INVALID_INPUT, err);
+    if (!gcm && !chacha_fits_counter(1, data.len - GCM_TAG)) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+  } else if (gcm ? data.len > 68719476704ull : !chacha_fits_counter(1, data.len))
+    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+  const EVP_CIPHER *cipher = gcm ? aes_cipher(MS_AES_GCM, key.len) : EVP_chacha20_poly1305();
+  return open != 0 ? aead_open(cipher, key, nonce, data, aad, out, err)
+                   : aead_seal(cipher, key, nonce, data, aad, out, err);
 }
 
 uint8_t ms_chacha20(const MsBytes *key_b, const MsBytes *nonce_b, int64_t counter, const MsBytes *data_b, MsBytes *out,
@@ -472,35 +449,7 @@ uint8_t ms_chacha20(const MsBytes *key_b, const MsBytes *nonce_b, int64_t counte
 }
 
 uint8_t ms_poly1305(const MsBytes *key_b, const MsBytes *data_b, MsBytes *out, MsErr *err) {
-  const MsSpan key = ms_bytes_span(key_b), data = ms_bytes_span(data_b);
+  const MsSpan key = ms_bytes_span(key_b);
   if (key.len != 32) return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  EVP_MAC *mac = fetch_cached_mac(&cached_poly1305_mac, "POLY1305");
-  EVP_MAC_CTX *ctx = mac != NULL ? EVP_MAC_CTX_new(mac) : NULL;
-  if (ctx == NULL) return ms_std_status(MS_STATUS_FAILED, err);
-  uint8_t tag[GCM_TAG];
-  size_t n = 0;
-  const bool ok = EVP_MAC_init(ctx, key.ptr, key.len, NULL) == 1 &&
-                  EVP_MAC_update(ctx, crypto_non_null(data), data.len) == 1 &&
-                  EVP_MAC_final(ctx, tag, &n, sizeof tag) == 1;
-  EVP_MAC_CTX_free(ctx);
-  if (!ok) return ms_std_status(MS_STATUS_FAILED, err);
-  return finish_bytes(tag, n, out);
-}
-
-uint8_t ms_chacha20poly1305_seal(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b,
-                                 const MsBytes *aad_b, MsBytes *out, MsErr *err) {
-  const MsSpan key = ms_bytes_span(key_b), nonce = ms_bytes_span(nonce_b), data = ms_bytes_span(data_b),
-               aad = ms_bytes_span(aad_b);
-  if (key.len != 32 || nonce.len != 12 || !chacha_fits_counter(1, data.len))
-    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  return aead_seal(EVP_chacha20_poly1305(), key, nonce, data, aad, out, err);
-}
-
-uint8_t ms_chacha20poly1305_open(const MsBytes *key_b, const MsBytes *nonce_b, const MsBytes *data_b,
-                                 const MsBytes *aad_b, MsBytes *out, MsErr *err) {
-  const MsSpan key = ms_bytes_span(key_b), nonce = ms_bytes_span(nonce_b), data = ms_bytes_span(data_b),
-               aad = ms_bytes_span(aad_b);
-  if (key.len != 32 || nonce.len != 12 || data.len < GCM_TAG || !chacha_fits_counter(1, data.len - GCM_TAG))
-    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
-  return aead_open(EVP_chacha20_poly1305(), key, nonce, data, aad, out, err);
+  return mac_oneshot(&cached_poly1305_mac, "POLY1305", NULL, key, ms_bytes_span(data_b), out, err);
 }

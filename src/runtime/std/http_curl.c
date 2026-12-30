@@ -18,7 +18,7 @@
 
 enum { DEFAULT_MAX_HEADER_BYTES = 1 << 20, STAGE_HIGH = 256 * 1024, REDIRECT_SLURP = 2048 };
 typedef struct MsCurlClient {
-  atomic_int refs, handles;
+  atomic_int refs;
   atomic_bool closed;
   bool limit_redirects, expire_idle, decompress, cookies, forbid_reuse;
   int64_t max_redirects, idle_timeout_ns;
@@ -29,10 +29,6 @@ typedef struct MsCurlClient {
   uv_timer_t *timer;
   MsList active;
 } MsCurlClient;
-typedef struct ClientHandle {
-  MsCurlClient *client;
-  struct ClientHandle *adopted;
-} ClientHandle;
 typedef struct MsCurlTransfer {
   atomic_int refs;
   MsCurlClient *client;
@@ -350,27 +346,14 @@ static MsCurlClient *client_retain(MsCurlClient *c) {
 static void client_release(MsCurlClient *c) {
   if (c != NULL && atomic_fetch_sub(&c->refs, 1) == 1) submit(CMD_FREE_CLIENT, NULL, c, !ms_service_on_thread());
 }
-static ClientHandle *client_cell(void *obj) { return (ClientHandle *)obj; }
-void ms_http_client_free(void *obj) {
-  if (obj == NULL) return;
-  ClientHandle *cell = (ClientHandle *)obj;
-  atomic_fetch_sub(&cell->client->handles, 1);
-  client_release(cell->client);
-  ms_free(cell);
-}
-static ClientHandle *client_handle_new(MsCurlClient *client) {
-  ClientHandle *cell = ms_alloc_zeroed(sizeof *cell);
-  cell->client = client_retain(client);
-  atomic_fetch_add(&client->handles, 1);
-  return cell;
-}
+void ms_http_client_free(void *obj) { client_release((MsCurlClient *)obj); }
 void msstd_http_client_close(void *c) {
   if (c == NULL) return;
-  MsCurlClient *cl = client_cell(c)->client;
+  MsCurlClient *cl = (MsCurlClient *)c;
   atomic_store(&cl->closed, true);
   submit(CMD_CLOSE_CLIENT, NULL, client_retain(cl), false);
 }
-void *msstd_http_client_share(void *c) { return c == NULL ? NULL : client_handle_new(client_cell(c)->client); }
+void *msstd_http_client_share(void *c) { return c == NULL ? NULL : client_retain((MsCurlClient *)c); }
 
 void *msstd_curl_client_open(uint8_t lim_red, int64_t max_red, uint8_t lim_idle, int64_t max_idle, int64_t max_hdr,
                              uint8_t exp_idle, int64_t idle_ns, uint8_t decomp, uint8_t cookies, const MsString *roots,
@@ -394,16 +377,14 @@ void *msstd_curl_client_open(uint8_t lim_red, int64_t max_red, uint8_t lim_idle,
     c->share = curl_share_init();
     curl_share_setopt(c->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
   }
-  ClientHandle *handle = client_handle_new(c);
-  client_release(c);
-  return handle;
+  return c;
 }
 /* `which`: 0 closed, 1 decompresses, 2 redirect limit. */
 int64_t msstd_curl_client_get(void *c, int64_t which) {
-  if (which == 0) return c == NULL || atomic_load(&client_cell(c)->client->closed) ? 1 : 0;
-  if (which == 1) return c != NULL && client_cell(c)->client->decompress ? 1 : 0;
-  if (c == NULL) return -1;
-  const MsCurlClient *cl = client_cell(c)->client;
+  const MsCurlClient *cl = (const MsCurlClient *)c;
+  if (which == 0) return cl == NULL || atomic_load(&cl->closed) ? 1 : 0;
+  if (which == 1) return cl != NULL && cl->decompress ? 1 : 0;
+  if (cl == NULL) return -1;
   return cl->limit_redirects ? cl->max_redirects : -1;
 }
 
@@ -491,13 +472,8 @@ static void msstd_curl_transfer_close(void *obj) {
 }
 void ms_curl_transfer_free(void *obj) {
   if (obj == NULL) return;
-  MsCurlTransfer *t = (MsCurlTransfer *)obj;
-  uv_mutex_lock(&t->lock);
-  const bool was_closed = t->closed;
-  t->closed = true;
-  uv_mutex_unlock(&t->lock);
-  if (!was_closed) transfer_close_sync(t);
-  transfer_unref(t);
+  msstd_curl_transfer_close(obj);
+  transfer_unref((MsCurlTransfer *)obj);
 }
 
 static void configure_easy(MsCurlTransfer *t, const MsString *method_s, const MsString *url_s, const MsList *hdrs,
@@ -581,16 +557,15 @@ uint8_t msstd_curl_transfer_start(void *c, const MsString *method, const MsStrin
   ms_bytes_free(head_out);
   *head_out = (MsBytes){0};
   ms_err_set(err, ms_string_empty());
-  if (c == NULL) return MS_STATUS_CLOSED;
-  const ClientHandle *cell = client_cell(c);
-  if (atomic_load(&cell->client->closed)) return MS_STATUS_CLOSED;
+  MsCurlClient *cl = (MsCurlClient *)c;
+  if (cl == NULL || atomic_load(&cl->closed)) return MS_STATUS_CLOSED;
   if (has_dl && dl <= (uint64_t)ms_sys_monotonic_ns()) return MS_STATUS_TIMED_OUT;
   MsCurlTransfer *t = ms_alloc_zeroed(sizeof *t);
   atomic_init(&t->refs, 1);
-  t->client = client_retain(cell->client);
+  t->client = client_retain(cl);
   t->easy = curl_easy_init();
   t->host = ms_string_clone(host);
-  t->max_head_bytes = cell->client->max_header_bytes;
+  t->max_head_bytes = cl->max_header_bytes;
   (void)uv_mutex_init(&t->lock);
   (void)uv_cond_init(&t->cond);
   configure_easy(t, method, url, hdrs, body, send_body != 0, has_dl != 0, dl);

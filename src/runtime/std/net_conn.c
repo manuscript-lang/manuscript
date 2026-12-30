@@ -1,6 +1,6 @@
 /* runtime/std/net_conn.c: sockets: the core, close, waits, connect, read, write, accept, bind, and datagrams.
  * Every operation runs on the calling task: it tries the call and, when the socket would block, parks on that
- * task's own reactor, so no operation hops to another thread (net_listen.c: the Network handle and DNS). */
+ * task's own reactor, so no operation hops to another thread (net_rt.c: handles, addresses, and DNS). */
 #ifdef __linux__
 #define _GNU_SOURCE
 #elif !defined(__APPLE__)
@@ -357,10 +357,9 @@ uint8_t ms_net_read(const void *h, uint8_t has_to, int64_t to, uint64_t cap, MsB
   }
   return MS_STATUS_OK;
 }
-uint8_t ms_net_connection_append(const void *h, int64_t to, MsBytes *out, MsErr *err) {
-  ms_err_set(err, ms_string_empty());
+uint8_t ms_net_connection_append(const void *h, int64_t to, MsBytes *out) {
   const int r = net_read(ms_net_handle_core(h), READ_DEFAULT, to, out);
-  return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", err);
+  return r == 1 ? MS_STATUS_NONE : ms_net_finish(r, "read", NULL);
 }
 
 /* ---- write and shutdown ---- */
@@ -572,10 +571,12 @@ static int connect_to(const struct sockaddr *sa, socklen_t len, int64_t deadline
   *out = c;
   return 0;
 }
-uint8_t ms_net_dial(MsSpan target, int64_t port, int64_t timeout_ns, void **out, MsErr *err) {
+uint8_t msstd_net_dial(const MsString *target_s, int64_t port, uint8_t has_to, int64_t to, void **out, MsErr *err) {
+  *out = NULL;
+  const MsSpan target = ms_string_span(target_s);
   ms_err_set(err, ms_string_empty());
   if (target.len == 0 || ms_span_has_byte(target, 0) || port > 65535) return MS_STATUS_INVALID_INPUT;
-  const int64_t deadline = ms_sched_deadline_after(timeout_ns);
+  const int64_t deadline = ms_sched_deadline_after(ms_net_timeout(has_to, to));
   MsNetCore *c = NULL;
   int last = 0;
   if (port < 0) {
@@ -626,9 +627,11 @@ static int bind_core(const struct sockaddr *sa, socklen_t len, bool datagram, Ms
   *out = c;
   return 0;
 }
-uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, void **out, MsErr *err) {
+uint8_t msstd_net_bind(const MsString *target_s, int64_t port, uint8_t flags, void **out, MsErr *err) {
   *out = NULL;
+  const MsSpan target = ms_string_span(target_s);
   ms_err_set(err, ms_string_empty());
+  if (port > 65535) return MS_STATUS_INVALID_INPUT;
   struct sockaddr_storage addr;
   socklen_t len = 0;
   MsNetCore *c = NULL;
@@ -638,8 +641,7 @@ uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, void **out, MsEr
     code = bind_core((struct sockaddr *)(void *)&addr, len, false, &c);
     if (code == 0) c->path = ms_cstr_from_span(target);
   } else {
-    if (port > 65535 || !ms_net_sockaddr_from_ip(target, (uint16_t)port, (flags & 1) != 0, &addr))
-      return MS_STATUS_INVALID_INPUT;
+    if (!ms_net_sockaddr_from_ip(target, (uint16_t)port, (flags & 1) != 0, &addr)) return MS_STATUS_INVALID_INPUT;
     const struct sockaddr *sa = (const struct sockaddr *)(const void *)&addr;
     const bool any = (flags & 2) != 0, datagram = (flags & 4) != 0;
     code = bind_core(sa, address_length(sa), datagram, &c);

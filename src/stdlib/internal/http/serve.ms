@@ -322,7 +322,7 @@ fn http_serving_new(
 			config.max_header_bytes or DEFAULT_HEADER_BYTES,
 			duration_ns(config.timeout), duration_ns(config.grace), tls_guard.ctx,
 			handler, c_fn(serve_conn_entry_cb)
-		)?
+		)
 	))
 }
 

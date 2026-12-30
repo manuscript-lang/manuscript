@@ -6,6 +6,7 @@
 #include "base/alloc.h"
 
 void ms_err_set_span(MsErr *err, MsSpan span) {
+  if (err == NULL) return;
   *err = (MsErr){0};
   if (span.len > 0) {
     err->text = ms_alloc(span.len);
@@ -14,6 +15,10 @@ void ms_err_set_span(MsErr *err, MsSpan span) {
   }
 }
 void ms_err_set(MsErr *err, MsString text) {
+  if (err == NULL) {
+    ms_string_release(&text);
+    return;
+  }
   *err = (MsErr){0};
   if ((text.tagged >> MS_STRING_TAG_SHIFT) == 0) {
     const size_t len = ms_string_length(&text);

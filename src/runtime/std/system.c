@@ -27,21 +27,22 @@
 /* ---- failure classification and cancellation helpers ---- */
 bool ms_std_cancelled(void) { return !ms_pool_on_thread() && ms_cancel_flag() != 0; }
 uint8_t ms_std_status_at(uint8_t st, MsSpan detail, MsErr *err) {
-  *err = (MsErr){0};
+  if (err != NULL) *err = (MsErr){0};
   if (st == MS_STATUS_OK) return MS_STATUS_OK;
   if (ms_std_cancelled()) return MS_STATUS_CANCELLED;
   if (st != MS_STATUS_FAILED && detail.len > 0) ms_err_set_span(err, detail);
   return st;
 }
 uint8_t ms_std_text(const char *text, MsErr *err) {
-  *err = (MsErr){0};
+  if (err != NULL) *err = (MsErr){0};
   if (ms_std_cancelled()) return MS_STATUS_CANCELLED;
   ms_err_set_span(err, ms_span_of_text(text));
   return MS_STATUS_FAILED;
 }
 uint8_t ms_std_uv_text(int code, const char *op, MsSpan name, MsErr *err) {
-  *err = (MsErr){0};
+  if (err != NULL) *err = (MsErr){0};
   if (ms_std_cancelled()) return MS_STATUS_CANCELLED;
+  if (err == NULL) return MS_STATUS_FAILED;
   MsStrBuild b = ms_strbuild_new();
   ms_strbuild_append_text(&b, op);
   if (name.len != 0) {
@@ -56,7 +57,7 @@ uint8_t ms_std_uv_text(int code, const char *op, MsSpan name, MsErr *err) {
 }
 uint8_t ms_std_uv_at(int code, const char *op, MsSpan name, MsSpan detail, MsErr *err) {
   if (code == 0) {
-    *err = (MsErr){0};
+    if (err != NULL) *err = (MsErr){0};
     return MS_STATUS_OK;
   }
   static const struct {
@@ -97,14 +98,11 @@ typedef struct {
 } MsProcessResources;
 static _Atomic int64_t last_stamp;
 
-static MsSpan no_span(void) { return ms_span_of(NULL, 0); }
 static bool text_ok(const char *t) {
   const MsSpan s = ms_span_of_text(t);
   return ms_utf8_is_valid(s.ptr, s.len);
 }
 static MsString text_str(const char *t) { return ms_string_from_span(ms_span_of_text(t)); }
-static uint8_t ret_status(uint8_t st, MsErr *err) { return ms_std_status(st, err); }
-static uint8_t ret_uv(int rc, const char *op, MsSpan name, MsErr *err) { return ms_std_uv(rc, op, name, err); }
 
 int64_t msstd_random_v7_next(int64_t millis, int64_t seed) {
   const int64_t fresh = (int64_t)((uint64_t)millis << STAMP_SEQUENCE_BITS) | (seed & SEED_MASK);
@@ -147,14 +145,14 @@ void ms_system_constants(MsList *out) {
 uint8_t msstd_system_user_info(MsUserRow *out, MsErr *err) {
   uv_passwd_t p;
   const int rc = uv_os_get_passwd(&p);
-  if (rc < 0) return ret_uv(rc, "user", no_span(), err);
+  if (rc < 0) return ms_std_uv(rc, "user", ms_span_of(NULL, 0), err);
   const char *sh = p.shell != NULL ? p.shell : "";
   const bool ok = text_ok(p.username) && text_ok(p.homedir) && text_ok(sh);
   if (ok)
     *out = (MsUserRow){text_str(p.username), p.uid == (unsigned long)-1 ? -1 : (int64_t)p.uid,
                        p.gid == (unsigned long)-1 ? -1 : (int64_t)p.gid, text_str(p.homedir), text_str(sh)};
   uv_os_free_passwd(&p);
-  return ret_status(ok ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED, err);
+  return ms_std_status(ok ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED, err);
 }
 typedef struct {
   MsString model;
@@ -166,11 +164,11 @@ uint8_t ms_system_cpu_rows(MsBytes *out, MsErr *err) {
   uv_cpu_info_t *cpus = NULL;
   int n = 0;
   const int rc = uv_cpu_info(&cpus, &n);
-  if (rc < 0) return ret_uv(rc, "cpus", no_span(), err);
+  if (rc < 0) return ms_std_uv(rc, "cpus", ms_span_of(NULL, 0), err);
   for (int i = 0; i < n; i++)
     if (!text_ok(cpus[i].model)) {
       uv_free_cpu_info(cpus, n);
-      return ret_status(MS_STATUS_UNSUPPORTED, err);
+      return ms_std_status(MS_STATUS_UNSUPPORTED, err);
     }
   *out = (MsBytes){0};
   ms_list_reserve(out, sizeof(MsCpuInfo), (size_t)n);
@@ -181,7 +179,7 @@ uint8_t ms_system_cpu_rows(MsBytes *out, MsErr *err) {
     ms_list_push(out, sizeof r, &r);
   }
   uv_free_cpu_info(cpus, n);
-  return ret_status(MS_STATUS_OK, err);
+  return ms_std_status(MS_STATUS_OK, err);
 }
 static bool ip_str(const uv_interface_address_t *it, bool mask, char *b, size_t n) {
   const struct sockaddr *sa = mask ? (const struct sockaddr *)&it->netmask : (const struct sockaddr *)&it->address;
@@ -192,18 +190,22 @@ uint8_t msstd_system_network_interfaces_raw(MsBytes *out, MsErr *err) {
   uv_interface_address_t *items = NULL;
   int count = 0;
   const int rc = uv_interface_addresses(&items, &count);
-  if (rc < 0) return ret_uv(rc, "interfaces", no_span(), err);
+  if (rc < 0) return ms_std_uv(rc, "interfaces", ms_span_of(NULL, 0), err);
   *out = (MsBytes){0};
   const size_t n = (size_t)count;
-  ms_list_reserve(out, sizeof(MsIfRow), n);
-  bool ok = true;
-  for (size_t i = 0; i < n && ok; i++) {
-    char addr[64], mask[64], mac[18] = {0};
-    if (!ip_str(&items[i], false, addr, sizeof addr) || !ip_str(&items[i], true, mask, sizeof mask) ||
-        !text_ok(items[i].name)) {
-      ok = false;
-      break;
+  for (size_t i = 0; i < n; i++) {
+    char addr[64], mask[64];
+    if (!text_ok(items[i].name) || !ip_str(&items[i], false, addr, sizeof addr) ||
+        !ip_str(&items[i], true, mask, sizeof mask)) {
+      uv_free_interface_addresses(items, count);
+      return ms_std_status(MS_STATUS_UNSUPPORTED, err);
     }
+  }
+  ms_list_reserve(out, sizeof(MsIfRow), n);
+  for (size_t i = 0; i < n; i++) {
+    char addr[64], mask[64], mac[18] = {0};
+    (void)ip_str(&items[i], false, addr, sizeof addr);
+    (void)ip_str(&items[i], true, mask, sizeof mask);
     const uint8_t *m = (const uint8_t *)items[i].phys_addr;
     if (m[0] | m[1] | m[2] | m[3] | m[4] | m[5])
       snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -218,33 +220,21 @@ uint8_t msstd_system_network_interfaces_raw(MsBytes *out, MsErr *err) {
     ms_list_push(out, sizeof r, &r);
   }
   uv_free_interface_addresses(items, count);
-  if (!ok) {
-    MsIfRow *rows = (MsIfRow *)(void *)out->ptr;
-    for (size_t i = 0; i < out->len; i++) {
-      ms_string_release(&rows[i].name);
-      ms_string_release(&rows[i].address);
-      ms_string_release(&rows[i].netmask);
-      ms_string_release(&rows[i].mac);
-    }
-    ms_free(out->ptr);
-    *out = (MsBytes){0};
-    return ret_status(MS_STATUS_UNSUPPORTED, err);
-  }
-  return ret_status(MS_STATUS_OK, err);
+  return ms_std_status(MS_STATUS_OK, err);
 }
 uint8_t msstd_process_environment_map(MsMap *out, MsErr *err) {
   *out = (MsMap){0};
   uv_env_item_t *items = NULL;
   int n = 0;
   const int rc = uv_os_environ(&items, &n);
-  if (rc != 0) return ret_uv(rc, "environ", no_span(), err);
+  if (rc != 0) return ms_std_uv(rc, "environ", ms_span_of(NULL, 0), err);
   for (int i = 0; i < n; i++)
     if (text_ok(items[i].name) && text_ok(items[i].value)) {
       MsString k = text_str(items[i].name), v = text_str(items[i].value);
       ms_map_insert(out, &ms_desc_string, &ms_desc_string, (uint8_t *)&k, (uint8_t *)&v);
     }
   uv_os_free_environ(items, n);
-  return ret_status(MS_STATUS_OK, err);
+  return ms_std_status(MS_STATUS_OK, err);
 }
 static bool raise_self(int64_t pid, int sig) {
   if (!ms_sys_signal_self_by_raise() || pid != (int64_t)uv_os_getpid() || (sig != 2 && sig != 15)) return false;
@@ -253,23 +243,24 @@ static bool raise_self(int64_t pid, int sig) {
   return true;
 }
 uint8_t msstd_process_send_signal(int64_t pid, int64_t sig, MsErr *err) {
-  if (pid < INT32_MIN || pid > INT32_MAX || sig < 0 || sig > MAX_SIG) return ret_status(MS_STATUS_INVALID_INPUT, err);
-  return raise_self(pid, (int)sig) ? ret_status(MS_STATUS_OK, err) : ms_std_kill(uv_kill((int)pid, (int)sig), err);
+  if (pid < INT32_MIN || pid > INT32_MAX || sig < 0 || sig > MAX_SIG)
+    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
+  return raise_self(pid, (int)sig) ? ms_std_status(MS_STATUS_OK, err) : ms_std_kill(uv_kill((int)pid, (int)sig), err);
 }
 uint8_t msstd_process_kill(int64_t pid, int64_t sig, MsErr *err) {
   if (pid < INT32_MIN || pid > INT32_MAX || sig < 0 || sig >= MS_SYS_KILL_COUNT)
-    return ret_status(MS_STATUS_INVALID_INPUT, err);
+    return ms_std_status(MS_STATUS_INVALID_INPUT, err);
   const int own = sig == MS_SYS_KILL_INTERRUPT ? 2 : (sig == MS_SYS_KILL_TERMINATE ? 15 : 0);
-  return (own != 0 && raise_self(pid, own)) ? ret_status(MS_STATUS_OK, err)
+  return (own != 0 && raise_self(pid, own)) ? ms_std_status(MS_STATUS_OK, err)
                                             : ms_std_kill(ms_sys_kill_send(pid, (MsSysKill)sig), err);
 }
 static int64_t usecs(uv_timeval_t t) { return (int64_t)t.tv_sec * 1000000 + (int64_t)t.tv_usec; }
 uint8_t msstd_process_resource_usage(MsProcessResources *out, MsErr *err) {
   uv_rusage_t u;
   const int rc = uv_getrusage(&u);
-  if (rc != 0) return ret_uv(rc, "getrusage", no_span(), err);
+  if (rc != 0) return ms_std_uv(rc, "getrusage", ms_span_of(NULL, 0), err);
   *out = (MsProcessResources){usecs(u.ru_utime),     usecs(u.ru_stime),    (int64_t)u.ru_maxrss * 1024,
                               (int64_t)u.ru_minflt,  (int64_t)u.ru_majflt, (int64_t)u.ru_inblock,
                               (int64_t)u.ru_oublock, (int64_t)u.ru_nvcsw,  (int64_t)u.ru_nivcsw};
-  return ret_status(MS_STATUS_OK, err);
+  return ms_std_status(MS_STATUS_OK, err);
 }

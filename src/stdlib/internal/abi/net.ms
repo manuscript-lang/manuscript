@@ -87,7 +87,7 @@ export extern fn msstd_serve_rt_new(
 	tls_ctx Ptr[TlsCtx]?,
 	move handler fn(Int) Int,
 	conn_entry CFn[fn(Ptr[ServeConn]) Void]
-) Ptr[HttpServing]?!
+) Ptr[HttpServing]?
 
 export extern fn ms_serve_rt_serving_free(serving Ptr[HttpServing]?) Void
 

@@ -26,19 +26,10 @@ enum {
   EV_RST_STREAM = 4,
   EV_GOAWAY = 5,
   EV_WINDOW = 6,
-  FRAME_DATA = 0,
-  FRAME_HEADERS = 1,
-  FRAME_RST_STREAM = 3,
-  FRAME_SETTINGS = 4,
-  FRAME_GOAWAY = 7,
-  FRAME_WINDOW_UPDATE = 8,
   HEADER_OVERHEAD = 32,
-  CALLBACK_FAILURE = NGHTTP2_ERR_CALLBACK_FAILURE,
   CHUNK_MAX = 16384,
   MAX_CONCURRENT_STREAMS = 100,
   INITIAL_WINDOW = 65535,
-  SETTING_MAX_CONCURRENT = 3,
-  SETTING_INITIAL_WINDOW = 4,
   /* `ms_h2_send_pending` results. */
   SEND_IDLE = 0,
   SEND_WROTE = 1,
@@ -99,6 +90,13 @@ static void queue_push(Queue *q, MsBytes data) {
   q->tail = c;
 }
 
+static void queue_pop(Queue *q) {
+  Chunk *c = q->head;
+  q->head = c->next;
+  if (q->head == NULL) q->tail = NULL;
+  chunk_free(c);
+}
+
 static void fields_free(MsList *fields) {
   MsH2Field *items = (MsH2Field *)(void *)fields->ptr;
   for (size_t i = 0; i < fields->len; i++) {
@@ -150,7 +148,7 @@ static void fields_drop_staged(H2Session *s, int32_t id) {
 static int on_begin_headers(nghttp2_session *ng, const nghttp2_frame *frame, void *user) {
   (void)ng;
   H2Session *s = user;
-  if (frame->hd.type != FRAME_HEADERS || frame->headers.cat != NGHTTP2_HCAT_REQUEST) return 0;
+  if (frame->hd.type != NGHTTP2_HEADERS || frame->headers.cat != NGHTTP2_HCAT_REQUEST) return 0;
   fields_drop_staged(s, frame->hd.stream_id);
   stream_open(s, frame->hd.stream_id);
   s->head_stream = frame->hd.stream_id;
@@ -172,7 +170,7 @@ static int on_header(nghttp2_session *ng, const nghttp2_frame *frame, const uint
     return 0;
   }
   Stream *st = stream_find(s, frame->hd.stream_id);
-  if (st == NULL) return CALLBACK_FAILURE;
+  if (st == NULL) return NGHTTP2_ERR_CALLBACK_FAILURE;
   const MsH2Field field = {ms_bytes_from_span(ms_span_of(name, name_len)),
                            ms_bytes_from_span(ms_span_of(value, value_len))};
   ms_list_push(&st->fields, sizeof field, &field);
@@ -206,7 +204,7 @@ static int on_frame_recv(nghttp2_session *ng, const nghttp2_frame *frame, void *
   const int32_t id = frame->hd.stream_id;
   const bool end_stream = (frame->hd.flags & NGHTTP2_FLAG_END_STREAM) != 0;
   switch (frame->hd.type) {
-    case FRAME_HEADERS:
+    case NGHTTP2_HEADERS:
       if (end_stream) {
         Stream *st = stream_find(s, id);
         if (st != NULL) st->in_eof = true;
@@ -216,28 +214,28 @@ static int on_frame_recv(nghttp2_session *ng, const nghttp2_frame *frame, void *
       else if (end_stream)
         event_push(s, EV_END_STREAM, id, true, false, 0);
       return 0;
-    case FRAME_DATA:
+    case NGHTTP2_DATA:
       if (end_stream) {
         Stream *st = stream_find(s, id);
         if (st != NULL) st->in_eof = true;
         event_push(s, EV_END_STREAM, id, true, false, 0);
       }
       return 0;
-    case FRAME_RST_STREAM: event_push(s, EV_RST_STREAM, id, true, false, frame->rst_stream.error_code); return 0;
-    case FRAME_SETTINGS:
+    case NGHTTP2_RST_STREAM: event_push(s, EV_RST_STREAM, id, true, false, frame->rst_stream.error_code); return 0;
+    case NGHTTP2_SETTINGS:
       if ((frame->hd.flags & NGHTTP2_FLAG_ACK) == 0) {
         for (size_t i = 0; i < frame->settings.niv; i++) {
-          if (frame->settings.iv[i].settings_id == SETTING_INITIAL_WINDOW) {
+          if (frame->settings.iv[i].settings_id == NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE) {
             event_push(s, EV_WINDOW, 0, false, false, 0);
             break;
           }
         }
       }
       return 0;
-    case FRAME_GOAWAY:
+    case NGHTTP2_GOAWAY:
       event_push(s, EV_GOAWAY, frame->goaway.last_stream_id, true, false, frame->goaway.error_code);
       return 0;
-    case FRAME_WINDOW_UPDATE: event_push(s, EV_WINDOW, id, false, false, 0); return 0;
+    case NGHTTP2_WINDOW_UPDATE: event_push(s, EV_WINDOW, id, false, false, 0); return 0;
     default: return 0;
   }
 }
@@ -246,7 +244,7 @@ static int on_frame_recv(nghttp2_session *ng, const nghttp2_frame *frame, void *
  * submit RST_STREAM(NO_ERROR) so unread request DATA does not exhaust the connection receive window. */
 static int on_frame_send(nghttp2_session *ng, const nghttp2_frame *frame, void *user) {
   H2Session *s = user;
-  if ((frame->hd.type == FRAME_HEADERS || frame->hd.type == FRAME_DATA) &&
+  if ((frame->hd.type == NGHTTP2_HEADERS || frame->hd.type == NGHTTP2_DATA) &&
       (frame->hd.flags & NGHTTP2_FLAG_END_STREAM) != 0) {
     Stream *st = stream_find(s, frame->hd.stream_id);
     if (st != NULL && !st->in_eof)
@@ -289,9 +287,7 @@ static nghttp2_ssize read_body(nghttp2_session *ng, int32_t stream_id, uint8_t *
     written += take;
     c->pos += take;
     if (c->pos < c->data.len) break;
-    st->out.head = c->next;
-    if (st->out.head == NULL) st->out.tail = NULL;
-    chunk_free(c);
+    queue_pop(&st->out);
   }
   if (written > 0) {
     if (st->out.head == NULL && st->out_eof) *flags |= NGHTTP2_DATA_FLAG_EOF;
@@ -325,8 +321,8 @@ H2Session *ms_h2_session_new(int64_t max_header_bytes) {
     ms_free(s);
     return NULL;
   }
-  const nghttp2_settings_entry settings[] = {{SETTING_MAX_CONCURRENT, MAX_CONCURRENT_STREAMS},
-                                             {SETTING_INITIAL_WINDOW, INITIAL_WINDOW}};
+  const nghttp2_settings_entry settings[] = {{NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS, MAX_CONCURRENT_STREAMS},
+                                             {NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE, INITIAL_WINDOW}};
   (void)nghttp2_submit_settings(s->ng, NGHTTP2_FLAG_NONE, settings, 2);
   return s;
 fail:
@@ -394,18 +390,12 @@ void ms_h2_read(H2Session *s, int64_t stream, uint64_t max, MsBytes *out) {
     if (c->pos == 0 && left <= max) {
       *out = c->data;
       c->data = (MsBytes){0};
-      st->in.head = c->next;
-      if (st->in.head == NULL) st->in.tail = NULL;
-      ms_free(c);
+      queue_pop(&st->in);
     } else {
       const size_t take = left < max ? left : (size_t)max;
       *out = ms_bytes_from_span(ms_span_of(c->data.ptr + c->pos, take));
       c->pos += take;
-      if (c->pos >= c->data.len) {
-        st->in.head = c->next;
-        if (st->in.head == NULL) st->in.tail = NULL;
-        chunk_free(c);
-      }
+      if (c->pos >= c->data.len) queue_pop(&st->in);
     }
     if (out->len > 0) (void)nghttp2_session_consume(s->ng, (int32_t)stream, out->len);
   }

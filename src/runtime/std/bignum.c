@@ -161,7 +161,8 @@ void msstd_bn_is_no_inverse(void) {
   ERR_clear_error();
   bn_must(none);
 }
-uint8_t msstd_big_mod_sqrt(const MsObj *a, const MsObj *p, MsObj **out) {
+uint8_t msstd_big_mod_sqrt(const MsObj *a, const MsObj *p, MsObj **out, MsErr *err) {
+  if (err != NULL) *err = (MsErr){0};
   const BIGNUM *bn_a = bn_of(a), *bn_p = bn_of(p);
   if (bn_p == NULL) return MS_STATUS_INVALID_INPUT;
   if (bn_a == NULL) {

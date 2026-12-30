@@ -31,15 +31,6 @@ typedef enum MsNetTlsStep {
   MS_NET_TLS_ERROR = -1,
   MS_NET_TLS_CLOSED = -2
 } MsNetTlsStep;
-/* Context set-up used by tls.c: the options every context gets, the system roots, and the shared wrapper (which
- * releases `ssl_ctx` when it fails). */
-void ms_net_tls_ctx_setup(void *ssl_ctx, uint8_t server);
-int32_t ms_net_tls_ctx_system_roots(void *ssl_ctx);
-MsNetTlsCtx *ms_net_tls_ctx_wrap(void *ssl_ctx, uint8_t has_alpn, uint8_t server, const uint8_t *alpn,
-                                 int64_t alpn_len);
-uint8_t ms_net_ssl_verified(const void *ssl);
-void *ms_net_conn_ssl_lock(const void *h);
-void ms_net_conn_ssl_unlock(const void *h);
 MsNetTlsCtx *ms_net_tls_ctx_retain(MsNetTlsCtx *ctx);
 void ms_net_tls_ctx_release(MsNetTlsCtx *ctx);
 void ms_net_tls_free(MsNetTls *tls);
@@ -70,6 +61,7 @@ typedef struct MsNetCore {
 
 void ms_net_core_unref(MsNetCore *core);
 void *ms_net_handle_new(MsNetCore *core);
+void *ms_net_handle_upgraded(const void *h);
 void ms_net_handle_free(void *handle);
 MsNetCore *ms_net_handle_core(const void *handle);
 /* Copies the local (0) or peer (1) address text into `out`. */
@@ -88,7 +80,7 @@ void ms_net_core_rouse_reader(MsNetCore *core);
 uint8_t ms_net_tls_serve(MsNetCore *core, int64_t timeout_ns, MsErr *err);
 uint8_t ms_net_read(const void *handle, uint8_t has_timeout, int64_t timeout_ns, uint64_t cap, MsBytes *out,
                     MsErr *err);
-uint8_t ms_net_connection_append(const void *handle, int64_t timeout_ns, MsBytes *out, MsErr *err);
+uint8_t ms_net_connection_append(const void *handle, int64_t timeout_ns, MsBytes *out);
 uint8_t msstd_net_connection_write_bytes(const void *h, const MsBytes *data, uint8_t has_to, int64_t to, MsErr *err);
 uint8_t msstd_net_connection_shutdown_write(const void *h, MsErr *err);
 void msstd_net_handle_close(const void *h);
@@ -96,8 +88,5 @@ void *msstd_net_handle_alias(const void *h);
 uint8_t msstd_net_connection_adopt(int64_t raw, void **out, MsErr *err);
 void msstd_net_pending_release(int64_t raw);
 uint8_t msstd_net_listener_accept_raw(const void *h, uint8_t has_to, int64_t to, int64_t *out, MsErr *err);
-
-uint8_t ms_net_dial(MsSpan target, int64_t port, int64_t timeout_ns, void **out, MsErr *err);
-uint8_t ms_net_bind(MsSpan target, int64_t port, uint8_t flags, void **out, MsErr *err);
 
 #endif

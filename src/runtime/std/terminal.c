@@ -84,8 +84,9 @@ static bool tty_size_fd(int fd, MsTerminalSize *out) {
 #endif
   return true;
 }
-uint8_t msstd_terminal_size(MsTerminalSize *out) {
+uint8_t msstd_terminal_size(MsTerminalSize *out, MsErr *err) {
   *out = (MsTerminalSize){0};
+  if (err != NULL) *err = (MsErr){0};
   if (!is_tty(1)) return MS_STATUS_NOT_TERMINAL;
   return tty_size_fd(1, out) ? MS_STATUS_OK : MS_STATUS_UNSUPPORTED;
 }
@@ -159,9 +160,15 @@ int64_t ms_host_tty_bits(void) {
   return bits;
 }
 
+static uint8_t raw_mode_fail(MsErr *err) {
+  MsTerminal *claim = TERM_CLAIMING;
+  (void)atomic_compare_exchange_strong(&active_term, &claim, NULL);
+  return ms_std_text("cannot enter raw mode", err);
+}
+
 uint8_t msstd_terminal_raw_mode(const MsString *restore, void **out, MsErr *err) {
   *out = NULL;
-  ms_err_set(err, ms_string_empty());
+  if (err != NULL) *err = (MsErr){0};
   if (!is_tty(0) || !is_tty(1)) return MS_STATUS_NOT_TERMINAL;
   MsTerminal *exp = NULL;
   if (!atomic_compare_exchange_strong(&active_term, &exp, TERM_CLAIMING)) return MS_STATUS_BUSY;
@@ -174,10 +181,7 @@ uint8_t msstd_terminal_raw_mode(const MsString *restore, void **out, MsErr *err)
   if (uv_mutex_init(&t->read_lock) < 0) {
     ms_strbuild_free(&t->restore);
     ms_free(t);
-    MsTerminal *claim = TERM_CLAIMING;
-    (void)atomic_compare_exchange_strong(&active_term, &claim, NULL);
-    ms_err_set(err, ms_string_from_span(ms_span_of_text("cannot enter raw mode")));
-    return MS_STATUS_FAILED;
+    return raw_mode_fail(err);
   }
   t->in_nb = fd_nb(0);
   t->out_nb = fd_nb(1);
@@ -205,10 +209,7 @@ uint8_t msstd_terminal_raw_mode(const MsString *restore, void **out, MsErr *err)
   if (rc >= 0) rc = uv_tty_set_mode(&t->input, UV_TTY_MODE_RAW);
   if (rc < 0) {
     term_release(t);
-    MsTerminal *claim = TERM_CLAIMING;
-    (void)atomic_compare_exchange_strong(&active_term, &claim, NULL);
-    ms_err_set(err, ms_string_from_span(ms_span_of_text("cannot enter raw mode")));
-    return MS_STATUS_FAILED;
+    return raw_mode_fail(err);
   }
   t->parts |= P_RAW;
   atomic_store(&active_term, t);
@@ -232,24 +233,20 @@ static bool cancelled(void) {
   ms_cancel_deliver();
   return true;
 }
-uint8_t msstd_terminal_raw_terminal_size(void *h, MsTerminalSize *out) {
+uint8_t msstd_terminal_raw_terminal_size(void *h, MsTerminalSize *out, MsErr *err) {
   *out = (MsTerminalSize){0};
+  if (err != NULL) *err = (MsErr){0};
   if (cancelled()) return MS_STATUS_CANCELLED;
-  if (h == NULL) return MS_STATUS_CLOSED;
-  MsTerminal *t = (MsTerminal *)h;
-  if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
+  if (h == NULL || atomic_load(&((MsTerminal *)h)->closed)) return MS_STATUS_CLOSED;
   return (tty_size_fd(1, out) || tty_size_fd(0, out)) ? MS_STATUS_OK : MS_STATUS_NOT_TERMINAL;
 }
 uint8_t msstd_terminal_raw_terminal_write(void *h, const MsString *text, MsErr *err) {
-  ms_err_set(err, ms_string_empty());
+  if (err != NULL) *err = (MsErr){0};
   if (cancelled()) return MS_STATUS_CANCELLED;
-  if (h == NULL) return MS_STATUS_CLOSED;
-  MsTerminal *t = (MsTerminal *)h;
-  if (atomic_load(&t->closed)) return MS_STATUS_CLOSED;
-  if (write_all(t, ms_string_span(text), true)) return MS_STATUS_OK;
+  if (h == NULL || atomic_load(&((MsTerminal *)h)->closed)) return MS_STATUS_CLOSED;
+  if (write_all((MsTerminal *)h, ms_string_span(text), true)) return MS_STATUS_OK;
   if (cancelled()) return MS_STATUS_CANCELLED;
-  ms_err_set(err, ms_string_from_span(ms_span_of_text("cannot write to the terminal")));
-  return MS_STATUS_FAILED;
+  return ms_std_text("cannot write to the terminal", err);
 }
 static void on_alloc(uv_handle_t *h, size_t n, uv_buf_t *b) {
   ReadWait *w = h->data;
@@ -296,8 +293,9 @@ static void read_wait_release(ReadWait *w) {
   ms_free(w);
 }
 static void read_free(void *p) { read_wait_release((ReadWait *)p); }
-uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBytes *out) {
+uint8_t ms_terminal_read_bytes(void *h, uint8_t quick, MsBytes *out, MsErr *err) {
   *out = (MsBytes){0};
+  if (err != NULL) *err = (MsErr){0};
   if (cancelled()) return MS_STATUS_CANCELLED;
   if (h == NULL) return MS_STATUS_CLOSED;
   MsTerminal *t = (MsTerminal *)h;

@@ -14,15 +14,14 @@ import (
 	panic from "@std/core.ms",
 	ReadStream from "@std/io/io.ms",
 
-	ms_aes_open, ms_aes_seal, ms_aes_stream, ms_crypto_digest, ms_crypto_equal,
-	ms_crypto_hasher_finish, ms_crypto_hasher_free, ms_crypto_hasher_new,
-	ms_crypto_hasher_update, ms_crypto_hkdf, ms_crypto_hmac, ms_crypto_pbkdf2,
-	ms_ec_generate, ms_ecdh, ms_ed25519_public, ms_ed25519_sign, ms_ed25519_verify,
-	ms_pk_public_der, ms_pk_sign, ms_pk_verify, ms_rsa_decrypt, ms_rsa_encrypt,
-	ms_rsa_generate from "@std/internal/abi/crypto.ms",
-	AES_CBC, AES_CTR, CURVE_P256, CURVE_P384, CURVE_P521, CURVE_X25519, CryptoHasher,
-	HASH_MD5, HASH_SHA1, HASH_SHA224, HASH_SHA256, HASH_SHA384, HASH_SHA3_256,
-	HASH_SHA3_384, HASH_SHA3_512, HASH_SHA512, PK_ECDSA, PK_RSA_PKCS1,
+	ms_aead, ms_aes_stream, ms_crypto_digest, ms_crypto_equal, ms_crypto_hasher_finish,
+	ms_crypto_hasher_free, ms_crypto_hasher_new, ms_crypto_hasher_update,
+	ms_crypto_hkdf, ms_crypto_hmac, ms_crypto_pbkdf2, ms_ec_generate, ms_ecdh,
+	ms_ed25519_public, ms_ed25519_sign, ms_ed25519_verify, ms_pk_public_der, ms_pk_sign,
+	ms_pk_verify, ms_rsa_generate, ms_rsa_oaep from "@std/internal/abi/crypto.ms",
+	AES_CBC, AES_CTR, AES_GCM, CURVE_P256, CURVE_P384, CURVE_P521, CURVE_X25519,
+	CryptoHasher, HASH_MD5, HASH_SHA1, HASH_SHA224, HASH_SHA256, HASH_SHA384,
+	HASH_SHA3_256, HASH_SHA3_384, HASH_SHA3_512, HASH_SHA512, PK_ECDSA, PK_RSA_PKCS1,
 	PK_RSA_PSS from "@std/internal/abi/types.ms",
 	invalid_input from "@std/internal/runtime/errors.ms",
 )
@@ -115,7 +114,7 @@ export fn xor_bytes(left, right &Bytes) Bytes! {
 // wrong length returns EINVAL. Wrong associated data, an altered or too short
 // ciphertext, or the wrong key returns EAUTH.
 export fn open(key, nonce, ciphertext, associated_data &Bytes) Bytes! {
-	return ms_aes_open(key, nonce, ciphertext, associated_data)
+	return ms_aead(AES_GCM, true, key, nonce, ciphertext, associated_data)
 }
 
 // Derives the Ed25519 public key (32 bytes) for a 32-byte private seed. A seed of any
@@ -129,7 +128,7 @@ export fn public_key(seed &Bytes) Bytes! {
 // of the wrong length returns EINVAL. The caller supplies a nonce that is unique for
 // each message under the key.
 export fn seal(key, nonce, plaintext, associated_data &Bytes) Bytes! {
-	return ms_aes_seal(key, nonce, plaintext, associated_data)
+	return ms_aead(AES_GCM, false, key, nonce, plaintext, associated_data)
 }
 
 // Signs data with a 32-byte Ed25519 private seed and returns the 64-byte signature. A
@@ -271,7 +270,7 @@ export fn rsa_verify_pss(
 // key. A message too long for the key size, or a key that is not an RSA key, returns
 // EINVAL.
 export fn rsa_encrypt(public_key &Bytes, hash HashAlgorithm, message &Bytes) Bytes! {
-	return ms_rsa_encrypt(public_key, alg_index(hash), message)
+	return ms_rsa_oaep(true, public_key, alg_index(hash), message)
 }
 
 // Decrypts an RSA-OAEP message with a PKCS#8 DER private key and the `hash` used to
@@ -280,7 +279,7 @@ export fn rsa_encrypt(public_key &Bytes, hash HashAlgorithm, message &Bytes) Byt
 export fn rsa_decrypt(
 	private_key &Bytes, hash HashAlgorithm, ciphertext &Bytes
 ) Bytes! {
-	return ms_rsa_decrypt(private_key, alg_index(hash), ciphertext)
+	return ms_rsa_oaep(false, private_key, alg_index(hash), ciphertext)
 }
 
 // Selects a supported hash algorithm for digests, HMAC, PBKDF2 and HKDF. Md5 and Sha1
@@ -310,7 +309,7 @@ export enum HashAlgorithm {
 // print(hex_encode(digest))
 // ```
 fn HashAlgorithm.digest(data &Bytes) Bytes {
-	return ms_crypto_digest(alg_index(self), data).get_or(Bytes())
+	return ms_crypto_digest(alg_index(self), data)
 }
 
 // Computes HMAC of `data` under `key` with this algorithm. Any key length, including an
