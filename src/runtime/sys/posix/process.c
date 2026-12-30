@@ -225,16 +225,11 @@ int ms_sys_child_spawn(void *uv_loop, const MsSysSpawnOpts *opts, MsSysChildExit
     if (sig_rc != 0) return sig_rc;
   }
 
-  int errpipe[2];
-  if (pipe(errpipe) != 0) {
+  int errpipe[2] = {-1, -1};
+  if (pipe(errpipe) != 0 || set_cloexec(errpipe[0]) != 0 || set_cloexec(errpipe[1]) != 0) {
     const int rc = last_error();
-    if (started_sig) (void)uv_signal_stop(&g_sigchld);
-    return rc;
-  }
-  if (set_cloexec(errpipe[0]) != 0 || set_cloexec(errpipe[1]) != 0) {
-    const int rc = last_error();
-    (void)close(errpipe[0]);
-    (void)close(errpipe[1]);
+    if (errpipe[0] >= 0) (void)close(errpipe[0]);
+    if (errpipe[1] >= 0) (void)close(errpipe[1]);
     if (started_sig) (void)uv_signal_stop(&g_sigchld);
     return rc;
   }

@@ -10,7 +10,6 @@
 #include "base/strbuild.h"
 #include "runtime/core/alloc.h"
 #include "runtime/core/fault.h"
-#include "runtime/core/map.h"
 #include "runtime/core/string.h"
 #include "runtime/core/unwind.h"
 #include "runtime/std/shape_text.h"

@@ -109,21 +109,21 @@ static bool scan_cased(MsSpan text, size_t pos, bool forward) {
   return false;
 }
 
+static MsString map_case_ascii(const MsString *s, MsSpan text, bool to_upper) {
+  if (!has_flip(text, to_upper)) {
+    MsString c = ms_string_clone(s);
+    msrt_string_mark_ascii(&c);
+    return c;
+  }
+  MsString res;
+  uint8_t *dst = msrt_string_open_checked(text.len, &res, true, true);
+  if (dst != NULL) flip_ascii(dst, text.ptr, text.len, to_upper);
+  return res;
+}
+
 static MsString map_case(const MsString *s, bool to_upper) {
   const MsSpan text = msrt_text(s);
-  if (msrt_string_is_known_ascii(s) || ms_utf8_is_ascii(text.ptr, text.len)) {
-    if (!has_flip(text, to_upper)) {
-      MsString c = ms_string_clone(s);
-      msrt_string_mark_ascii(&c);
-      return c;
-    }
-    uint8_t small[MS_STRING_INLINE_MAX + 1];
-    MsString res;
-    uint8_t *dst = msrt_string_out_buf(text.len, small, &res, true);
-    if (dst == NULL) return res;
-    flip_ascii(dst, text.ptr, text.len, to_upper);
-    return msrt_string_out_finish(text.len, small, res, true);
-  }
+  if (msrt_string_is_known_ascii(s) || ms_utf8_is_ascii(text.ptr, text.len)) return map_case_ascii(s, text, to_upper);
   MsStrBuild out = ms_strbuild_new();
   for (size_t at = 0; at < text.len;) {
     if (ms_strbuild_length(&out) > MSRT_STRING_LIMIT) {
@@ -175,21 +175,7 @@ void msrt_string_lower_take(MsString *s, MsString *out) { map_case_take(s, false
 void msrt_string_ascii_lower(const MsString *s, MsString *out) {
   const MsSpan text = msrt_text(s);
   if (msrt_string_is_known_ascii(s) || ms_utf8_is_ascii(text.ptr, text.len)) {
-    if (!has_flip(text, false)) {
-      MsString c = ms_string_clone(s);
-      msrt_string_mark_ascii(&c);
-      *out = c;
-      return;
-    }
-    uint8_t small[MS_STRING_INLINE_MAX + 1];
-    MsString res;
-    uint8_t *dst = msrt_string_out_buf(text.len, small, &res, true);
-    if (dst == NULL) {
-      *out = res;
-      return;
-    }
-    flip_ascii(dst, text.ptr, text.len, false);
-    *out = msrt_string_out_finish(text.len, small, res, true);
+    *out = map_case_ascii(s, text, false);
     return;
   }
   size_t first = 0;
@@ -198,23 +184,14 @@ void msrt_string_ascii_lower(const MsString *s, MsString *out) {
     *out = ms_string_clone(s);
     return;
   }
-  uint8_t small[MS_STRING_INLINE_MAX + 1];
   MsString res;
-  uint8_t *dst = msrt_string_out_buf(text.len, small, &res, false);
-  if (dst == NULL) {
-    *out = res;
-    return;
-  }
+  uint8_t *dst = msrt_string_open_checked(text.len, &res, false, false);
   if (first > 0) __builtin_memcpy(dst, text.ptr, first);
   for (size_t i = first; i < text.len; i++) dst[i] = ms_ascii_to_lower(text.ptr[i]);
-  *out = msrt_string_out_finish(text.len, small, res, false);
+  *out = res;
 }
 
 /* ---- split & replace ---- */
-
-static MS_ALWAYS_INLINE MsString make_piece(MsSpan bytes) {
-  return bytes.len <= MS_STRING_INLINE_MAX ? ms_string_make_inline(bytes) : ms_string_view(bytes);
-}
 
 static MS_ALWAYS_INLINE uint64_t byte_mask_8(const uint8_t *p, uint64_t pat) {
   const uint64_t low7 = UINT64_C(0x7f7f7f7f7f7f7f7f), x = ms_load64(p) ^ pat;
@@ -228,7 +205,7 @@ typedef struct {
 } SplitSink;
 
 static MS_ALWAYS_INLINE bool emit_piece(SplitSink *sink, MsSpan piece) {
-  const MsString v = make_piece(piece);
+  const MsString v = msrt_string_view_of(piece);
   if (sink->buf != NULL) {
     if (sink->len == sink->cap) return false;
     sink->buf[sink->len++] = v;
@@ -277,7 +254,7 @@ void msrt_string_split(const MsString *s, const MsString *sep, MsList *out) {
     ms_string_list_reserve(&list, ms_utf8_count(text.ptr, text.len));
     for (size_t off = 0; off < text.len;) {
       const size_t w = ms_utf8_decode(text.ptr + off, text.len - off).width;
-      ms_string_list_push(&list, make_piece(msrt_string_between(text, off, off + w)));
+      ms_string_list_push(&list, msrt_string_view_of(msrt_string_between(text, off, off + w)));
       off += w;
     }
   } else if (separator.len == 1) {
@@ -292,10 +269,10 @@ void msrt_string_split(const MsString *s, const MsString *sep, MsList *out) {
     for (size_t pstart = 0;;) {
       const size_t hit = ms_needle_find(&needle, msrt_string_between(text, pstart, text.len));
       if (hit == SIZE_MAX) {
-        ms_string_list_push(&list, make_piece(msrt_string_between(text, pstart, text.len)));
+        ms_string_list_push(&list, msrt_string_view_of(msrt_string_between(text, pstart, text.len)));
         break;
       }
-      ms_string_list_push(&list, make_piece(msrt_string_between(text, pstart, pstart + hit)));
+      ms_string_list_push(&list, msrt_string_view_of(msrt_string_between(text, pstart, pstart + hit)));
       pstart += hit + separator.len;
     }
   }
@@ -313,21 +290,12 @@ void msrt_string_split_view_into(const MsString *s, const MsString *sep, MsStrin
 }
 
 void msrt_string_split_first(const MsString *s, const MsString *sep, MsString *out) {
-  const MsSpan text = msrt_text(s), separator = msrt_text(sep);
-  size_t end = 0;
-  if (separator.len == 0) {
-    if (text.len == 0) {
-      msrt_post_index(0, 0);
-      *out = make_piece(msrt_string_between(text, 0, 0));
-      return;
-    }
-    end = ms_utf8_decode(text.ptr, text.len).width;
-  } else {
-    const MsNeedle needle = ms_needle_for(separator, text.len);
-    end = ms_needle_find(&needle, text);
-    if (end == SIZE_MAX) end = text.len;
+  if (ms_string_is_empty(sep) && ms_string_is_empty(s)) {
+    msrt_post_index(0, 0);
+    *out = ms_string_empty();
+    return;
   }
-  *out = make_piece(msrt_string_between(text, 0, end));
+  msrt_string_split_at(s, sep, 0, out);
 }
 
 void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, MsString *out) {
@@ -343,14 +311,14 @@ void msrt_string_split_at(const MsString *s, const MsString *sep, int64_t at, Ms
     const size_t hit = ms_needle_find(&needle, rest);
     if (hit != SIZE_MAX) end = hit;
   }
-  *out = make_piece(msrt_string_between(rest, 0, end));
+  *out = msrt_string_view_of(msrt_string_between(rest, 0, end));
 }
 
 void msrt_string_char_at(const MsString *s, int64_t at, MsString *out) {
   const MsSpan text = msrt_text(s);
   const size_t off = (size_t)at;
   const size_t w = off < text.len ? ms_utf8_decode(text.ptr + off, text.len - off).width : 0;
-  *out = make_piece(msrt_string_between(text, off, off + w));
+  *out = msrt_string_view_of(msrt_string_between(text, off, off + w));
 }
 
 static MS_ALWAYS_INLINE uint8_t *write_bytes(uint8_t *dst, MsSpan src) {
@@ -418,9 +386,8 @@ void msrt_string_replace(const MsString *s, const MsString *old, const MsString 
     *out = ms_string_clone(s);
     return;
   }
-  uint8_t small[MS_STRING_INLINE_MAX + 1];
   MsString res;
-  uint8_t *dst = msrt_string_out_buf(total, small, &res, true);
+  uint8_t *dst = msrt_string_open_checked(total, &res, true, false);
   if (dst == NULL) {
     *out = res;
     return;
@@ -444,7 +411,7 @@ void msrt_string_replace(const MsString *s, const MsString *old, const MsString 
     }
     (void)write_bytes(dst, msrt_string_between(text, read, text.len));
   }
-  *out = msrt_string_out_finish(total, small, res, false);
+  *out = res;
 }
 
 void msrt_string_replace_take(MsString *s, const MsString *old, const MsString *replacement, MsString *out) {

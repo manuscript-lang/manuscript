@@ -192,10 +192,9 @@ MirRole fn_native_role(MsSpan name) {
 
 bool fn_native_is_leaf(MsSpan name) {
   static const char *const LEAVES[] = {
-      "msrt_string_split",      "msrt_string_contains",   "msrt_string_starts_with", "msrt_string_ends_with",
-      "msrt_string_index_of",   "msrt_string_last_index_of", "msrt_string_count",    "msrt_string_compare",
-      "msrt_string_parse_int",  "msrt_string_parse_uint", "msrt_string_parse_float", "msrt_string_trim",
-      "msrt_string_trim_start", "msrt_string_trim_end",   "msrt_string_trim_by",     "msrt_string_to_bytes",
+      "msrt_string_split",       "msrt_string_contains",   "msrt_string_starts_with",
+      "msrt_string_ends_with",   "msrt_string_compare",    "msrt_string_parse_int",
+      "msrt_string_parse_float", "msrt_string_trim_by",    "msrt_string_to_bytes",
       "msrt_string_chars",
   };
   for (size_t i = 0; i < MS_COUNT_OF(LEAVES); i++) {

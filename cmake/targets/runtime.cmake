@@ -45,7 +45,7 @@ set_target_properties(ms_core PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
 set_source_files_properties(${ms_core_hot} PROPERTIES UNITY_GROUP scheduling)
 
 ms_embed_blob(ucd_c runtime/core/ucd.bin ms_ucd)
-ms_library(ms_values runtime/core SOURCES list.c map.c string.c string_text.c ${ucd_c} LINK ms_base)
+ms_library(ms_values runtime/core SOURCES list.c string.c string_text.c ${ucd_c} LINK ms_base)
 
 # One allocator per program: symbol override on Linux/Windows, registered zone on macOS.
 set(ms_malloc_lib "")

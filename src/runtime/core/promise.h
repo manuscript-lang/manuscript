@@ -33,10 +33,8 @@ enum {
 
 MsPromise ms_promise_new(void);
 void ms_promise_put(MsPromise id, uint8_t *value, const MsTypeDesc *desc, bool failed) MS_NONNULL_ARGS(2, 3);
-MS_NODISCARD bool ms_promise_take(MsPromise id, const MsTypeDesc *desc, uint8_t *out) MS_NONNULL;
 bool ms_promise_done(MsPromise id);
 int64_t ms_promise_wait(MsPromise id, int64_t timeout_ns);
-void ms_promise_cancel(MsPromise id);
 bool ms_promise_end(MsPromise id);
 void ms_promise_drop(MsPromise id);
 
@@ -51,10 +49,7 @@ bool ms_promise_completes_elsewhere(MsPromise id);
 bool ms_promise_run_inline(MsPromise id);
 int64_t ms_promise_wait_any(const MsPromise *ids, size_t count, int64_t timeout_ns);
 
-MsPromise ms_promise_start(MsObj *closure, const MsString *site) MS_NONNULL_ARGS(1);
 MsPromise ms_promise_start_here(MsObj *closure, const MsString *site) MS_NONNULL_ARGS(1);
-MsPromise ms_promise_start_spread(MsObj *closure, const MsString *site) MS_NONNULL_ARGS(1);
-MsPromise ms_promise_start_idle(MsObj *closure, const MsString *site) MS_NONNULL_ARGS(1);
 MsPromise ms_promise_defer(MsObj *closure) MS_NONNULL_ARGS(1);
 
 /* ---- cross-isolate mail opcodes ---- */
@@ -70,7 +65,6 @@ enum { MS_RUN_NOTHING = 0, MS_RUN_RAN = 1, MS_RUN_INTERRUPTED = 2, MS_RUN_DONE =
 
 int64_t ms_group_join(int64_t group, const MsPromise *ids, size_t count, size_t from);
 int64_t ms_group_next(int64_t group);
-int64_t ms_promise_run_watched(MsPromise id, int64_t group, const MsPromise *ids, size_t count, size_t from);
 void ms_group_finished(MsPromise id, bool failed);
 void ms_groups_teardown(void);
 

@@ -379,8 +379,6 @@ bool ms_park_drain_mail(MsSched *sched) {
   return stopped || sched->ready_len != before;
 }
 
-void ms_sched_drain_mail(void) { (void)ms_park_drain_mail(ms_sched()); }
-
 bool ms_sched_can_park(void) {
   if (ms_isolate_self() == MS_NO_ISOLATE) return false;
   const MsSched *const sched = ms_sched();
@@ -476,12 +474,7 @@ void ms_task_wake_fd_remote(uint32_t isolate, MsTaskHandle handle, int fd) {
     ms_task_wake_fd(handle, fd);
     return;
   }
-  MsMail *const mail = ms_mail_alloc();
-  mail->kind = MS_MAIL_WAKE_FD;
-  mail->from = ms_isolate_self();
-  mail->a = handle;
-  mail->b = (uint64_t)(uint32_t)fd;
-  if (!ms_isolate_post(isolate, mail)) ms_mail_free(mail);
+  (void)ms_isolate_send(isolate, (MsMail){.kind = MS_MAIL_WAKE_FD, .a = handle, .b = (uint64_t)(uint32_t)fd});
 }
 
 void ms_park_free(MsSched *sched) {
@@ -554,13 +547,25 @@ static bool prk_take_post(MsToken *token) {
   return true;
 }
 
-static bool prk_watch_begin(const MsTask *task, uint64_t word, bool *watched) {
+static uint32_t prk_wait_word(MsSched *sched, MsTask *task, uint64_t word, int64_t at_ns, MsToken *token, bool remote,
+                              bool *watched) {
   *watched = task->watch != NULL && !ms_task_shielded(task);
   if (*watched && ms_group_park_begin(word)) {
     (void)ms_group_park_end();
-    return true;
+    *watched = false;
+    return MS_WAIT_CANCELLED;
   }
-  return false;
+  if (token != NULL) token->waiter = task->handle;
+  task->wait_token = word;
+  if (remote) {
+    task->wait_remote = true;
+    sched->remote_tokens++;
+  }
+  task->wait_events = 0;
+  ms_park_set_deadline(sched, task, at_ns);
+  task->state = MS_STATE_WAITING;
+  ms_task_switch_away(sched);
+  return task->wait_result;
 }
 
 uint32_t ms_token_park_at(uint64_t id, int64_t at_ns) {
@@ -572,18 +577,13 @@ uint32_t ms_token_park_at(uint64_t id, int64_t at_ns) {
   if (ms_cancel_flag() != 0 || ms_stats_park()) return MS_WAIT_CANCELLED;
   if (token->waiter != 0) return MS_WAIT_FAILED;
   bool watched = false;
-  if (prk_watch_begin(task, id, &watched)) return MS_WAIT_CANCELLED;
-  token->waiter = task->handle;
-  task->wait_token = id;
-  task->wait_events = 0;
-  ms_park_set_deadline(sched, task, at_ns);
-  task->state = MS_STATE_WAITING;
-  ms_task_switch_away(sched);
-  const uint32_t result = task->wait_result;
-  token = prk_token_find(sched, id);
-  if (result == 0 && (token == NULL || !prk_take_post(token))) {
-    if (watched) (void)ms_group_park_end();
-    return MS_WAIT_FAILED;
+  const uint32_t result = prk_wait_word(sched, task, id, at_ns, token, false, &watched);
+  if (result == 0) {
+    token = prk_token_find(sched, id);
+    if (token == NULL || !prk_take_post(token)) {
+      if (watched) (void)ms_group_park_end();
+      return MS_WAIT_FAILED;
+    }
   }
   return watched && ms_group_park_end() ? MS_WAIT_CANCELLED : result;
 }
@@ -598,17 +598,8 @@ uint32_t ms_task_park_word(int64_t at_ns, bool remote) {
   MsSched *const sched = ms_sched();
   MsTask *const task = ms_task_running();
   if (ms_cancel_flag() != 0 || ms_stats_park()) return MS_WAIT_CANCELLED;
-  const uint64_t word = PRK_WORD_TASK | task->handle;
   bool watched = false;
-  if (prk_watch_begin(task, word, &watched)) return MS_WAIT_CANCELLED;
-  task->wait_token = word;
-  task->wait_remote = remote;
-  sched->remote_tokens += remote ? 1 : 0;
-  task->wait_events = 0;
-  ms_park_set_deadline(sched, task, at_ns);
-  task->state = MS_STATE_WAITING;
-  ms_task_switch_away(sched);
-  const uint32_t result = task->wait_result;
+  const uint32_t result = prk_wait_word(sched, task, PRK_WORD_TASK | task->handle, at_ns, NULL, remote, &watched);
   return watched && ms_group_park_end() ? MS_WAIT_CANCELLED : result;
 }
 
@@ -667,11 +658,6 @@ void ms_token_free_all(MsSched *sched) {
   ms_token_list_free(&sched->tokens);
   ms_index_list_free(&sched->free_tokens);
 }
-
-MsSysMutex *msrt_mutex_new(void) { return ms_sys_mutex_new(); }
-void msrt_mutex_lock(MsSysMutex *m) { ms_sys_mutex_lock(m); }
-void msrt_mutex_unlock(MsSysMutex *m) { ms_sys_mutex_unlock(m); }
-void msrt_mutex_free(MsSysMutex *m) { ms_sys_mutex_free(m); }
 
 void msrt_cancel_deliver(void) { ms_cancel_deliver(); }
 

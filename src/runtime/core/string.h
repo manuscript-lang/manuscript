@@ -18,7 +18,6 @@ typedef struct MsJoinFrame {
 void msrt_string_limit_post(void);
 uint8_t *msrt_string_block_post(size_t length, MsString *out);
 MsString msrt_string_make(MsSpan text);
-MsString msrt_string_view_of(MsSpan text);
 MsString msrt_string_join(const MsSpan *parts, size_t count);
 uint8_t *msrt_string_block(size_t length, MsString *out);
 MsString msrt_string_from_block(uint8_t *block, size_t length);
@@ -36,6 +35,10 @@ static inline void msrt_string_mark_ascii(MsString *string) {
 }
 
 static inline MsSpan msrt_text(const MsString *string) { return ms_string_span(string); }
+
+static inline MS_ALWAYS_INLINE MsString msrt_string_view_of(MsSpan text) {
+  return text.len <= MS_STRING_INLINE_MAX ? ms_string_make_inline(text) : ms_string_view(text);
+}
 
 void msrt_string_clone(const MsString *s, MsString *out);
 void msrt_string_free(const MsString *s);
@@ -60,7 +63,6 @@ uint8_t msrt_string_starts_with(const MsString *a, const MsString *v);
 uint8_t msrt_string_ends_with(const MsString *a, const MsString *v);
 int64_t msrt_string_scalar_length(const MsString *s);
 uint8_t msrt_string_contains(const MsString *a, const MsString *v);
-void msrt_string_scalar_text(const MsString *s, int64_t at, MsString *out);
 void msrt_string_to_bytes(const MsString *s, MsList *out);
 void msrt_string_to_bytes_take(MsString *s, MsList *out);
 int64_t msrt_string_scalar_at(const MsString *s, int64_t offset, uint8_t has_default, int64_t fallback);
@@ -86,20 +88,20 @@ void msrt_float_to_string(double v, MsString *out);
 void msrt_float32_to_string(double v, MsString *out);
 void msrt_bool_to_string(uint8_t v, MsString *out);
 
-/* Building blocks shared by string.c and string_text.c. */
+/* Building blocks shared by string.c, string_text.c, and list.c. */
 static inline MsSpan msrt_string_between(MsSpan t, size_t start, size_t end) {
   return ms_span_of(t.ptr + start, end - start);
 }
 
-static inline uint8_t *msrt_string_out_buf(size_t total, uint8_t *small, MsString *res, bool post) {
-  *res = ms_string_empty();
-  if (total <= MS_STRING_INLINE_MAX) return small;
-  return post ? msrt_string_block_post(total, res) : msrt_string_block(total, res);
-}
-static inline MsString msrt_string_out_finish(size_t total, const uint8_t *small, MsString res, bool ascii) {
-  if (total <= MS_STRING_INLINE_MAX) return msrt_string_make(ms_span_of(small, total));
-  if (ascii) msrt_string_mark_ascii(&res);
-  return res;
+static inline uint8_t *msrt_string_open_checked(size_t total, MsString *out, bool post, bool ascii) {
+  if (total <= MS_STRING_INLINE_MAX) {
+    *out = ms_string_empty();
+    out->tagged |= (uint64_t)total << MS_STRING_INLINE_SHIFT;
+    return out->inline_bytes;
+  }
+  uint8_t *const dst = post ? msrt_string_block_post(total, out) : msrt_string_block(total, out);
+  if (dst != NULL && ascii) msrt_string_mark_ascii(out);
+  return dst;
 }
 
 #endif

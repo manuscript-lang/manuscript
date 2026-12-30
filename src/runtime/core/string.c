@@ -63,10 +63,6 @@ uint8_t *msrt_string_block_post(size_t length, MsString *out) {
   return msrt_string_block(length, out);
 }
 
-MsString msrt_string_view_of(MsSpan text) {
-  return text.len <= MS_STRING_INLINE_MAX ? ms_string_from_span(text) : ms_string_view(text);
-}
-
 MsString msrt_string_from_block(uint8_t *block, size_t length) {
   if (length > MSRT_STRING_LIMIT) {
     ms_free(block);
@@ -94,14 +90,12 @@ void msrt_string_free(const MsString *s) {
 MsString msrt_string_join(const MsSpan *parts, size_t count) {
   size_t total = 0;
   for (size_t i = 0; i < count; i++) total = string_total(total, parts[i].len);
-  MsString res = ms_string_empty();
-  const bool small = total <= MS_STRING_INLINE_MAX;
-  uint8_t *cursor = small ? res.inline_bytes : msrt_string_block(total, &res);
+  MsString res;
+  uint8_t *cursor = msrt_string_open_checked(total, &res, false, false);
   for (size_t i = 0; i < count; i++) {
     if (parts[i].len != 0) __builtin_memcpy(cursor, parts[i].ptr, parts[i].len);
     cursor += parts[i].len;
   }
-  if (small) res.tagged |= (uint64_t)total << MS_STRING_INLINE_SHIFT;
   return res;
 }
 
@@ -171,12 +165,7 @@ void msrt_string_append(const MsString *a, const MsString *b, MsString *out) {
   if (ascii) msrt_string_mark_ascii(out);
 }
 
-uint8_t *msrt_string_open(size_t total, MsString *out) {
-  if (total > MS_STRING_INLINE_MAX) return msrt_string_block(total, out);
-  *out = ms_string_empty();
-  out->tagged |= (uint64_t)total << MS_STRING_INLINE_SHIFT;
-  return out->inline_bytes;
-}
+uint8_t *msrt_string_open(size_t total, MsString *out) { return msrt_string_open_checked(total, out, false, false); }
 
 uint8_t *msrt_string_extend(MsJoinFrame *frame, size_t extra) {
   frame->pending = NULL;
@@ -234,9 +223,8 @@ void msrt_string_repeat(const MsString *s, int64_t count, MsString *out) {
     return;
   }
   const size_t total = text.len * (size_t)count;
-  uint8_t small[MS_STRING_INLINE_MAX + 1];
   MsString res;
-  uint8_t *dst = msrt_string_out_buf(total, small, &res, true);
+  uint8_t *dst = msrt_string_open_checked(total, &res, true, msrt_string_is_known_ascii(s));
   if (dst == NULL) {
     *out = res;
     return;
@@ -251,7 +239,7 @@ void msrt_string_repeat(const MsString *s, int64_t count, MsString *out) {
       filled += step;
     }
   }
-  *out = msrt_string_out_finish(total, small, res, msrt_string_is_known_ascii(s));
+  *out = res;
 }
 
 /* ---- queries, trim, slice & view ---- */
@@ -275,26 +263,6 @@ int64_t msrt_string_scalar_length(const MsString *s) {
 uint8_t msrt_string_contains(const MsString *a, const MsString *v) {
   const MsSpan t = msrt_text(a), n = msrt_text(v);
   return ms_find(t.ptr, t.len, n.ptr, n.len) != SIZE_MAX;
-}
-
-int64_t msrt_string_count(const MsString *a, const MsString *v) {
-  const MsSpan t = msrt_text(a), n = msrt_text(v);
-  return n.len == 0 ? msrt_string_scalar_length(a) + 1 : (int64_t)ms_count(t.ptr, t.len, n.ptr, n.len);
-}
-
-static uint8_t find_index(const MsString *a, const MsString *v, bool reverse, int64_t *out) {
-  const MsSpan t = msrt_text(a), n = msrt_text(v);
-  const size_t hit = reverse ? ms_rfind(t.ptr, t.len, n.ptr, n.len) : ms_find(t.ptr, t.len, n.ptr, n.len);
-  if (hit == SIZE_MAX) return 0;
-  *out = (int64_t)hit;
-  return 1;
-}
-
-uint8_t msrt_string_index_of(const MsString *a, const MsString *v, int64_t *out) {
-  return find_index(a, v, false, out);
-}
-uint8_t msrt_string_last_index_of(const MsString *a, const MsString *v, int64_t *out) {
-  return find_index(a, v, true, out);
 }
 
 void msrt_string_trim_by(const MsString *s, bool at_start, bool at_end, MsString *out) {
@@ -334,10 +302,6 @@ void msrt_string_borrow(const MsString *s, MsString *out) {
   *out = msrt_string_view_of(ms_string_span(s));
   if (msrt_string_is_known_ascii(s)) msrt_string_mark_ascii(out);
 }
-
-void msrt_string_trim(const MsString *s, MsString *out) { msrt_string_trim_by(s, true, true, out); }
-void msrt_string_trim_start(const MsString *s, MsString *out) { msrt_string_trim_by(s, true, false, out); }
-void msrt_string_trim_end(const MsString *s, MsString *out) { msrt_string_trim_by(s, false, true, out); }
 
 static bool is_boundary(MsSpan text, size_t index) {
   return index == text.len || !ms_utf8_is_continuation(text.ptr[index]);
@@ -409,17 +373,6 @@ void msrt_string_chars(const MsString *s, MsList *out) {
   }
   list.len = count;
   *out = *ms_string_list_erased(&list);
-}
-
-void msrt_string_scalar_text(const MsString *s, int64_t at, MsString *out) {
-  const MsSpan text = msrt_text(s);
-  const uint8_t b = text.ptr[at];
-  if (b < 0x80) {
-    *out = inline_byte_str(b);
-    return;
-  }
-  const MsRune r = ms_utf8_decode(text.ptr + at, text.len - (size_t)at);
-  *out = ms_string_from_span(ms_span_of(text.ptr + at, r.width));
 }
 
 void msrt_string_lines(const MsString *s, MsList *out) {

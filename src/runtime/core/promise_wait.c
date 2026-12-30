@@ -89,12 +89,6 @@ static bool pwait_drop_closure_local(MsPromise id, MsPromiseCell *cell) {
   return true;
 }
 
-static void pwait_post_owner_cancel(MsPromise id) {
-  MsMail *const mail = ms_mail_alloc();
-  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_CANCEL_ID, .b = (uint64_t)id};
-  if (!ms_isolate_post(promise_owner_of(id), mail)) ms_mail_free(mail);
-}
-
 static void pwait_cancel_runner(MsPromiseCell *cell) {
   const MsTaskHandle rt = atomic_load_explicit(&cell->runner_task, memory_order_seq_cst);
   if (rt == 0) return;
@@ -104,12 +98,10 @@ static void pwait_cancel_runner(MsPromiseCell *cell) {
     ms_task_cancel(rt);
     return;
   }
-  MsMail *const mail = ms_mail_alloc();
-  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_CANCEL, .b = rt};
-  if (!ms_isolate_post(iso, mail)) ms_mail_free(mail);
+  (void)ms_isolate_send(iso, (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_CANCEL, .b = rt});
 }
 
-void promise_request_cancel(MsPromise id) {
+static void pwait_request_cancel(MsPromise id) {
   uint64_t m = 0;
   MsPromiseCell *const cell = promise_cell_any(id, &m);
   if (cell == NULL) return;
@@ -134,7 +126,8 @@ void promise_stop(MsPromise id, bool in_mail) {
     pwait_cancel_runner(cell);
     const uint16_t fl = meta_flags(cell_meta(cell));
     if ((fl & (FLAG_QUEUED | FLAG_DEFERRED)) != 0 || (fl & (FLAG_RUNNING | FLAG_REMOTE)) == 0)
-      pwait_post_owner_cancel(id);
+      (void)ms_isolate_send(promise_owner_of(id),
+                            (MsMail){.kind = MS_MAIL_PROMISE, .a = MS_MAIL_CANCEL_ID, .b = (uint64_t)id});
     return;
   }
   const size_t row = promise_new_row(id);
@@ -164,8 +157,6 @@ void promise_stop(MsPromise id, bool in_mail) {
   pwait_set_cancelled_local(id, 0);
 }
 
-void ms_promise_cancel(MsPromise id) { promise_stop(id, false); }
-
 void msrt_promise_on_cancel(MsPromise id, int64_t cancel) {
   uint64_t m = 0;
   MsPromiseCell *const cell = promise_cell_any(id, &m);
@@ -185,9 +176,8 @@ void msrt_promise_limit(MsPromise id, int64_t timeout_ns) {
     ms_sched_arm((uint64_t)id, at);
     return;
   }
-  MsMail *const mail = ms_mail_alloc();
-  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_LIMIT, .b = (uint64_t)id, .c = (uint64_t)at};
-  if (!ms_isolate_post(promise_owner_of(id), mail)) ms_mail_free(mail);
+  (void)ms_isolate_send(promise_owner_of(id),
+                        (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_LIMIT, .b = (uint64_t)id, .c = (uint64_t)at});
 }
 
 static bool pwait_has_result_meta(uint64_t m) {
@@ -207,7 +197,7 @@ bool ms_promise_end(MsPromise id) {
     if ((meta_flags(cell_meta(cell)) & FLAG_DEFERRED) != 0) (void)pwait_drop_closure_local(id, cell);
     m = cell_meta(cell);
     if ((meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE | FLAG_LISTENING)) != 0) {
-      if (meta_state(m) == STATE_PENDING) promise_request_cancel(id);
+      if (meta_state(m) == STATE_PENDING) pwait_request_cancel(id);
       ms_shield_enter();
       while (promise_cell_any(id, &m) != NULL && (meta_flags(m) & (FLAG_RUNNING | FLAG_REMOTE | FLAG_LISTENING)) != 0)
         (void)pwait_park_on(id, -1, true);
@@ -252,52 +242,38 @@ static void pwait_drop_result_cb(void *argument) {
   ms_slot_drop_owned(d->desc, d->is_small ? (uint8_t *)d->small : d->heap);
 }
 
-static void pwait_drop_result_entry(void *argument) {
-  PrmResultDrop *const d = argument;
-  ms_shield_enter();
+static void pwait_drop_result_guarded(PrmResultDrop *d) {
   MsFaultText msg = {0};
   (void)ms_guard_call(pwait_drop_result_cb, d, &msg);
   ms_fault_text_free(&msg);
   ms_free(d->heap);
+}
+
+static void pwait_drop_result_entry(void *argument) {
+  PrmResultDrop *const d = argument;
+  ms_shield_enter();
+  pwait_drop_result_guarded(d);
   ms_free(d);
   ms_shield_exit();
 }
 
 void promise_release_result(MsPromiseCell *cell) {
-  uint8_t *const bytes = promise_result_bytes(cell);
-  if (bytes != NULL) {
-    if (!ms_sched_can_park() && promise_desc_may_park(cell->desc)) {
-      PrmResultDrop *const d = ms_alloc(sizeof *d);
-      d->desc = cell->desc;
-      d->heap = cell->result;
-      d->is_small = cell->small_result;
-      if (cell->small_result) __builtin_memcpy(d->small, cell->small, sizeof d->small);
-      cell->result = NULL;
-      cell->small_result = false;
-      cell->desc = NULL;
-      if (ms_task_spawn(pwait_drop_result_entry, d, MS_SPAWN_DETACHED, 0) != 0) return;
-      MsFaultText msg = {0};
-      (void)ms_guard_call(pwait_drop_result_cb, d, &msg);
-      ms_fault_text_free(&msg);
-      ms_free(d->heap);
-      ms_free(d);
-      return;
-    }
-    const MsTypeDesc *const desc = cell->desc;
-    uint8_t *const heap = cell->result;
-    uint64_t small[PROMISE_SMALL_WORDS];
-    const bool is_small = cell->small_result;
-    if (is_small) __builtin_memcpy(small, cell->small, sizeof small);
-    cell->result = NULL;
-    cell->small_result = false;
-    cell->desc = NULL;
-    ms_slot_drop_owned(desc, is_small ? (uint8_t *)small : heap);
-    ms_free(heap);
-    return;
-  }
+  PrmResultDrop snap = {.desc = cell->desc, .heap = cell->result, .is_small = cell->small_result};
+  if (snap.is_small) __builtin_memcpy(snap.small, cell->small, sizeof snap.small);
   cell->result = NULL;
   cell->small_result = false;
   cell->desc = NULL;
+  if (!snap.is_small && snap.heap == NULL) return;
+  if (!ms_sched_can_park() && promise_desc_may_park(snap.desc)) {
+    PrmResultDrop *const d = ms_alloc(sizeof *d);
+    *d = snap;
+    if (ms_task_spawn(pwait_drop_result_entry, d, MS_SPAWN_DETACHED, 0) != 0) return;
+    pwait_drop_result_guarded(d);
+    ms_free(d);
+    return;
+  }
+  ms_slot_drop_owned(snap.desc, snap.is_small ? (uint8_t *)snap.small : snap.heap);
+  ms_free(snap.heap);
 }
 
 MS_ALWAYS_INLINE void promise_free_row(size_t row) {
@@ -307,7 +283,7 @@ MS_ALWAYS_INLINE void promise_free_row(size_t row) {
   ms_fault_text_free(&cell->report);
   const uint32_t gen = meta_gen(cell_meta_relaxed(cell));
   atomic_store_explicit(&cell->meta, meta_pack(gen, STATE_FREE, 0), memory_order_release);
-  if (gen < GENERATION_MASK) row_list_push(&promise_table.free_rows, (uint32_t)row);
+  if (gen < GENERATION_MASK) ms_index_list_push(&promise_table.free_rows, (uint32_t)row);
 }
 
 void ms_promise_drop(MsPromise id) {
@@ -332,9 +308,7 @@ void ms_promise_drop(MsPromise id) {
       break;
     }
   }
-  MsMail *const mail = ms_mail_alloc();
-  *mail = (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_DROP, .b = (uint64_t)id};
-  if (!ms_isolate_post(promise_owner_of(id), mail)) ms_mail_free(mail);
+  (void)ms_isolate_send(promise_owner_of(id), (MsMail){.kind = MS_MAIL_PROMISE, .a = MAIL_DROP, .b = (uint64_t)id});
 }
 
 static inline MS_ALWAYS_INLINE bool pwait_close(MsPromise id) {
@@ -677,6 +651,29 @@ static bool pwait_queues_hold_work(uint32_t self) {
   return false;
 }
 
+static bool pwait_try_steal(uint32_t self, uint32_t target, int64_t now, int64_t beat, bool double_nudge,
+                            int64_t *wait) {
+  uint64_t id = 0;
+  void *work = NULL;
+  int64_t oldest = INT64_MAX;
+  if (ms_queue_steal(target, now, beat, &id, &work, &oldest)) {
+    const bool ran = target == self ? promise_run_own((MsPromise)id) : promise_run_taken((MsPromise)id, work);
+    if (!ran) return false;
+    pwait_look_stop();
+    const size_t rem = double_nudge ? ms_queue_length(target) : 0;
+    if (rem > 0 || pwait_queues_hold_work(self)) {
+      ms_workers_nudge_next();
+      if (rem > 1) ms_workers_nudge_next();
+    }
+    return true;
+  }
+  if (oldest != INT64_MAX) {
+    const int64_t left = oldest + beat - now;
+    *wait = *wait < 0 || left < *wait ? left : *wait;
+  }
+  return false;
+}
+
 bool promise_idle_work(int64_t *wait_ns) {
   const uint32_t self = ms_sched()->isolate;
   *wait_ns = -1;
@@ -684,21 +681,8 @@ bool promise_idle_work(int64_t *wait_ns) {
   if (ms_workers_limit() <= 1 && own_len == 0) return false;
   const int64_t now = ms_sched_now();
   int64_t wait = -1;
-  if (own_len != 0 && ms_workers_own_beat(own_len) == 0) {
-    uint64_t id = 0;
-    void *work = NULL;
-    int64_t oldest = INT64_MAX;
-    if (ms_queue_steal(self, now, 0, &id, &work, &oldest)) {
-      if (promise_run_own((MsPromise)id)) {
-        pwait_look_stop();
-        if (pwait_queues_hold_work(self)) ms_workers_nudge_next();
-        return true;
-      }
-    } else if (oldest != INT64_MAX) {
-      const int64_t left = oldest - now;
-      wait = wait < 0 || left < wait ? left : wait;
-    }
-  }
+  if (own_len != 0 && ms_workers_own_beat(own_len) == 0 && pwait_try_steal(self, self, now, 0, false, &wait))
+    return true;
   const uint32_t bound = pwait_scan_bound(self);
   const uint32_t start = bound > 0 ? pwait_victim_cursor++ % bound : 0;
   for (uint32_t step = 0; step < bound; step++) {
@@ -707,25 +691,7 @@ bool promise_idle_work(int64_t *wait_ns) {
     const size_t len = ms_queue_length(other);
     if ((!own && !ms_isolate_live(other)) || len == 0) continue;
     const int64_t beat = own ? ms_workers_own_beat(len) : MS_WORKER_BEAT_NS;
-    uint64_t id = 0;
-    void *work = NULL;
-    int64_t oldest = INT64_MAX;
-    if (ms_queue_steal(other, now, beat, &id, &work, &oldest)) {
-      if (own ? promise_run_own((MsPromise)id) : promise_run_taken((MsPromise)id, work)) {
-        pwait_look_stop();
-        const size_t rem = ms_queue_length(other);
-        if (rem > 0 || pwait_queues_hold_work(self)) {
-          ms_workers_nudge_next();
-          if (rem > 1) ms_workers_nudge_next();
-        }
-        return true;
-      }
-      continue;
-    }
-    if (oldest != INT64_MAX) {
-      const int64_t left = oldest + beat - now;
-      wait = wait < 0 || left < wait ? left : wait;
-    }
+    if (pwait_try_steal(self, other, now, beat, true, &wait)) return true;
   }
   const bool nudged = ms_isolate_take_nudge();
   if (wait < 0) {
@@ -791,7 +757,7 @@ int64_t msrt_group_join(int64_t group, const MsList *ids, int64_t from) {
   return ms_group_join(group, (const MsPromise *)(const void *)ids->ptr, ids->len, (size_t)from);
 }
 
-void msrt_promise_cancel(int64_t id) { ms_promise_cancel(id); }
+void msrt_promise_cancel(int64_t id) { promise_stop(id, false); }
 int64_t msrt_promise_defer(MsObj *work) { return ms_promise_defer(work); }
 uint8_t msrt_promise_done(int64_t id) { return ms_promise_done(id) ? 1 : 0; }
 void msrt_promise_drop(int64_t id) { ms_promise_drop(id); }
@@ -807,19 +773,6 @@ void msrt_promise_put(int64_t id, uint8_t *value, const MsTypeDesc *d, int64_t f
   ms_promise_put(id, value, d, failed != 0);
 }
 
-int64_t msrt_promise_run_watched(int64_t id, int64_t group, const MsList *ids, int64_t from) {
-  return ms_promise_run_watched(id, group, (const MsPromise *)(const void *)ids->ptr, ids->len, (size_t)from);
-}
-
-int64_t msrt_promise_spawn(MsObj *work, const MsString *site, int64_t how) {
-  switch (how) {
-    case 1: return ms_promise_start_spread(work, site);
-    case 2: return ms_promise_start_here(work, site);
-    case 3: return ms_promise_start_idle(work, site);
-    default: return ms_promise_start(work, site);
-  }
-}
-uint8_t msrt_promise_take(int64_t id, const MsTypeDesc *d, uint8_t *out) { return ms_promise_take(id, d, out) ? 1 : 0; }
 int64_t msrt_promise_wait(int64_t id, int64_t timeout_ns) { return pabi_end_wait(ms_promise_wait(id, timeout_ns)); }
 
 uint8_t msrt_promise_result(int64_t id, const MsTypeDesc *d, uint8_t *out) {

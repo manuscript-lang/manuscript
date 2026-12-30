@@ -9,8 +9,13 @@
 #include "base/safe.h"
 #include "base/string.h"
 
-void msrt_post_destructure(int64_t names, int64_t elements);
 void msrt_post_index(int64_t index, int64_t length);
+
+void msrt_slot_drop(const MsTypeDesc *d, uint8_t *slot);
+void msrt_slot_copy(const MsTypeDesc *d, const uint8_t *src, uint8_t *dst);
+uint8_t msrt_slot_eq(const MsTypeDesc *d, const uint8_t *a, const uint8_t *b);
+int64_t msrt_slot_hash(const MsTypeDesc *d, const uint8_t *slot);
+int64_t msrt_hash_combine(int64_t a, int64_t b);
 
 void msrt_bytes_copy(const MsList *b, MsList *out);
 /* A view of all of `b`: it owns nothing, and `b` must outlive it. */

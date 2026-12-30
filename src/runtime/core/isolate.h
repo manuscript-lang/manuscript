@@ -53,6 +53,7 @@ MsMail *ms_mail_alloc(void);
 void ms_mail_free(MsMail *mail);
 
 MS_NODISCARD bool ms_isolate_post(uint32_t target, MsMail *mail) MS_NONNULL;
+bool ms_isolate_send(uint32_t target, MsMail msg);
 MsMail *ms_isolate_take(void);
 bool ms_isolate_has_mail(void);
 MS_NODISCARD bool ms_isolate_idle_enter(void);

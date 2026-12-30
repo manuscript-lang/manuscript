@@ -61,7 +61,6 @@ static inline int64_t ms_sched_deadline_after(int64_t timeout_ns) {
 
 void ms_sched_arm(uint64_t id, int64_t at_ns);
 void ms_sched_note_queued(void);
-void ms_sched_drain_mail(void);
 bool ms_sched_can_park(void);
 
 /* ---- tasks ---- */
@@ -87,8 +86,6 @@ void ms_task_read_limit_restore(int64_t previous);
 uint64_t ms_task_capture(void);
 void ms_task_set_capture(uint64_t capture);
 bool ms_task_read_limit_passed(void);
-bool ms_task_read_whole(bool on);
-bool ms_task_reads_whole(void);
 void ms_task_limit_current_at(int64_t at_ns);
 
 uint32_t ms_task_started_head(MsTaskHandle handle);
@@ -104,9 +101,7 @@ MsTaskStatus ms_task_run_main(MsTaskEntry entry, void *arg, uint32_t flags, uint
     MS_NONNULL_ARGS(1, 4, 5);
 bool ms_task_stack_overflow_at(uintptr_t address);
 MsTaskStatus ms_task_grow(void (*shim)(void *), void *block) MS_NONNULL_ARGS(1);
-void ms_stack_call(void (*fn)(void *), void *arg) MS_NONNULL_ARGS(1);
 bool ms_stack_low(void);
-void ms_task_publish_limit(void);
 
 /* ---- wait words & tokens ---- */
 

@@ -245,75 +245,61 @@ static void append_per_op(MsStrBuild *out, int64_t count, int64_t operations) {
   }
 }
 
+MS_LIST_DEFINE(ProfEntryList, prof_entry_list, ProfEntry)
+
 void msstd_core_profile_json(int64_t operations, MsString *out) {
   const int64_t ops = operations > 0 ? operations : 1;
   const uint32_t nslabs = atomic_load_explicit(&prof_slab_count, memory_order_acquire);
-  size_t count = 0;
+  ProfEntryList entries = {0};
   for (uint32_t k = 0; k < nslabs; k++) {
     ProfSlot *slab = (ProfSlot *)atomic_load_explicit(&prof_slabs[k], memory_order_acquire);
     if (slab == NULL) continue;
     const size_t n = slab_size(k);
     for (size_t i = 0; i < n; i++) {
-      if (atomic_load_explicit(&slab[i].calls, memory_order_relaxed) > 0 ||
-          atomic_load_explicit(&slab[i].mir_ops, memory_order_relaxed) > 0 ||
-          atomic_load_explicit(&slab[i].allocations, memory_order_relaxed) > 0 ||
-          atomic_load_explicit(&slab[i].clones, memory_order_relaxed) > 0) {
-        count++;
-      }
-    }
-  }
-  if (count == 0) {
-    *out = ms_string_from_span(ms_span_of_text("[]"));
-    return;
-  }
-  ProfEntry *entries = ms_heap_alloc(count * sizeof(ProfEntry));
-  if (entries == NULL) ms_fatal(MS_FATAL_OUT_OF_MEMORY, "out of memory");
-  size_t at = 0;
-  for (uint32_t k = 0; k < nslabs && at < count; k++) {
-    ProfSlot *slab = (ProfSlot *)atomic_load_explicit(&prof_slabs[k], memory_order_acquire);
-    if (slab == NULL) continue;
-    const size_t n = slab_size(k);
-    for (size_t i = 0; i < n && at < count; i++) {
       const int64_t calls = atomic_load_explicit(&slab[i].calls, memory_order_relaxed);
       const int64_t mir_ops = atomic_load_explicit(&slab[i].mir_ops, memory_order_relaxed);
       const int64_t allocs = atomic_load_explicit(&slab[i].allocations, memory_order_relaxed);
-      const int64_t bytes = atomic_load_explicit(&slab[i].allocated_bytes, memory_order_relaxed);
       const int64_t clones = atomic_load_explicit(&slab[i].clones, memory_order_relaxed);
       if (calls == 0 && mir_ops == 0 && allocs == 0 && clones == 0) continue;
+      const int64_t bytes = atomic_load_explicit(&slab[i].allocated_bytes, memory_order_relaxed);
       const uint8_t *np = (const uint8_t *)atomic_load_explicit(&slab[i].name_ptr, memory_order_acquire);
       const size_t nl = np != NULL ? atomic_load_explicit(&slab[i].name_len, memory_order_relaxed) : 0;
-      entries[at++] = (ProfEntry){
-          .name = nl > 0 ? ms_span_of(np, nl) : ms_span_of_text("<unknown>"),
-          .calls = calls,
-          .mir_ops = mir_ops,
-          .allocations = allocs,
-          .allocated_bytes = bytes,
-          .clones = clones,
-      };
+      prof_entry_list_push(&entries, (ProfEntry){
+                                         .name = nl > 0 ? ms_span_of(np, nl) : ms_span_of_text("<unknown>"),
+                                         .calls = calls,
+                                         .mir_ops = mir_ops,
+                                         .allocations = allocs,
+                                         .allocated_bytes = bytes,
+                                         .clones = clones,
+                                     });
     }
   }
-  ms_sort((uint8_t *)entries, at, sizeof(ProfEntry), compare_entries, NULL);
+  if (entries.len == 0) {
+    *out = ms_string_from_span(ms_span_of_text("[]"));
+    return;
+  }
+  ms_sort((uint8_t *)entries.ptr, entries.len, sizeof(ProfEntry), compare_entries, NULL);
 
   MsStrBuild json = ms_strbuild_new();
   ms_strbuild_append_byte(&json, '[');
-  for (size_t i = 0; i < at; i++) {
+  for (size_t i = 0; i < entries.len; i++) {
     if (i > 0) ms_strbuild_append_byte(&json, ',');
     ms_strbuild_append_text(&json, "{\"name\":");
-    append_json_escaped(&json, entries[i].name);
+    append_json_escaped(&json, entries.ptr[i].name);
     ms_strbuild_append_text(&json, ",\"calls\":");
-    append_per_op(&json, entries[i].calls, ops);
+    append_per_op(&json, entries.ptr[i].calls, ops);
     ms_strbuild_append_text(&json, ",\"mir_ops\":");
-    append_per_op(&json, entries[i].mir_ops, ops);
+    append_per_op(&json, entries.ptr[i].mir_ops, ops);
     ms_strbuild_append_text(&json, ",\"allocations\":");
-    append_per_op(&json, entries[i].allocations, ops);
+    append_per_op(&json, entries.ptr[i].allocations, ops);
     ms_strbuild_append_text(&json, ",\"allocated_bytes\":");
-    append_per_op(&json, entries[i].allocated_bytes, ops);
+    append_per_op(&json, entries.ptr[i].allocated_bytes, ops);
     ms_strbuild_append_text(&json, ",\"clones\":");
-    append_per_op(&json, entries[i].clones, ops);
+    append_per_op(&json, entries.ptr[i].clones, ops);
     ms_strbuild_append_byte(&json, '}');
   }
   ms_strbuild_append_byte(&json, ']');
-  ms_heap_free(entries);
+  prof_entry_list_free(&entries);
   *out = ms_string_from_span(ms_strbuild_span(&json));
   ms_strbuild_free(&json);
 }

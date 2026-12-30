@@ -89,12 +89,10 @@ typedef struct MsPromiseCell {
   MsString started;
 } MsPromiseCell;
 
-MS_LIST_DEFINE(RowList, row_list, uint32_t)
-
 typedef struct Table {
   _Atomic(MsPromiseCell *) *chunks;
   size_t len;
-  RowList free_rows;
+  MsIndexList free_rows;
 } Table;
 
 typedef struct MsClosure {
@@ -232,13 +230,10 @@ static inline void promise_post_waiter(uint32_t owner, uint64_t tok) {
   if (tok == 0) return;
   const uint32_t self = ms_sched()->isolate;
   if ((tok & MS_WAIT_WORD_TASK) != 0) {
-    if (owner == self) {
+    if (owner == self)
       ms_token_post(tok);
-      return;
-    }
-    MsMail *const mail = ms_mail_alloc();
-    *mail = (MsMail){.kind = MS_MAIL_TOKEN, .a = tok};
-    if (!ms_isolate_post(owner, mail)) ms_mail_free(mail);
+    else
+      (void)ms_isolate_send(owner, (MsMail){.kind = MS_MAIL_TOKEN, .a = tok});
     return;
   }
   const uint32_t target = (uint32_t)(tok >> MS_TOKEN_ISOLATE_SHIFT);
@@ -254,7 +249,6 @@ bool promise_run_deferred(MsPromise id, int64_t deadline, bool force_spawn);
 ptrdiff_t promise_run_row(MsPromise id, size_t row, int64_t deadline);
 bool promise_run_foreign_deferred(MsPromise id, MsPromiseCell *cell, uint64_t m);
 bool promise_take_cell(MsPromise id, MsPromiseCell *cell, const MsTypeDesc *desc, uint8_t *out);
-void promise_request_cancel(MsPromise id);
 void promise_stop(MsPromise id, bool in_mail);
 bool promise_desc_may_park(const MsTypeDesc *desc);
 void promise_release_result(MsPromiseCell *cell);

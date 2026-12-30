@@ -319,6 +319,15 @@ void ms_service_post(MsServiceOp *op) {
   atomic_fetch_sub(&op->references, 1);
   svc_enqueue(op);
 }
+static int svc_wait_sem(MsServiceOp *op) {
+  uv_sem_t sem;
+  (void)uv_sem_init(&sem, 0);
+  op->sem = &sem;
+  svc_enqueue(op);
+  uv_sem_wait(&sem);
+  uv_sem_destroy(&sem);
+  return op->status;
+}
 int ms_service_run_sync(MsServiceOp *op) {
   if (ms_sched_can_park()) {
     const uint64_t tok = ms_token_new(MS_TOKEN_REMOTE);
@@ -332,13 +341,7 @@ int ms_service_run_sync(MsServiceOp *op) {
       return status;
     }
   }
-  uv_sem_t sem;
-  (void)uv_sem_init(&sem, 0);
-  op->sem = &sem;
-  svc_enqueue(op);
-  uv_sem_wait(&sem);
-  uv_sem_destroy(&sem);
-  const int status = op->status;
+  const int status = svc_wait_sem(op);
   svc_op_unref(op);
   return status;
 }
@@ -383,6 +386,17 @@ static void on_stop_handle_closed(uv_handle_t *h) {
     ms_service_op_done(op, stop_state.close_status);
   }
 }
+static void stop_close_handles(MsServiceOp *op, size_t sig_count, bool close_grace, int status) {
+  stop_state.closing = sig_count + (close_grace ? 1 : 0);
+  if (stop_state.closing == 0) {
+    ms_service_op_done(op, status);
+    return;
+  }
+  stop_state.close_op = op;
+  stop_state.close_status = status;
+  for (size_t i = 0; i < sig_count; i++) uv_close((uv_handle_t *)&stop_state.signals[i], on_stop_handle_closed);
+  if (close_grace) uv_close((uv_handle_t *)&stop_state.grace, on_stop_handle_closed);
+}
 static void stop_start_op(MsServiceOp *op) {
 #ifdef _WIN32
   static const int watched[] = {SIGINT, SIGBREAK, SIGHUP, SIGTERM};
@@ -406,15 +420,7 @@ static void stop_start_op(MsServiceOp *op) {
     ms_service_op_done(op, 0);
     return;
   }
-  stop_state.closing = opened + (grace ? 1 : 0);
-  if (stop_state.closing == 0) {
-    ms_service_op_done(op, -1);
-    return;
-  }
-  stop_state.close_op = op;
-  stop_state.close_status = -1;
-  for (size_t i = 0; i < opened; i++) uv_close((uv_handle_t *)&stop_state.signals[i], on_stop_handle_closed);
-  if (grace) uv_close((uv_handle_t *)&stop_state.grace, on_stop_handle_closed);
+  stop_close_handles(op, opened, grace, -1);
 }
 typedef struct {
   MsServiceOp op;
@@ -425,23 +431,11 @@ static void stop_arm_op(MsServiceOp *base) {
   if (stop_state.running) (void)uv_timer_start(&stop_state.grace, on_grace, (uint64_t)a->seconds * MS_PER_S, 0);
   ms_service_op_done(base, 0);
 }
-static void stop_end_op(MsServiceOp *op) {
-  stop_state.closing = stop_state.signal_count + 1;
-  stop_state.close_op = op;
-  stop_state.close_status = 0;
-  for (size_t i = 0; i < stop_state.signal_count; i++)
-    uv_close((uv_handle_t *)&stop_state.signals[i], on_stop_handle_closed);
-  uv_close((uv_handle_t *)&stop_state.grace, on_stop_handle_closed);
-}
+static void stop_end_op(MsServiceOp *op) { stop_close_handles(op, stop_state.signal_count, true, 0); }
 
 static int svc_run_stack_op(void (*start)(MsServiceOp *)) {
-  uv_sem_t sem;
-  (void)uv_sem_init(&sem, 0);
-  MsServiceOp op = {.start = start, .sem = &sem};
-  svc_enqueue(&op);
-  uv_sem_wait(&sem);
-  uv_sem_destroy(&sem);
-  return op.status;
+  MsServiceOp op = {.start = start};
+  return svc_wait_sem(&op);
 }
 
 bool ms_io_stop_start(MsStopFn on_stop, MsStopExpiredFn on_expired) {
@@ -495,6 +489,11 @@ static void out_init(void) {
 static inline void out_ensure_ready(void) {
   if (!atomic_load_explicit(&out_ready, memory_order_acquire)) uv_once(&out_once, out_init);
 }
+static Capture *capture_find_locked(uint64_t id) {
+  for (size_t i = 0; i < captures.list.len; i++)
+    if (captures.list.ptr[i].id == id) return &captures.list.ptr[i];
+  return NULL;
+}
 static void note_failure(int code) {
   if (code != 0 && code != EPIPE) {
     int32_t none = 0;
@@ -526,18 +525,14 @@ static void out_write(MsSpan bytes, MsSpan tail) {
   const uint64_t cap = ms_task_capture();
   if (cap != 0) {
     out_ensure_ready();
-    bool found = false;
     uv_mutex_lock(&captures.lock);
-    for (size_t i = 0; i < captures.list.len && !found; i++)
-      if (captures.list.ptr[i].id == cap) {
-        if (bytes.len > 0)
-          __builtin_memcpy(byte_buffer_extend(&captures.list.ptr[i].text, bytes.len), bytes.ptr, bytes.len);
-        if (tail.len > 0)
-          __builtin_memcpy(byte_buffer_extend(&captures.list.ptr[i].text, tail.len), tail.ptr, tail.len);
-        found = true;
-      }
+    Capture *const slot = capture_find_locked(cap);
+    if (slot != NULL) {
+      if (bytes.len > 0) __builtin_memcpy(byte_buffer_extend(&slot->text, bytes.len), bytes.ptr, bytes.len);
+      if (tail.len > 0) __builtin_memcpy(byte_buffer_extend(&slot->text, tail.len), tail.ptr, tail.len);
+    }
     uv_mutex_unlock(&captures.lock);
-    if (found) return;
+    if (slot != NULL) return;
   }
   out_ensure_ready();
   const size_t length = bytes.len + tail.len;
@@ -601,29 +596,35 @@ int64_t msrt_test_capture_new(void) {
 }
 void msrt_test_capture_set(int64_t id) { ms_task_set_capture((uint64_t)id); }
 int64_t msrt_test_capture_current(void) { return (int64_t)ms_task_capture(); }
-void msrt_test_capture_take(int64_t id, MsString *out_text) {
+void msrt_test_capture_read(int64_t id, uint8_t fault, MsString *out) {
+  if (fault != 0) {
+    uint8_t *bytes = NULL;
+    size_t length = 0;
+    ms_test_take_fault((uint64_t)id, &bytes, &length);
+    *out = length == 0 ? ms_string_empty() : ms_string_from_span(ms_span_of(bytes, length));
+    ms_free(bytes);
+    return;
+  }
   out_ensure_ready();
   ByteBuffer taken = {0};
   uv_mutex_lock(&captures.lock);
-  for (size_t i = 0; i < captures.list.len; i++)
-    if (captures.list.ptr[i].id == (uint64_t)id) {
-      taken = captures.list.ptr[i].text;
-      captures.list.ptr[i].text = (ByteBuffer){0};
-      break;
-    }
+  Capture *const slot = capture_find_locked((uint64_t)id);
+  if (slot != NULL) {
+    taken = slot->text;
+    slot->text = (ByteBuffer){0};
+  }
   uv_mutex_unlock(&captures.lock);
-  *out_text = ms_string_from_span(ms_span_of(taken.ptr, taken.len));
+  *out = ms_string_from_span(ms_span_of(taken.ptr, taken.len));
   byte_buffer_free(&taken);
 }
 void msrt_test_capture_free(int64_t id) {
   out_ensure_ready();
   ms_test_drop_fault((uint64_t)id);
   uv_mutex_lock(&captures.lock);
-  for (size_t i = 0; i < captures.list.len; i++)
-    if (captures.list.ptr[i].id == (uint64_t)id) {
-      byte_buffer_free(&captures.list.ptr[i].text);
-      captures.list.ptr[i] = captures.list.ptr[--captures.list.len];
-      break;
-    }
+  Capture *const slot = capture_find_locked((uint64_t)id);
+  if (slot != NULL) {
+    byte_buffer_free(&slot->text);
+    *slot = captures.list.ptr[--captures.list.len];
+  }
   uv_mutex_unlock(&captures.lock);
 }

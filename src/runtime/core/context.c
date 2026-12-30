@@ -247,10 +247,6 @@ uintptr_t ms_stack_limit(uintptr_t low, uintptr_t high) {
   return start + reserve;
 }
 
-static uint8_t *top_pointer(uint8_t *base, size_t length) {
-  return base + (length == MS_STACK_REGION ? MS_STACK_REGION - MS_STACK_PAGE : length);
-}
-
 uintptr_t ms_stack_top(const uint8_t *base, size_t length) {
   return (uintptr_t)base + (length == MS_STACK_REGION ? MS_STACK_REGION - MS_STACK_PAGE : length);
 }
@@ -315,14 +311,14 @@ void ms_stacks_destroy(MsStacks *stacks) {
 }
 
 bool ms_stack_commit_top(uint8_t *base, size_t length) {
-  uint8_t *const top = top_pointer(base, length);
+  uint8_t *const top = (uint8_t *)ms_stack_top(base, length);
   return ms_sys_commit(top - MS_STACK_INITIAL_COMMIT, MS_STACK_INITIAL_COMMIT) &&
          ms_sys_commit_guard(top - MS_STACK_INITIAL_COMMIT - MS_STACK_PAGE);
 }
 
 bool ms_stack_prepare(uint8_t *base, size_t length, MsCtxEntry entry, MsStackBounds *bounds) {
   if (!ms_stack_commit_top(base, length)) return false;
-  uint8_t *const top = top_pointer(base, length);
+  uint8_t *const top = (uint8_t *)ms_stack_top(base, length);
   bounds->low = (uintptr_t)base + MS_STACK_GUARD;
   bounds->high = (uintptr_t)top;
   bounds->sp = ms_ctx_initial_sp(top, entry);
@@ -359,11 +355,22 @@ static void set_segment_state(MsUnwind *unwind, SegmentBounds bounds) {
   unwind->stack_chain = bounds.chain;
 }
 
-void ms_task_publish_limit(void) {
+static void ctx_publish_limit(void) {
   MsTask *const task = ms_task_running();
   if (task->stack == NULL) return;
   uint8_t *const base = task->segment == 0 ? task->stack : task->extra->segments.ptr[task->segment - 1];
   ms_stack_publish(base, &task->unwind.hdr, task->unwind.hdr.limit);
+}
+
+static void ctx_run_slot_at(uint8_t *base, uintptr_t sp, void (*function)(void *), void *argument) {
+  uintptr_t teb[2 * MS_CTX_TEB_WORDS] = {0};
+  const uintptr_t top = ms_stack_top(base, MS_STACK_SLOT);
+  teb[0] = top;
+  teb[1] = top - MS_STACK_INITIAL_COMMIT;
+  teb[2] = (uintptr_t)base;
+  ms_ctx_teb_stack(&teb[MS_CTX_TEB_WORDS]);
+  uintptr_t left_at = 0;
+  ms_ctx_call_on_stack(sp, function, argument, &left_at, teb);
 }
 
 MsTaskStatus ms_task_grow(void (*shim)(void *), void *block) {
@@ -390,54 +397,20 @@ MsTaskStatus ms_task_grow(void (*shim)(void *), void *block) {
   ms_stack_publish(base, &unwind->hdr, unwind->hdr.limit);
   set_segment_state(unwind, bounds);
   task->segment = k;
-  uintptr_t teb[2 * MS_CTX_TEB_WORDS] = {0};
-  const uintptr_t top = (uintptr_t)base + MS_STACK_SLOT;
-  teb[0] = top;
-  teb[1] = top - MS_STACK_INITIAL_COMMIT;
-  teb[2] = (uintptr_t)base;
-  ms_ctx_teb_stack(&teb[MS_CTX_TEB_WORDS]);
-  uintptr_t left_at = 0;
-  ms_ctx_call_on_stack(bounds.high, shim, block, &left_at, teb);
+  ctx_run_slot_at(base, bounds.high, shim, block);
   task->segment = k - 1;
   unwind->hdr.limit = outer_limit;
-  ms_task_publish_limit();
+  ctx_publish_limit();
   set_segment_state(unwind, previous);
   return MS_TASK_OK;
 }
 
 void ms_ctx_run_on_slot(uint8_t *base, void (*function)(void *), void *argument) {
-  uintptr_t teb[2 * MS_CTX_TEB_WORDS] = {0};
-  const uintptr_t top = ms_stack_top(base, MS_STACK_SLOT);
-  teb[0] = top;
-  teb[1] = top - MS_STACK_INITIAL_COMMIT;
-  teb[2] = (uintptr_t)base;
-  ms_ctx_teb_stack(&teb[MS_CTX_TEB_WORDS]);
-  uintptr_t left_at = 0;
-  ms_ctx_call_on_stack(top, function, argument, &left_at, teb);
-}
-
-typedef struct StackCall {
-  void (*fn)(void *);
-  void *arg;
-} StackCall;
-
-static void run_stack_call(void *block) {
-  const StackCall *call = block;
-  call->fn(call->arg);
+  ctx_run_slot_at(base, ms_stack_top(base, MS_STACK_SLOT), function, argument);
 }
 
 bool ms_stack_low(void) {
   const uintptr_t limit = ms_task_running()->unwind.hdr.limit;
   const uintptr_t frame = (uintptr_t)__builtin_frame_address(0);
   return limit != 0 && (frame <= limit || frame - limit <= MS_STACK_NATIVE_ROOM);
-}
-
-void ms_stack_call(void (*fn)(void *), void *arg) {
-  if (!ms_stack_low()) {
-    fn(arg);
-    return;
-  }
-  StackCall call = {.fn = fn, .arg = arg};
-  if (ms_task_grow(run_stack_call, &call) != MS_TASK_OK)
-    ms_fault_text(MS_FAULT_KIND_STACK_OVERFLOW, "stack overflow: recursion too deep or stack frames too large");
 }
