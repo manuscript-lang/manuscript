@@ -34,10 +34,15 @@ void ms_err_set(MsErr *err, MsString text) {
   ms_string_release(&text);
 }
 void ms_err_release(MsErr *err) {
+  if (err == NULL) return;
   ms_free(err->text);
   *err = (MsErr){0};
 }
 void ms_err_take(MsErr *err, MsBytes *out) {
+  if (err == NULL) {
+    *out = (MsBytes){0};
+    return;
+  }
   if (err->len > 0)
     *out = (MsBytes){.ptr = err->text, .len = err->len, .cap = err->len};
   else
