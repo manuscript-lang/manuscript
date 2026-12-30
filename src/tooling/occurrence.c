@@ -697,13 +697,17 @@ static MsIdentity type_parameter_id(const Builder *b, uint32_t module, uint32_t 
   return (MsIdentity){.kind = MS_ID_TYPE_PARAMETER, .file = module_file(b, module), .offset = offset};
 }
 
-/* A type parameter's declaration. It has the type of its first use; one a function declares has a type unused too. */
-static void declare_type_parameters(Builder *b, uint32_t module, MsTypeParams params, const SiteTypes *used, MsSymbolId function) {
+/* A type parameter's declaration. It has the type of its first use, or its declared variable when unused. */
+static void declare_type_parameters(Builder *b, uint32_t module, MsTypeParams params, const SiteTypes *used, const MsTy *vars, size_t var_count) {
   for (uint32_t index = 0; index < params.len; index++) {
     const uint32_t offset = params.ptr[index]->pos.offset;
-    const MsSymbol *symbol = &b->program->symbols.ptr[function];
     const MsTy *seen = site_types_get(used, (uint64_t)module << 32 | offset);
-    const MsTy ty = seen != NULL ? *seen : function != 0 && index < symbol->var_count ? b->program->symbol_vars.ptr[symbol->var_at + index] : MS_TY_NONE;
+    MsTy ty = seen != NULL ? *seen : MS_TY_NONE;
+    for (size_t k = 0; ty == MS_TY_NONE && k < var_count; k++) {
+      const MsTyVariable *v = ms_ty_variable(&b->program->types, vars[k]);
+      if (v != NULL && v->module == module && v->offset == offset) ty = vars[k];
+    }
+    if (ty == MS_TY_NONE && index < var_count) ty = vars[index];
     add(b, type_parameter_id(b, module, offset), params.ptr[index]->name, module, offset, true, false, ty, 0);
   }
 }
@@ -761,9 +765,24 @@ static void type_sites(Builder *b, MsWrittenTypes *written) {
     for (uint32_t at = 0; at < tree->ndecls; at++) {
       const MsDecl *decl = tree->decls[at];
       const bool iface = decl->kind == MS_D_INTERFACE;
-      declare_type_parameters(b, module, ms_check_decl_type_params(decl), &used, decl->kind == MS_D_FN ? ms_check_decl_symbol(program, module, decl->id) : 0);
+      const MsSymbolId sid = ms_check_decl_symbol(program, module, decl->id);
+      const MsSymbol *sym = sid != 0 ? &program->symbols.ptr[sid] : NULL;
+      const MsDef *def = sym != NULL && sym->def != 0 ? ms_defs_get(&program->defs, sym->def) : NULL;
+      const MsTy *dvars = sym != NULL && sym->var_count > 0 ? program->symbol_vars.ptr + sym->var_at : (def != NULL ? def->variables.ptr : NULL);
+      const size_t dvar_count = sym != NULL && sym->var_count > 0 ? sym->var_count : (def != NULL ? def->variables.len : 0);
+      declare_type_parameters(b, module, ms_check_decl_type_params(decl), &used, dvars, dvar_count);
       for (uint32_t index = 0; (iface || decl->kind == MS_D_IMPL) && index < (iface ? decl->u.iface.methods.len : decl->u.impl.methods.len); index++) {
-        declare_type_parameters(b, module, (iface ? decl->u.iface.methods.ptr[index] : decl->u.impl.methods.ptr[index])->func.type_params, &used, 0);
+        const MsMethod *m = iface ? decl->u.iface.methods.ptr[index] : decl->u.impl.methods.ptr[index];
+        const MsTy *mvars = NULL;
+        size_t mvar_count = 0;
+        if (iface && def != NULL && index < def->operations.len) {
+          mvars = def->operations.ptr[index].variables.ptr;
+          mvar_count = def->operations.ptr[index].variables.len;
+        } else if (!iface) {
+          const MsMethodEntry *me = ms_check_method_at(program, module, m->id);
+          if (me != NULL) { mvars = me->variables.ptr; mvar_count = me->variables.len; }
+        }
+        declare_type_parameters(b, module, m->func.type_params, &used, mvars, mvar_count);
       }
     }
   }

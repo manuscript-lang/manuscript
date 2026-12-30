@@ -34,6 +34,14 @@ MsBuiltin ms_builtin_from_id(MsSpan id);
 MsBuiltin ms_builtin_source(MsSpan module, MsSpan name);
 bool ms_builtin_is_int(MsBuiltin builtin);
 bool ms_builtin_is_float(MsBuiltin builtin);
+static inline bool ms_builtin_is_meta_comptime(MsBuiltin b) {
+  return b == MS_BUILTIN_TypeInfo || b == MS_BUILTIN_TypeArg || b == MS_BUILTIN_IntInfo || b == MS_BUILTIN_FloatInfo ||
+         b == MS_BUILTIN_RecordInfo || b == MS_BUILTIN_Field || b == MS_BUILTIN_Fields || b == MS_BUILTIN_EnumInfo ||
+         b == MS_BUILTIN_Case || b == MS_BUILTIN_Cases;
+}
+static inline bool ms_builtin_is_meta_partial(MsBuiltin b) {
+  return b == MS_BUILTIN_Partial || b == MS_BUILTIN_CasePartial;
+}
 
 enum { MS_PARAM_VAR = 1, MS_PARAM_MOVE = 2, MS_PARAM_POSITIONAL = 4, MS_PARAM_LIFTED = 8, MS_PARAM_HOLD = 16 };
 typedef struct MsTyParam { MsName name; MsTy ty; uint8_t flags; } MsTyParam;
@@ -56,7 +64,7 @@ typedef struct MsTyRow {
 } MsTyRow;
 MS_LIST_DEFINE(MsTyRowList, ms_ty_row_list, MsTyRow)
 
-typedef struct MsTyVariable { MsTyList bounds; MsTy default_ty; uint32_t module, offset; } MsTyVariable;
+typedef struct MsTyVariable { MsTyList bounds; MsTy default_ty, meta_owner; uint32_t module, offset; } MsTyVariable;
 MS_LIST_DEFINE(MsTyVariableList, ms_ty_variable_list, MsTyVariable)
 
 typedef struct MsTyTable {

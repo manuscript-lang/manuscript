@@ -188,7 +188,7 @@ bool ms_ty_is_plain_scalar(const MsTyTable *table, MsTy ty) {
   if (ms_ty_is(table, ty, MS_BUILTIN_Nullable) && ms_ty_arg_count(table, ty) == 1) return ms_ty_is_plain_scalar(table, ms_ty_args(table, ty)[0]);
   const MsTyKind kind = ms_ty_kind(table, ty);
   if (kind == MS_TY_PRIMITIVE) return !ms_ty_is(table, ty, MS_BUILTIN_String);
-  if (ms_ty_is(table, ty, MS_BUILTIN_Simd)) return true;
+  if (ms_ty_is(table, ty, MS_BUILTIN_Simd) || ms_builtin_is_meta_comptime(ms_ty_builtin(table, ty))) return true;
   return kind == MS_TY_NATIVE && (ms_ty_is(table, ty, MS_BUILTIN_Decimal) || ms_ty_is(table, ty, MS_BUILTIN_Ptr) ||
                                   ms_ty_is(table, ty, MS_BUILTIN_ConstPtr) || ms_ty_is(table, ty, MS_BUILTIN_CFn));
 }
@@ -387,7 +387,11 @@ static bool holds_resource(MsCheckProgram *program, MsTy ty, MsTyList *seen) {
   for (size_t i = 0; i < seen->len; i++) if (seen->ptr[i] == ty) return false;
   ms_ty_list_push(seen, ty);
   const MsTyTable *types = &program->types;
-  if (ms_ty_is(types, ty, MS_BUILTIN_Ptr) || ms_ty_is(types, ty, MS_BUILTIN_ConstPtr)) return false;
+  if (ms_ty_is(types, ty, MS_BUILTIN_Ptr) || ms_ty_is(types, ty, MS_BUILTIN_ConstPtr) ||
+      ms_builtin_is_meta_comptime(ms_ty_builtin(types, ty)) || ms_ty_is(types, ty, MS_BUILTIN_CasePayload)) return false;
+  if (ms_builtin_is_meta_partial(ms_ty_builtin(types, ty))) {
+    return ms_ty_arg_count(types, ty) > 0 && holds_resource(program, ms_ty_args(types, ty)[0], seen);
+  }
   bool found = ms_check_closeable(program, ty);
   const MsDef *def = ms_check_def_of(program, ty);
   if (!found && (def == NULL || ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Map) ||
@@ -401,6 +405,10 @@ static bool holds_resource(MsCheckProgram *program, MsTy ty, MsTyList *seen) {
 }
 
 bool ms_check_holds_resource(MsCheckProgram *program, MsTy ty) {
+  if (ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE) {
+    MsTyList seen = {0}; const bool found = holds_resource(program, ty, &seen); ms_ty_list_free(&seen);
+    return found;
+  }
   MsHeldList *held = &program->properties.held; const uint32_t stamp = (uint32_t)program->methods.len + 1;
   if (ty < held->len && held->ptr[ty].stamp == stamp) return held->ptr[ty].result;
   MsTyList seen = {0}; const bool found = holds_resource(program, ty, &seen); ms_ty_list_free(&seen);
@@ -438,6 +446,8 @@ static bool data_walk(MsCheckProgram *program, MsTy ty, MsStrBuild *path, MsTyLi
   default: break;
   }
   const MsTy *args = ms_ty_args(types, ty); const size_t count = ms_ty_arg_count(types, ty);
+  const MsBuiltin meta_b = ms_ty_builtin(types, ty);
+  if (ms_builtin_is_meta_comptime(meta_b) || ms_builtin_is_meta_partial(meta_b) || meta_b == MS_BUILTIN_CasePayload) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_Ref)) return blocked(MS_DATA_OPAQUE, ty, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_List) || ms_ty_is(types, ty, MS_BUILTIN_Shared) || ms_ty_is(types, ty, MS_BUILTIN_Array)) return count > 0 && data_walk(program, args[0], path, visiting, reason, part);
   if (ms_ty_is(types, ty, MS_BUILTIN_Bytes)) return false;
@@ -624,6 +634,8 @@ static bool clonable(MsCheckProgram *program, MsTy ty) {
   case MS_TY_FUNCTION: case MS_TY_PRIMITIVE: return true;
   default: break;
   }
+  const MsBuiltin cb = ms_ty_builtin(types, ty);
+  if (ms_builtin_is_meta_comptime(cb) || ms_builtin_is_meta_partial(cb) || cb == MS_BUILTIN_CasePayload) return false;
   const MsDef *def = ms_check_def_of(program, ty);
   if (ms_ty_is(types, ty, MS_BUILTIN_JsonValue) || (ms_ty_kind(types, ty) == MS_TY_NATIVE && native_is_data(program, ty))) return true;
   if (ms_check_closeable(program, ty) || ms_check_look_record(program, ty)) return false;
@@ -651,6 +663,8 @@ static bool compute(MsCheckProgram *program, MsTy ty, MsProperty prop) {
     }
     return false;
   }
+  const MsBuiltin mb = ms_ty_builtin(types, ty);
+  if (ms_builtin_is_meta_comptime(mb) || ms_builtin_is_meta_partial(mb) || mb == MS_BUILTIN_CasePayload) return false;
   if (ms_check_decided_by_method(program, ty, prop)) return prop != MS_PROPERTY_HASHABLE || (!ms_check_holds_resource(program, ty) && property_in(program, ty, MS_PROPERTY_EQUAL));
   if (prop == MS_PROPERTY_HASHABLE && ms_check_decided_by_method(program, ty, MS_PROPERTY_EQUAL)) return false;
   switch (ms_ty_kind(types, ty)) {
@@ -677,6 +691,7 @@ static bool property_in(MsCheckProgram *program, MsTy ty, MsProperty property) {
     ms_strbuild_free(&path); return held;
   }
   if ((property == MS_PROPERTY_HASHABLE || property == MS_PROPERTY_CLONABLE) && ms_check_holds_resource(program, ty)) return false;
+  if (ms_ty_kind(&program->types, ty) == MS_TY_VARIABLE) return compute(program, ty, property);
   MsPropertyMemo *memo = &program->properties;
   const uint64_t key = (uint64_t)ty << 2 | (uint64_t)property;
   const MsHeld *known = ms_property_answers_get(&memo->done, key);

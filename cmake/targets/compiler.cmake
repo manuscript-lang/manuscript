@@ -34,7 +34,7 @@ ms_library(ms_cranelift_shim compiler/emit_cl SOURCES cranelift_inproc.c ${CMAKE
 ms_library(ms_check compiler/check
   SOURCES
     check.c imports.c resolve.c methods.c implements.c types.c
-    bodies.c exprs.c exprs_ops.c match.c calls.c diagnose.c
+    bodies.c exprs.c exprs_ops.c match.c calls.c diagnose.c meta.c
   LINK ms_base ms_syntax ms_project)
 ms_library(ms_hir compiler/hir SOURCES hir_build.c hir_match.c hir_verify.c hir_own.c hir_query.c hir_own_diag.c hir_own_check.c hir_own_inst.c LINK ms_base ms_syntax ms_project ms_check)
 ms_library(ms_opt compiler/opt SOURCES opt_loop.c opt_module.c opt_own.c opt_pipeline.c opt_simplify.c opt_strfast.c LINK ms_mir ms_base m)
@@ -42,7 +42,7 @@ ms_library(ms_lower compiler/lower
   SOURCES
     lower_types.c lower_vtable.c lower_func.c lower_close.c lower_util.c lower_verify.c
     hir_lower.c hir_lower_ops.c hir_lower_call.c hir_lower_native.c hir_lower_text.c
-    hir_lower_util.c hir_lower_c.c hir_lower_iter.c hir_lower_bound.c
+    hir_lower_util.c hir_lower_c.c hir_lower_iter.c hir_lower_bound.c hir_lower_meta.c
   LINK ms_base ms_syntax ms_check ms_hir ms_mir)
 ms_library(ms_verify compiler/verify
   SOURCES verify_rules.c verify_lean.c verify_lean_externs.c verify_lean_types.c verify_lean_lift.c verify_lean_coll.c verify_lean_closure.c verify_lean_loop.c verify_lean_proofs.c verify_run.c

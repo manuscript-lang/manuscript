@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "phase": "test",
+  "oracle": "Manuscript 2026.12.1",
+  "expected": {
+    "exit_code": 0,
+    "report": {
+      "repeat": 1,
+      "format": 1,
+      "source_root": "<DIR>",
+      "tests": [
+        {
+          "index": 0,
+          "name": "meta-type-info.ms::TypeInfo classifies every Manuscript type kind",
+          "status": "passed"
+        },
+        {
+          "index": 1,
+          "name": "meta-type-info.ms::TypeInfo name, size, is, and implements refinements",
+          "status": "passed"
+        },
+        {
+          "index": 2,
+          "name": "meta-type-info.ms::IntInfo and FloatInfo checked widening and narrowing",
+          "status": "passed"
+        },
+        {
+          "index": 3,
+          "name": "meta-type-info.ms::TypeInfo match refines Bool, String, Optional, List, Map, Set, Shared",
+          "status": "passed"
+        }
+      ],
+      "summary": {
+        "available": 4,
+        "selected": 4,
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0,
+        "not_run": 0
+      },
+      "completed": true,
+      "exit_code": 0,
+      "stdout": "4 tests, 0 failed\n",
+      "diagnostics": []
+    },
+    "shape": [
+      "completed",
+      "diagnostics",
+      "exit_code",
+      "format",
+      "repeat",
+      "source_root",
+      "stdout",
+      "summary",
+      "summary.available",
+      "summary.duration_ns",
+      "summary.failed",
+      "summary.not_run",
+      "summary.passed",
+      "summary.selected",
+      "summary.skipped",
+      "tests",
+      "tests[].duration_ns",
+      "tests[].index",
+      "tests[].name",
+      "tests[].status"
+    ],
+    "stderr": ""
+  }
+}

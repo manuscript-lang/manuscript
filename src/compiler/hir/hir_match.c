@@ -1,11 +1,13 @@
 /* compiler/hir/hir_match.c: lowers checked match expressions (including or-patterns and literal ranges) to HIR. */
 #include "compiler/hir/hir_internal.h"
 
-static bool arm_pat_has_named_bindings(const MsCheckProgram *prog, const MsArmPat *pat, const MsRef *pat_ref) {
+static bool arm_pat_has_named_bindings(const MsCheckProgram *prog, const MsFacts *facts, const MsArmPat *pat, const MsRef *pat_ref) {
   const bool bare_case = pat->bare && pat_ref != NULL && pat_ref->kind == MS_REF_CASE &&
                          !ms_ty_is(&prog->types, pat_ref->owner, MS_BUILTIN_Nullable);
   if (bare_case) return false;
   for (uint32_t k = 0; k < pat->bindings.len; k++) {
+    const MsRef *ab_ref = ms_facts_ref(facts, pat->bindings.ptr[k].id);
+    if (ab_ref != NULL && ab_ref->kind == MS_REF_TYPE) continue;
     const MsName name = pat->bindings.ptr[k].name;
     if (name != 0 && !ms_span_is_text(ms_names_span(prog->names, name), "_")) return true;
   }
@@ -35,8 +37,9 @@ static void emit_pat_bindings(HirBuilder *b, HirPlaceId scrut, const MsArmPat *p
   for (uint32_t k = 0; k < (bare_case ? 0u : pat->bindings.len); k++) {
     const MsArmBinding ab = pat->bindings.ptr[k];
     if (ab.name == 0 || ms_span_is_text(ms_names_span(b->prog->names, ab.name), "_")) continue;
-    const MsTy bty = ms_facts_type(b->facts, ab.id);
     const MsRef *ab_ref = ms_facts_ref(b->facts, ab.id);
+    if (ab_ref != NULL && ab_ref->kind == MS_REF_TYPE) continue;
+    const MsTy bty = ms_facts_type(b->facts, ab.id);
     const uint32_t cloc = ab_ref != NULL && ab_ref->kind == MS_REF_LOCAL
                               ? ab_ref->local
                               : (pat_ref != NULL ? pat_ref->local + k : UINT32_MAX);
@@ -83,7 +86,7 @@ HirPlaceId hir_build_match(HirBuilder *b, const MsExpr *expr, MsTy ty) {
     const MsArm *arm = expr->u.match.arms.ptr[i];
     const uint32_t npats = ms_arm_pat_count(arm);
     const MsArmPat p0 = ms_arm_pat_at(arm, 0);
-    split_alts[i] = npats > 1 && arm_pat_has_named_bindings(b->prog, &p0, ms_facts_ref(b->facts, p0.id));
+    split_alts[i] = npats > 1 && arm_pat_has_named_bindings(b->prog, b->facts, &p0, ms_facts_ref(b->facts, p0.id));
     arm_first[i] = total_sw;
     total_sw += split_alts[i] ? npats : 1u;
   }

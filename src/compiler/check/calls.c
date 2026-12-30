@@ -192,7 +192,7 @@ static bool name_target(Body *body, const MsExpr *callee, MsTy expected, Target 
       return false;
     }
   }
-  if (sym != NULL) { body_set_ref(body, callee->id, body_symbol_ref(body, sym)); if (sym->kind == MS_SYMBOL_TYPE) body_check_c_construct(body, callee->pos, sym->ty); return symbol_target(body, sym, t); }
+  if (sym != NULL) { body_set_ref(body, callee->id, body_symbol_ref(body, sym)); if (sym->kind == MS_SYMBOL_TYPE) { body_check_c_construct(body, callee->pos, sym->ty); body_check_meta_construct(body, callee->pos, sym->ty); } return symbol_target(body, sym, t); }
   MsTy owner = MS_TY_NONE; uint32_t index = 0;
   if (body_find_case(body, callee->u.sym, expected, &callee->pos, &owner, &index)) return case_target(body, callee, callee->u.sym, owner, t);
   body_report_unknown_binding(body, callee->pos, callee->u.sym, true);
@@ -275,7 +275,7 @@ static bool member_target(Body *body, const MsExpr *callee, MsTy expected, Targe
   if (body_find_namespace_member(body, left, callee->u.member.name, callee->pos, true, &ns_sym)) {
     if (ns_sym == NULL) return false;
     body_set_ref(body, callee->id, body_symbol_ref(body, ns_sym));
-    if (ns_sym->kind == MS_SYMBOL_TYPE) body_check_c_construct(body, callee->pos, ns_sym->ty);
+    if (ns_sym->kind == MS_SYMBOL_TYPE) { body_check_c_construct(body, callee->pos, ns_sym->ty); body_check_meta_construct(body, callee->pos, ns_sym->ty); }
     return symbol_target(body, ns_sym, t);
   }
   const bool applied = left->kind == MS_E_APPLY && (left->u.apply.left->kind == MS_E_NAME || left->u.apply.left->kind == MS_E_MEMBER) && left->u.apply.types.len != 0;
@@ -286,6 +286,7 @@ static bool member_target(Body *body, const MsExpr *callee, MsTy expected, Targe
     if (ms_ty_is(&body->program->types, sym->ty, MS_BUILTIN_Result) && body_report_type_member(body, callee->pos, sym->ty, callee->u.member.name, true)) return false;
     if (applied) { body_set_ref(body, named->id, body_symbol_ref(body, sym)); if (!body_resolve_head_args(body, left, sym, &t->explicit_args)) return false; }
     body_set_ref(body, left->id, body_symbol_ref(body, sym)); body_set_type(body, left->id, sym->ty);
+    body_check_meta_construct(body, callee->pos, sym->ty);
     return !body_report_type_member(body, callee->pos, sym->ty, callee->u.member.name, true) && case_target(body, callee, callee->u.member.name, sym->ty, t);
   }
   if (!applied && !from_ns && named->kind == MS_E_NAME && body_find_local(body, named->u.sym) == NULL && sym == NULL && body_report_primitive_member(body, left, callee->pos, callee->u.member.name, true)) return false;
@@ -740,6 +741,7 @@ MsTy body_call(Body *body, const MsExpr *expr, MsTy expected) {
     body_report_arguments(body, &tgt, expr, &matched);
     res = finish_call(body, expr, &tgt, arg_tys, &matched, expected, diags_before);
     body_check_c_call(body, expr, tgt.ref, res, arg_tys, matched.count, matched.bound, tgt.vars.len);
+    body_check_meta_call(body, expr, &tgt, matched.bound, tgt.vars.len);
     if (tgt.constructor && expected != MS_TY_NONE && body->program->diagnostics.len > diags_before && res != MS_TY_NONE && ms_ty_is(&body->program->types, res, MS_BUILTIN_Result) && !ms_ty_has_variable(&body->program->types, expected)) {
       const MsTy unwrapped = ms_ty_unwrap_nullable(&body->program->types, expected), plain = unwrapped != MS_TY_NONE ? unwrapped : expected;
       if (ms_ty_is(&body->program->types, plain, MS_BUILTIN_Result)) res = plain;

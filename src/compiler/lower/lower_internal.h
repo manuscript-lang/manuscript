@@ -117,6 +117,8 @@ uint32_t lower_own_method(Lower *cx, MsTy receiver, MsProperty property);
 MsTy lower_source_type(const Lower *cx, MirTy ty);
 uint32_t lower_file(Lower *cx, uint32_t module);
 MirTy lower_type(Lower *cx, const LowerSubst *subst, MsTy ty);
+MirTy lower_meta_partial_type(Lower *cx, MsTy rec_ms);
+MirTy lower_meta_case_partial_type(Lower *cx, MsTy enum_ms, uint32_t case_idx);
 MirTy lower_result_view(Lower *cx, const LowerSubst *subst, MsTy ty);
 void lower_type_text(Lower *cx, const LowerSubst *subst, MsTy ty, MsStrBuild *out);
 MsName lower_trace_name(Lower *cx, MsTy receiver, MsName name);
@@ -242,6 +244,7 @@ static inline bool lower_name_is(const Lower *cx, MsName n, const char *t) {
 }
 
 static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_out) {
+  if (ty == MIR_NONE) return false;
   const MirTyData *d = mir_ty_data(m, ty);
   if (d->kind != MK_ALTERNATIVE || m->alts.ptr[d->id].std != MSTD_RESULT) return false;
   if (id_out != NULL) *id_out = d->id;
@@ -252,6 +255,7 @@ static inline bool lower_result_def(const MirModule *m, MirTy ty, uint32_t *id_o
  * one of them, or of a nullable one, is the view by value, never an address. A generic function or operation
  * is decided by the type its result has in each use. */
 static inline bool lower_ty_is_view(const MirModule *m, MirTy ty) {
+  if (ty == MIR_NONE) return false;
   const MirTyData *d = mir_ty_data(m, ty);
   if (d->is_opt) d = mir_ty_data(m, d->elem);
   return d->kind == MK_STR || (d->kind == MK_TYPE && m->type_defs.ptr[d->id].bytes) || d->kind == MK_IFACE;

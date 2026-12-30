@@ -22,6 +22,27 @@ typedef struct HlInflightDrop {
   bool opt_box_only;
 } HlInflightDrop;
 
+typedef struct HlMetaField {
+  HirLocal loop_var;
+  MsTy owner_ms;
+  uint32_t case_idx;
+  uint32_t field_idx;
+  MsTy field_ms;
+  bool is_case;
+} HlMetaField;
+
+typedef struct HlMetaCase {
+  HirLocal loop_var;
+  MsTy enum_ms;
+  uint32_t case_idx;
+} HlMetaCase;
+
+typedef struct HlMetaSwitchVal {
+  HirLocal scrut_root;
+  MsTy target_ms;
+  uint32_t array_len;
+} HlMetaSwitchVal;
+
 typedef struct HirLowerCtx {
   Lower *cx;
   const MsFacts *facts;
@@ -63,6 +84,18 @@ typedef struct HirLowerCtx {
   const MirValue *def_drop_flags;
   HlInflightDrop *inflight;
   uint32_t inflight_len, inflight_cap;
+  const LowerInstance *inst;
+  const MirValue *opt_params;
+  uint8_t *mir_reachable;
+  uint8_t *needs_slot;
+  uint8_t *meta_handled_bb;
+  bool ret_view_res;
+  HlMetaField *meta_fields;
+  uint32_t meta_field_len;
+  HlMetaCase *meta_cases;
+  uint32_t meta_case_len;
+  HlMetaSwitchVal *meta_switches;
+  uint32_t meta_switch_len;
 } HirLowerCtx;
 
 static inline void hl_inflight_push_raw(HirLowerCtx *hl, HlInflightDrop item) {
@@ -372,5 +405,17 @@ static inline void hl_mark_borrowed(HirLowerCtx *hl, HirPlaceId pid, uint8_t tag
   const HirLocal loc = hl_root_local(hl, pid);
   if (loc != HIR_NO_LOCAL && hl->borrowed_local != NULL) hl->borrowed_local[loc] = tag;
 }
+
+/* ---- hir_lower_meta.c & loop/block helpers ---- */
+bool hl_lower_block(HirLowerCtx *hl, HirBlock bi);
+void hl_resolve_iter_stmt(HirLowerCtx *hl, HirStmt s);
+bool hl_eval_const_bool(const HirLowerCtx *hl, MirValue v, bool *out);
+bool hl_is_meta_switch(const HirLowerCtx *hl, const HirTerm *t);
+bool hl_emit_meta_switch(HirLowerCtx *hl, const HirTerm *t);
+bool hl_load_meta_place(HirLowerCtx *hl, HirPlaceId pid, MirTy *out_ty, MirValue *out_val);
+const HirMetaLoop *hl_find_meta_loop_head(const HirFunc *hfn, HirBlock bb);
+bool hl_unroll_meta_loop(HirLowerCtx *hl, const HirMetaLoop *loop);
+bool hl_try_emit_meta_call(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty,
+                           bool *diverged, bool *handled);
 
 #endif

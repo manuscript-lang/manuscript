@@ -70,6 +70,7 @@ complex      Complex +3
 decimal      Decimal +2
 math         BigInt +72
 statistics   BinCounts +13
+meta         Case, CasePartial +13
 fetch        FetchBody +6
 http         ClientResponse +21
 ip           Cidr, DnsKind +5

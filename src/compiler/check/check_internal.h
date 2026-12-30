@@ -97,6 +97,8 @@ typedef struct MsPendingTry { MsPos pos; MsTy operand; bool is_for_stream; } MsP
 MS_LIST_DEFINE(MsPendingTryList, ms_pending_try_list, MsPendingTry)
 typedef struct BodyNarrow { size_t local; MsTy previous; } BodyNarrow;
 MS_LIST_DEFINE(BodyNarrowList, body_narrow_list, BodyNarrow)
+typedef struct BodyTypeRefine { MsTy var; MsTy refined; MsTy added_bound; } BodyTypeRefine;
+MS_LIST_DEFINE(BodyTypeRefineList, body_type_refine_list, BodyTypeRefine)
 
 typedef struct Body {
   MsCheckProgram *program;
@@ -105,6 +107,7 @@ typedef struct Body {
   Resolver resolver;
   MsLocalList locals;
   BodyNarrowList narrowed;
+  BodyTypeRefineList type_refines;
   MsNameIndex local_latest;
   MsTy result, self_ty, hint, fixture_ty, returned;
   MsSpan source;
@@ -270,5 +273,26 @@ bool body_is_c_memory(const Body *body, MsTy ty);
 MsTy body_c_array_list_literal(Body *body, const MsExpr *expr, MsTy expected);
 bool body_c_array_call(Body *body, const MsExpr *call, MsTy *result);
 bool body_array_fill(Body *body, const MsExpr *call, MsTy *result);
+
+/* ---- meta.c ---- */
+bool body_is_meta_module(const Body *body);
+bool ms_check_is_meta_module(const MsCheckProgram *program, uint32_t module);
+bool ms_ty_is_meta_non_escapable(const MsTyTable *t, MsTy ty);
+bool ms_ty_contains_meta_non_escapable(const MsTyTable *t, MsTy ty);
+void body_push_type_refine(Body *body, MsTy var, MsTy refined);
+void body_push_bound_refine(Body *body, MsTy var, MsTy bound);
+void body_pop_type_refine(Body *body);
+MsTy body_apply_refine(Body *body, MsTy ty);
+bool body_meta_is_typeinfo_match(const Body *body, MsTy scrutinee);
+bool body_meta_field_is_type_arg(const Body *body, const MsTyCase *kase, uint32_t at);
+MsTy body_meta_bind_type_arg(Body *body, MsTy scrutinee, const MsTyCase *kase, uint32_t at, MsArmBinding ab);
+void body_meta_refine_arm(Body *body, MsTy scrutinee, const MsTyCase *kase, const MsTy *type_args, uint32_t ntype_args);
+void body_narrow_meta_cond(Body *body, const MsExpr *cond, bool truth);
+MsTy body_meta_for_enter(Body *body, const MsStmt *stmt, MsTy iterable);
+void body_check_meta_construct(Body *body, MsPos pos, MsTy ty);
+void body_check_meta_call(Body *body, const MsExpr *call, const Target *tgt, const MsTy *bound, size_t nvars);
+void body_check_meta_escape_decl(Body *body, const MsDecl *decl);
+void body_check_meta_escape_method(Body *body, const MsMethod *method);
+void body_check_meta_container(Body *body, MsPos pos, MsTy ty);
 
 #endif

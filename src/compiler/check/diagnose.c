@@ -152,6 +152,10 @@ static bool assignable_open(const Body *body, MsTy actual, MsTy expected) {
 
 static bool assignable(const Body *body, MsTy actual, MsTy expected) {
   const MsTyTable *t = &body->program->types;
+  if (body->type_refines.len != 0) {
+    actual = body_apply_refine((Body *)(uintptr_t)body, actual);
+    expected = body_apply_refine((Body *)(uintptr_t)body, expected);
+  }
   if (actual == expected || ms_ty_is(t, actual, MS_BUILTIN_Never) || ms_ty_has_invalid(t, actual) ||
       ms_ty_has_invalid(t, expected) || ms_ty_shape(&body->program->types, actual) == ms_ty_shape(&body->program->types, expected)) return true;
   const MsTy stored = ms_ty_unref(t, expected);

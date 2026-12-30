@@ -1,0 +1,126 @@
+{
+  "format": 1,
+  "phase": "check",
+  "oracle": "Manuscript 2026.12.1",
+  "expected": {
+    "exit_code": 1,
+    "format": 1,
+    "diagnostics": [
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "compile-time meta type TypeInfo[Int] cannot be stored in a type field; extract plain values like String or UInt instead",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 6,
+          "column": 5,
+          "offset": 164
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "compile-time meta type RecordInfo[BadHolder] cannot be passed to a function; call type_of[T]() inside the function instead",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 9,
+          "column": 14,
+          "offset": 199
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "compile-time meta type TypeInfo[T] cannot be returned from a function; extract plain values like String or UInt instead",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 13,
+          "column": 1,
+          "offset": 242
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "compile-time meta type TypeInfo[Int] cannot be stored in List[TypeInfo[Int]]; extract plain values like String or UInt instead",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 18,
+          "column": 5,
+          "offset": 326
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "compile-time meta type TypeInfo[Int] cannot be stored in List[TypeInfo[Int]]; extract plain values like String or UInt instead",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 18,
+          "column": 8,
+          "offset": 329
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "compile-time meta type TypeInfo[Int] cannot be stored in List[TypeInfo[Int]]; extract plain values like String or UInt instead",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 19,
+          "column": 5,
+          "offset": 356
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "compile-time meta type Field[R, F] cannot be returned from a function; extract plain values like String or UInt instead",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 22,
+          "column": 1,
+          "offset": 367
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "compile-time meta type Field[R, F] cannot be passed to a function; call type_of[T]() inside the function instead",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 22,
+          "column": 27,
+          "offset": 393
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "RecordInfo[T] cannot be constructed directly; obtain it from type_of[T](), rec.partial(), or c.partial()",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 27,
+          "column": 10,
+          "offset": 467
+        }
+      },
+      {
+        "code": "MS3000",
+        "phase": "type",
+        "message": "implements[Int]() requires an interface type, found Int; use is[Int]() to check for a concrete type",
+        "position": {
+          "file": "meta-escape-reject.ms",
+          "line": 33,
+          "column": 17,
+          "offset": 561
+        }
+      }
+    ],
+    "text": {
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "<DIR>/meta-escape-reject.ms:6:5: type: compile-time meta type TypeInfo[Int] cannot be stored in a type field; extract plain values like String or UInt instead\n   |\n 6 |     info TypeInfo[Int]\n   |     ^\n<DIR>/meta-escape-reject.ms:9:14: type: compile-time meta type RecordInfo[BadHolder] cannot be passed to a function; call type_of[T]() inside the function instead\n   |\n 9 | fn bad_param(r RecordInfo[BadHolder]) Void {\n   |              ^\n<DIR>/meta-escape-reject.ms:13:1: type: compile-time meta type TypeInfo[T] cannot be returned from a function; extract plain values like String or UInt instead\n    |\n 13 | fn bad_return[T]() TypeInfo[T] {\n    | ^\n<DIR>/meta-escape-reject.ms:18:5: type: compile-time meta type TypeInfo[Int] cannot be stored in List[TypeInfo[Int]]; extract plain values like String or UInt instead\n    |\n 18 |     xs List[TypeInfo[Int]] := []\n    |     ^\n<DIR>/meta-escape-reject.ms:18:8: type: compile-time meta type TypeInfo[Int] cannot be stored in List[TypeInfo[Int]]; extract plain values like String or UInt instead\n    |\n 18 |     xs List[TypeInfo[Int]] := []\n    |        ^\n<DIR>/meta-escape-reject.ms:19:5: type: compile-time meta type TypeInfo[Int] cannot be stored in List[TypeInfo[Int]]; extract plain values like String or UInt instead\n    |\n 19 |     void xs\n    |     ^\n<DIR>/meta-escape-reject.ms:22:1: type: compile-time meta type Field[R, F] cannot be returned from a function; extract plain values like String or UInt instead\n    |\n 22 | fn bad_field_return[R, F](f Field[R, F]) Field[R, F] {\n    | ^\n<DIR>/meta-escape-reject.ms:22:27: type: compile-time meta type Field[R, F] cannot be passed to a function; call type_of[T]() inside the function instead\n    |\n 22 | fn bad_field_return[R, F](f Field[R, F]) Field[R, F] {\n    |                           ^\n<DIR>/meta-escape-reject.ms:27:10: type: RecordInfo[T] cannot be constructed directly; obtain it from type_of[T](), rec.partial(), or c.partial()\n    |\n 27 |     r := RecordInfo[Int]()\n    |          ^\n<DIR>/meta-escape-reject.ms:33:17: type: implements[Int]() requires an interface type, found Int; use is[Int]() to check for a concrete type\n    |\n 33 |     return info.implements[Int]()\n    |                 ^\n10 errors; fix them and re-run\n"
+    }
+  }
+}

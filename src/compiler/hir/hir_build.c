@@ -778,6 +778,43 @@ static void hb_stmt_node(HirBuilder *b, const MsStmt *stmt) {
   case MS_S_FOR: {
     const MsExpr *iter_expr = stmt->u.each.iter, *str_text = NULL, *str_sep = NULL;
     const MsTy ety = ms_facts_type(b->facts, stmt->id);
+    const MsTy iter_ty = ms_facts_type(b->facts, iter_expr->id);
+    if (iter_ty != MS_TY_NONE &&
+        (ms_ty_is(&b->prog->types, iter_ty, MS_BUILTIN_Fields) || ms_ty_is(&b->prog->types, iter_ty, MS_BUILTIN_Cases))) {
+      const bool is_cases = ms_ty_is(&b->prog->types, iter_ty, MS_BUILTIN_Cases);
+      const uint32_t mt0 = (uint32_t)b->live_temps.len;
+      hb_scope_push(b);
+      (void)hb_expr(b, iter_expr);
+      hb_kill_temps_since(b, mt0, stmt->pos, stmt->id);
+      const HirBlock head_bb = hb_new_block(b), body_bb = hb_new_block(b), step_bb = hb_new_block(b), exit_bb = hb_new_block(b);
+      hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = stmt->id, .pos = stmt->pos, .target = head_bb});
+      hb_switch(b, head_bb);
+      const HirPlaceId cond = hb_assign_flag(b, (HirRvalue){.kind = HRV_CONST_BOOL, .flag = true, .ty = MS_TY_NONE}, stmt->pos, 0);
+      hb_term(b, (HirTerm){.kind = HT_BRANCH, .ast = stmt->id, .pos = stmt->pos, .target = body_bb, .alt = exit_bb, .value = hb_op(cond, 0)});
+      hb_switch(b, body_bb);
+      const uint32_t depth = (uint32_t)b->scopes.len;
+      hir_loop_list_push(&b->loops, (HirLoop){.break_bb = exit_bb, .continue_bb = step_bb, .scope_depth = depth, .temp_depth = (uint32_t)b->live_temps.len});
+      hb_scope_push(b);
+      HirLocal loop_var = HIR_NO_LOCAL;
+      const MsRef *ref = ms_facts_ref(b->facts, stmt->id);
+      if (ref != NULL && ref->kind == MS_REF_LOCAL) {
+        loop_var = hb_ensure_local(b, ref->local, stmt->u.each.name, ety, stmt->u.each.name_pos, stmt->id, 0);
+        hb_assign(b, hb_place_local(b, loop_var, ety), (HirRvalue){.kind = HRV_CONST_VOID, .ty = ety}, stmt->u.each.name_pos, 0);
+      }
+      hb_stmts(b, stmt->u.each.body);
+      hb_scope_pop(b, stmt->pos, stmt->id);
+      b->loops.len--;
+      if (!b->terminated) hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = stmt->id, .pos = stmt->pos, .target = step_bb});
+      hb_switch(b, step_bb);
+      b->live_temps.len = mt0;
+      hb_term(b, (HirTerm){.kind = HT_GOTO, .ast = stmt->id, .pos = stmt->pos, .target = head_bb});
+      hb_switch(b, exit_bb);
+      hb_scope_pop(b, stmt->pos, stmt->id);
+      hir_meta_loop_list_push(&b->fn->meta_loops,
+                              (HirMetaLoop){.head_bb = head_bb, .body_bb = body_bb, .step_bb = step_bb, .exit_bb = exit_bb,
+                                            .loop_var = loop_var, .iter_ty = iter_ty, .elem_ty = ety, .is_cases = is_cases});
+      return;
+    }
     bool is_range = false, is_seq = false;
     hir_for_iter_classify(b->prog, b->facts, iter_expr, ety, &is_range, &is_seq);
     const uint8_t str_iter =

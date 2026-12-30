@@ -325,6 +325,11 @@ static bool hl_is_clonable_clone_op(const MsCheckProgram *prog, const MsRef *ref
 static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCall *call, MirTy dst_ty,
                                    MirValue *args, bool *diverged) {
   const uint32_t total = call->arg_count;
+  {
+    bool meta_done = false;
+    if (hl_try_emit_meta_call(hl, t, call, dst_ty, diverged, &meta_done)) return true;
+    if (meta_done) return false;
+  }
   if (call->callee.kind == MS_REF_CASE || call->constructor) {
     const MirTyData *d = mir_ty_data(hl->cx->module, dst_ty);
     MirValue made = MIR_NONE;
@@ -368,11 +373,8 @@ static bool hl_emit_call_with_args(HirLowerCtx *hl, const HirTerm *t, const MsCa
   }
   if (call->callee.kind == MS_REF_NATIVE) {
     const MsSymbolId sym = fn_symbol_at(hl->cx, call->callee.decl);
-    if (sym != 0 && hl->cx->program->symbols.ptr[sym].native == MS_NATIVE_EXTERN) {
-      hl_emit_plain_extern(hl, t, call, sym, dst_ty);
-    } else {
-      hl_emit_native_call(hl, t, call, dst_ty);
-    }
+    if (sym != 0 && hl->cx->program->symbols.ptr[sym].native == MS_NATIVE_EXTERN) hl_emit_plain_extern(hl, t, call, sym, dst_ty);
+    else hl_emit_native_call(hl, t, call, dst_ty);
     return true;
   }
   if (call->callee.kind == MS_REF_OPERATION) {
